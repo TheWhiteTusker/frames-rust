@@ -1,0 +1,13 @@
+[package]
+name = "frames-render"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+frames-core.workspace = true
+leptos.workspace = true
+web-sys.workspace = true
+send_wrapper.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,130 @@
+use frames_core::{DesignFrame, FrameKind, InteractiveFrame, MediaId};
+use frames_render::{DesignPlayer, MediaKinds, Player};
+use gloo_net::http::Request;
+use leptos::{prelude::*, task::spawn_local};
+use serde::Deserialize;
+use std::collections::HashMap;
+
+#[derive(Deserialize)]
+struct PlayResponse {
+    name: String,
+    kind: FrameKind,
+    content: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct MediaRow {
+    id: MediaId,
+    mime: String,
+}
+
+#[derive(Clone)]
+enum Load {
+    Loading,
+    Failed(String),
+    Design {
+        frame: Box<DesignFrame>,
+        kinds: HashMap<MediaId, String>,
+    },
+    Ready {
+        name: String,
+        frame: Box<InteractiveFrame>,
+        kinds: HashMap<MediaId, String>,
+    },
+}
+
+/// The slug in `/play/{slug}`.
+fn slug_from_url() -> Option<String> {
+    let path = leptos::web_sys::window()?.location().pathname().ok()?;
+    let slug = path.strip_prefix("/play/")?.trim_matches('/');
+    (!slug.is_empty()).then(|| slug.to_string())
+}
+
+async fn load(slug: &str) -> Result<Load, String> {
+    let resp = Request::get(&format!("/api/play/{slug}"))
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach the server: {e}"))?;
+    if resp.status() == 404 {
+        return Err(format!("No frame called \"{slug}\"."));
+    }
+    if !resp.ok() {
+        return Err(format!("Server error {}.", resp.status()));
+    }
+    let play: PlayResponse = resp
+        .json()
+        .await
+        .map_err(|e| format!("Unreadable frame: {e}"))?;
+    let design = play.kind == FrameKind::Design;
+    let (frame, design_frame) = if design {
+        let d: DesignFrame =
+            serde_json::from_value(play.content).map_err(|e| format!("Unreadable frame: {e}"))?;
+        (None, Some(d))
+    } else {
+        let f: InteractiveFrame =
+            serde_json::from_value(play.content).map_err(|e| format!("Unreadable frame: {e}"))?;
+        (Some(f), None)
+    };
+
+    // Only needed to tell videos from images; the frame still plays without it.
+    let kinds = match Request::get("/api/media").send().await {
+        Ok(r) if r.ok() => r
+            .json::<Vec<MediaRow>>()
+            .await
+            .map(|rows| rows.into_iter().map(|m| (m.id, m.mime)).collect())
+            .unwrap_or_default(),
+        _ => HashMap::new(),
+    };
+    if let Some(frame) = design_frame {
+        return Ok(Load::Design {
+            frame: Box::new(frame),
+            kinds,
+        });
+    }
+    let frame = frame.ok_or_else(|| "Unreadable frame".to_string())?;
+    Ok(Load::Ready {
+        name: play.name,
+        frame: Box::new(frame),
+        kinds,
+    })
+}
+
+#[component]
+fn Message(text: String) -> impl IntoView {
+    view! {
+        <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;\
+                    background:#101418;color:#f4f6f8;font:32px system-ui,sans-serif;text-align:center;padding:40px">
+            {text}
+        </div>
+    }
+}
+
+#[component]
+fn App() -> impl IntoView {
+    let state = RwSignal::new(Load::Loading);
+    match slug_from_url() {
+        Some(slug) => spawn_local(async move {
+            state.set(load(&slug).await.unwrap_or_else(Load::Failed));
+        }),
+        None => state.set(Load::Failed(
+            "Open /play/ followed by a frame's slug.".into(),
+        )),
+    }
+
+    move || match state.get() {
+        Load::Loading => view! { <Message text="Loading…".to_string() /> }.into_any(),
+        Load::Failed(text) => view! { <Message text /> }.into_any(),
+        Load::Design { frame, kinds } => {
+            view! { <DesignPlayer frame=*frame kinds=MediaKinds(std::sync::Arc::new(kinds)) /> }
+                .into_any()
+        }
+        Load::Ready { name, frame, kinds } => {
+            view! { <Player frame=*frame title=name kinds /> }.into_any()
+        }
+    }
+}
+
+fn main() {
+    console_error_panic_hook::set_once();
+    mount_to_body(App);
+}

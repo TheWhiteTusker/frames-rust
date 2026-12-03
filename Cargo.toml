@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4", "js"] }
+time = { version = "0.3", features = ["serde-well-known"] }
+leptos = { version = "0.8", features = ["csr"] }
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "trace", "cors"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "time", "json", "migrate", "macros"] }
+dotenvy = "0.15"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "DomTokenList", "HtmlElement", "NodeList", "DomRect", "KeyboardEvent", "ResizeObserver", "Location", "HtmlInputElement", "FormData", "File", "FileList", "Blob", "DataTransfer", "DragEvent", "PointerEvent", "MouseEvent", "WheelEvent", "Storage"] }
+send_wrapper = "0.6"
+leptos_router = "0.8"
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
+console_error_panic_hook = "0.1"
+async-trait = "0.1"
+sha2 = "0.10"
+hex = "0.4"
+toml = "0.8"
+imagesize = "0.13"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+frames-core = { path = "crates/frames-core" }
+frames-render = { path = "crates/frames-render" }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Picture decoding for `seed-media` is far too slow unoptimised.
+[profile.dev.package.re_rav1d]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3

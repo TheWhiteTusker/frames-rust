@@ -1,0 +1,16 @@
+[package]
+name = "frames-player"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+frames-core.workspace = true
+frames-render.workspace = true
+leptos.workspace = true
+gloo-net.workspace = true
+console_error_panic_hook.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

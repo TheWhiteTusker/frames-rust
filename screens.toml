@@ -1,0 +1,21 @@
+# Placeholder screens until Nex supplies real ones.
+[[screen]]
+id = "lobby-wall"
+name = "Lobby wall (Full HD)"
+width = 1920
+height = 1080
+touch = false
+
+[[screen]]
+id = "touch-kiosk"
+name = "Touch kiosk (portrait)"
+width = 1080
+height = 1920
+touch = true
+
+[[screen]]
+id = "video-wall-3x1"
+name = "Video wall 3 x 1"
+width = 5760
+height = 1080
+touch = false

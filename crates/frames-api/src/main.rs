@@ -1,0 +1,115 @@
+mod demo;
+mod error;
+mod geo;
+mod media_import;
+mod media_refs;
+mod models;
+mod routes;
+mod seed;
+mod services;
+
+use routes::AppState;
+use services::{LogPublisher, MockScreenProvider};
+use sqlx::postgres::PgPoolOptions;
+use std::{path::PathBuf, sync::Arc};
+use tower_http::{
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env().add_directive("info".parse()?),
+        )
+        .init();
+
+    let db_url = std::env::var("DATABASE_URL")?;
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&db_url)
+        .await?;
+    sqlx::migrate!("../../migrations").run(&pool).await?;
+    // A migration or delete that removed media still in use shows up here at once.
+    for r in media_refs::missing(&pool).await? {
+        tracing::warn!(
+            "{} {} refers to missing media {}",
+            r.source,
+            r.owner,
+            r.media_id
+        );
+    }
+    // Development data (companies and brands to try the UI with); FRAMES_SEED=0 turns it off.
+    let seed_dev = std::env::var("FRAMES_SEED").map_or(cfg!(debug_assertions), |v| v != "0");
+    if seed_dev {
+        seed::dev_data(&pool).await?;
+    }
+
+    let screens_file = std::env::var("SCREENS_FILE").unwrap_or_else(|_| "screens.toml".into());
+    // Map files for the editor; screens never ask for them.
+    let map_dir: PathBuf = std::env::var("MAP_DATA_DIR")
+        .unwrap_or_else(|_| "data/maps".into())
+        .into();
+    let state = AppState {
+        pool: pool.clone(),
+        screens: Arc::new(MockScreenProvider::from_file(screens_file)),
+        publisher: Arc::new(LogPublisher { pool: pool.clone() }),
+        geocoder: Arc::new(geo::Nominatim::new()?),
+        tiles: Arc::new(geo::TileSource::from_env(&map_dir)?),
+    };
+
+    // One-off commands: `seed-media` and `seed-demo` do their job and stop.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        None => {}
+        Some("seed-media") => {
+            let fixture = args.iter().any(|a| a == "--fixture");
+            let report = media_import::run(&pool, fixture)
+                .await
+                .map_err(|e| e.to_string())?;
+            tracing::info!(
+                "pictures: {} imported, {} already there, {} failed",
+                report.fetched,
+                report.already_there,
+                report.failed
+            );
+            return Ok(());
+        }
+        Some("seed-demo") => {
+            match demo::run(&state).await.map_err(|e| e.to_string())? {
+                Some(n) => tracing::info!("made {n} demo frames"),
+                None => tracing::info!("the demo frames were made before; nothing to do"),
+            }
+            return Ok(());
+        }
+        Some(other) => return Err(format!("unknown command {other}").into()),
+    }
+
+    // /play/{slug} serves the player app for any slug; the app fetches /api/play/{slug} itself.
+    let player_dist: PathBuf = std::env::var("PLAYER_DIST")
+        .unwrap_or_else(|_| "crates/frames-player/dist".into())
+        .into();
+    let player =
+        ServeDir::new(&player_dist).fallback(ServeFile::new(player_dist.join("index.html")));
+
+    // Everything else is the editor app (gallery, brands, wizard...), which routes in the browser.
+    let editor_dist: PathBuf = std::env::var("EDITOR_DIST")
+        .unwrap_or_else(|_| "crates/frames-editor/dist".into())
+        .into();
+    let editor =
+        ServeDir::new(&editor_dist).fallback(ServeFile::new(editor_dist.join("index.html")));
+
+    let app = routes::api(state)
+        .nest_service("/play", player)
+        // Answers Range requests, so only the parts of a large map file that are shown are read.
+        .nest_service("/maps/data", ServeDir::new(map_dir))
+        .fallback_service(editor)
+        .layer(TraceLayer::new_for_http());
+
+    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    tracing::info!("listening on http://{addr}");
+    axum::serve(tokio::net::TcpListener::bind(&addr).await?, app).await?;
+    Ok(())
+}

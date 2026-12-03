@@ -1,0 +1,17 @@
+[build]
+public_url = "/"
+dist = "dist"
+
+# `trunk serve` runs the editor on its own port and forwards data requests to the API
+# (start it with `cargo run -p frames-api`).
+[serve]
+port = 8081
+
+[[proxy]]
+backend = "http://127.0.0.1:3000/api/"
+
+[[proxy]]
+backend = "http://127.0.0.1:3000/media/"
+
+[[proxy]]
+backend = "http://127.0.0.1:3000/play/"

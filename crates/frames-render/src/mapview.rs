@@ -1,0 +1,311 @@
+//! A saved map on screen: the picture taken when it was saved, with the pin drawn on top. Nothing
+//! here loads map tiles, so it works offline and on any screen.
+
+use crate::media::{media_url, MediaView};
+use frames_core::{MapView, MediaId};
+use leptos::{ev, prelude::*};
+use std::collections::HashMap;
+
+const CREDIT: &str = "© OpenStreetMap contributors";
+/// Pin and text sizes are drawn for a view this wide, and scale with it.
+const DRAWN_FOR: f64 = 960.0;
+const MAX_ZOOM: f64 = 2.0;
+
+/// The picture and its pin, whole and never cropped.
+#[component]
+pub fn MapPicture(
+    id: MediaId,
+    map: MapView,
+    #[prop(optional, into)] class: String,
+    /// A thumbnail: no pin name and no credit, which could not be read at that size.
+    #[prop(optional)]
+    small: bool,
+    /// Left out where the credit is shown in a corner of its own.
+    #[prop(optional)]
+    no_credit: bool,
+    #[prop(optional)] on_pin: Option<Callback<()>>,
+) -> impl IntoView {
+    let (w, h) = (f64::from(map.width.max(1)), f64::from(map.height.max(1)));
+    let (x, y) = map.pin_position();
+    let scale = w / DRAWN_FOR * if small { 2.5 } else { 1.0 };
+    // The name goes on the side with room for it.
+    let left = x > w * 0.65;
+    let label = (!small && !map.pin_label.trim().is_empty()).then(|| {
+        view! {
+            <text
+                class="map-label"
+                x=if left { "-20" } else { "20" }
+                y="-22"
+                text-anchor=if left { "end" } else { "start" }
+            >
+                {map.pin_label.clone()}
+            </text>
+        }
+    });
+    let credit = (!small && !no_credit).then(|| {
+        view! {
+            <text
+                class="map-credit"
+                text-anchor="end"
+                transform=format!("translate({:.1},{:.1}) scale({:.3})", w, h, w / DRAWN_FOR)
+                x="-8"
+                y="-8"
+            >
+                {CREDIT}
+            </text>
+        }
+    });
+    view! {
+        <svg
+            class=format!("map-picture {class}")
+            viewBox=format!("0 0 {w} {h}")
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label=format!("Map: {}", map.heading)
+        >
+            <image href=media_url(id) width=w.to_string() height=h.to_string() />
+            <g
+                class="map-pin"
+                transform=format!("translate({x:.1},{y:.1}) scale({scale:.3})")
+                on:click=move |e| {
+                    if let Some(open) = on_pin {
+                        e.stop_propagation();
+                        open.run(());
+                    }
+                }
+            >
+                // A wider, unseen circle so a finger can hit it.
+                {on_pin.map(|_| view! { <circle cx="0" cy="-22" r="40" fill="transparent" /> })}
+                <path d="M0 0C-4-10-15-17-15-29a15 15 0 1 1 30 0C15-17 4-10 0 0Z" />
+                <circle class="map-dot" cx="0" cy="-29" r="5.5" />
+                {label}
+            </g>
+            {credit}
+        </svg>
+    }
+}
+
+/// How far the picture is enlarged, and moved from the middle.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    zoom: f64,
+    x: f64,
+    y: f64,
+}
+
+const WHOLE: Look = Look {
+    zoom: 1.0,
+    x: 0.0,
+    y: 0.0,
+};
+
+impl Look {
+    /// Zoom between 1 and 2, and never moved further than the enlargement allows.
+    fn held(self, width: f64, height: f64) -> Look {
+        let zoom = self.zoom.clamp(1.0, MAX_ZOOM);
+        let (mx, my) = (width * (zoom - 1.0) / 2.0, height * (zoom - 1.0) / 2.0);
+        Look {
+            zoom,
+            x: self.x.clamp(-mx, mx),
+            y: self.y.clamp(-my, my),
+        }
+    }
+}
+
+/// The map over the whole screen: its heading, the map, the pin's card, and a close button.
+#[component]
+pub fn MapFull(id: MediaId, map: MapView, on_close: Callback<()>) -> impl IntoView {
+    let card = RwSignal::new(false);
+    let look = RwSignal::new(WHOLE);
+    // Fingers (or the mouse button) held down, at their last position on the screen.
+    let held = StoredValue::new(HashMap::<i32, (f64, f64)>::new());
+    // Set once the picture was dragged, so letting go is not read as a tap.
+    let moved = StoredValue::new(false);
+    let area = NodeRef::<leptos::html::Div>::new();
+
+    let back = move || {
+        if card.get_untracked() {
+            card.set(false);
+        } else {
+            on_close.run(());
+        }
+    };
+    let keys = window_event_listener(ev::keydown, move |e| {
+        let is_back = matches!(
+            e.key().as_str(),
+            "Escape" | "Backspace" | "BrowserBack" | "GoBack"
+        );
+        if is_back {
+            e.prevent_default();
+            back();
+        }
+    });
+    on_cleanup(move || keys.remove());
+
+    // The size of the area, and how many screen pixels one of its own pixels covers (the whole
+    // screen is scaled to fit the window).
+    let measure = move || {
+        let el = area.get_untracked()?;
+        let (w, h) = (f64::from(el.offset_width()), f64::from(el.offset_height()));
+        let shown = el.get_bounding_client_rect().width();
+        let per = if w > 0.0 && shown > 0.0 {
+            shown / w
+        } else {
+            1.0
+        };
+        Some((w, h, per))
+    };
+    let change = move |f: &dyn Fn(Look, f64) -> Look| {
+        if let Some((w, h, per)) = measure() {
+            look.update(|l| *l = f(*l, per).held(w, h));
+        }
+    };
+
+    let photo = map.photo;
+    let name = if map.pin_label.trim().is_empty() {
+        map.heading.clone()
+    } else {
+        map.pin_label.clone()
+    };
+    let (address, line) = (map.address.clone(), map.line.clone());
+    let pin_card = move || {
+        card.get().then(|| {
+            view! {
+                <div class="map-card" role="dialog" on:click=|e| e.stop_propagation()>
+                    <button class="map-x" aria-label="Close" on:click=move |_| card.set(false)>
+                        "×"
+                    </button>
+                    {photo.map(|id| view! { <MediaView id class="map-card-photo" /> })}
+                    <h3>{name.clone()}</h3>
+                    <p class="map-card-address">{address.clone()}</p>
+                    <p>{line.clone()}</p>
+                </div>
+            }
+        })
+    };
+    let heading = map.heading.clone();
+    let subheading = map.subheading.clone();
+    let picture = map.clone();
+
+    view! {
+        <div class="map-full" on:click=move |_| card.set(false)>
+            <div class="map-full-head">
+                <div>
+                    <h2>{heading}</h2>
+                    <div class="detail-sub">{subheading}</div>
+                </div>
+                <button class="map-x map-full-close" aria-label="Close" on:click=move |_| on_close.run(())>
+                    "×"
+                </button>
+            </div>
+            <div
+                class="map-area"
+                node_ref=area
+                on:wheel=move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    let factor = (-e.delta_y() * 0.0015).exp();
+                    change(&|l, _| Look { zoom: l.zoom * factor, ..l });
+                }
+                on:pointerdown=move |e| {
+                    held.update_value(|h| {
+                        if h.is_empty() {
+                            moved.set_value(false);
+                        }
+                        h.insert(e.pointer_id(), (f64::from(e.client_x()), f64::from(e.client_y())));
+                    });
+                }
+                on:pointermove=move |e| {
+                    let id = e.pointer_id();
+                    let now = (f64::from(e.client_x()), f64::from(e.client_y()));
+                    let before = held.get_value();
+                    let Some(&was) = before.get(&id) else { return };
+                    // A mouse moved with no button down is not dragging.
+                    if e.buttons() == 0 {
+                        held.update_value(|h| h.clear());
+                        return;
+                    }
+                    let (dx, dy) = (now.0 - was.0, now.1 - was.1);
+                    if dx.abs() + dy.abs() < 3.0 && !moved.get_value() {
+                        return;
+                    }
+                    moved.set_value(true);
+                    held.update_value(|h| {
+                        h.insert(id, now);
+                    });
+                    let other = before.iter().find(|(k, _)| **k != id).map(|(_, p)| *p);
+                    match other {
+                        // Pinch: the distance between two fingers.
+                        Some(o) => {
+                            let apart = |a: (f64, f64)| (a.0 - o.0).hypot(a.1 - o.1).max(1.0);
+                            let factor = apart(now) / apart(was);
+                            change(&|l, _| Look { zoom: l.zoom * factor, ..l });
+                        }
+                        None => change(&|l, per| Look { x: l.x + dx / per, y: l.y + dy / per, ..l }),
+                    }
+                }
+                on:pointerup=move |e| {
+                    held.update_value(|h| {
+                        h.remove(&e.pointer_id());
+                    })
+                }
+                on:pointercancel=move |e| {
+                    held.update_value(|h| {
+                        h.remove(&e.pointer_id());
+                    })
+                }
+                on:click=move |e| {
+                    if moved.get_value() {
+                        e.stop_propagation();
+                    }
+                }
+            >
+                <div
+                    class="map-move"
+                    style=move || {
+                        let l = look.get();
+                        format!("transform:translate({:.1}px,{:.1}px) scale({:.3})", l.x, l.y, l.zoom)
+                    }
+                >
+                    <MapPicture
+                        id
+                        map=picture
+                        class="fill"
+                        no_credit=true
+                        on_pin=Callback::new(move |()| {
+                            if !moved.get_value() {
+                                card.update(|c| *c = !*c);
+                            }
+                        })
+                    />
+                </div>
+                <span class="map-corner-credit">{CREDIT}</span>
+            </div>
+            {pin_card}
+        </div>
+    }
+}
+
+pub const CSS: &str = r#"
+.map-picture{display:block;overflow:hidden}
+.map-pin path{fill:var(--accent);stroke:var(--bg);stroke-width:2}
+.map-pin .map-dot{fill:var(--accent-text,var(--bg))}
+.map-label{fill:var(--text);stroke:var(--bg);stroke-width:5px;paint-order:stroke;stroke-linejoin:round;font-size:20px;font-weight:700}
+.map-credit{fill:var(--text);stroke:var(--bg);stroke-width:3px;paint-order:stroke;font-size:12px}
+button.hero.map-open{border:0;cursor:pointer;display:flex}
+.map-open .map-picture,.hero-edit .map-picture{width:100%;height:100%;flex:1;min-height:0}
+.map-full{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;gap:24px;padding:40px 56px;background:var(--bg);color:var(--text)}
+.map-full-head{display:flex;align-items:flex-start;justify-content:space-between;gap:32px}
+.map-full-head h2{font-family:var(--font-heading);font-size:64px;line-height:1.1;margin:0}
+.map-x{flex:none;width:72px;height:72px;border-radius:50%;border:3px solid var(--accent);background:var(--bg);color:var(--text);font-size:40px!important;line-height:1;cursor:pointer}
+.map-area{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;border-radius:var(--radius);cursor:grab}
+.map-move{width:100%;height:100%;transform-origin:center}
+.map-move .map-picture{width:100%;height:100%}
+.map-move .map-pin{cursor:pointer}
+.map-corner-credit{position:absolute;right:8px;bottom:8px;padding:2px 10px;border-radius:6px;background:var(--bg);color:var(--text);font-size:16px;pointer-events:none}
+.map-card{position:absolute;left:56px;bottom:40px;width:min(480px,42%);max-height:70%;overflow:auto;padding:24px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--bg);color:var(--text);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.map-card h3{font-family:var(--font-heading);margin:0 0 8px;padding-right:64px;font-size:32px}
+.map-card p{margin:8px 0 0;font-size:22px}
+.map-card .map-x{position:absolute;top:12px;right:12px;width:56px;height:56px}
+.map-card-photo{display:block;width:100%;max-height:240px;object-fit:contain;margin:56px 0 16px}
+"#;

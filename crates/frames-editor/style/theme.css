@@ -1,0 +1,110 @@
+/*
+ * Theme for the Frames editor UI.
+ *
+ * Every colour, radius, spacing step, type size and font used by the editor comes from this file;
+ * app.css contains no hard-coded colours. (The player's own stylesheet, in frames-render, is the
+ * frame being shown and is themed by each frame's brand, not by this file.)
+ *
+ * The colours match Nex (dark, lime accent). They are not read from the database: no brand change
+ * ever changes the app's own look.
+ */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Archivo is a variable font with a width axis; "Archivo Expanded" is it at font-stretch: 125%. */
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ---- Colour: Nex ---- */
+  --bg: #0b0d12;              /* page */
+  --surface: #161a22;         /* cards, panels */
+  --text: #f5f6f8;
+  --text-muted: #9aa3b2;
+  --accent: #92ff5f;          /* primary button, active nav, selected states, focus ring */
+  --accent-text: #0b0d12;     /* text on the accent colour */
+
+  --bg-sidebar: #11141b;
+  --surface-raised: #1d222c;  /* thumbnail area, menus, dialogs */
+  --surface-hover: #242a36;
+  --border: #272d39;
+
+  --danger: #ff6b6b;
+  --chip-active-bg: var(--accent);   /* selected tabs and chips */
+  --chip-active-text: var(--accent-text);
+  --nav-active-bg: var(--accent);    /* the current page and panel */
+  --nav-active-text: var(--accent-text);
+  --overlay: rgba(4, 6, 10, 0.72);
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+
+  /* ---- Shape ---- */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.5rem;
+  --radius-pill: 999px;
+
+  /* ---- Spacing: 4 / 8 / 12 / 16 / 24 / 32, in px so the UI scale doesn't blur the steps ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* ---- Controls ---- */
+  --control-height: 40px;
+  --control-height-sm: 32px;
+  /* The select's arrow, in the muted text colour. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%239aa3b2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+
+  /* ---- Type ---- */
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Archivo", "Inter", system-ui, sans-serif;
+  --font-display-stretch: 125%;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+
+  /* ---- Layout ---- */
+  --sidebar-width: 18.125rem;       /* about 290px */
+  --sidebar-width-collapsed: 5rem;
+  --header-height: 4.5rem;
+  --thumb-height: 17.5rem;
+  --card-min-width: 17rem;          /* about 6 columns on a typical laptop screen */
+  --transition: 150ms ease;
+
+  /* Scale the whole UI (everything is in rem): 1 = normal. */
+  --ui-scale: 0.8;
+}
+
+html {
+  font-size: calc(16px * var(--ui-scale));
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+*, *::before, *::after { box-sizing: border-box; }

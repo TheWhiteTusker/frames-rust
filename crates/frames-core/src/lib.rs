@@ -1,0 +1,643 @@
+//! Content model shared by the API, editor and player. No I/O; builds for native and WASM.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub const SCHEMA_VERSION: u32 = 1;
+pub const MIN_SIDE: u32 = 200;
+pub const MAX_SIDE: u32 = 7680;
+
+mod brand;
+mod builtin;
+mod design;
+mod map;
+pub use map::MapView;
+mod timeline;
+pub use brand::*;
+pub use builtin::*;
+pub use design::*;
+pub use timeline::*;
+
+pub type MediaId = Uuid;
+pub type ItemId = Uuid;
+pub type FilterId = Uuid;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Interaction {
+    #[default]
+    Touch,
+    AutoPlay,
+    Remote,
+}
+
+/// The attachment kinds an interactive frame's items can carry. Only decides which attachment
+/// buttons the editor shows; an item that already has an attachment keeps it either way.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct Extras {
+    pub map: bool,
+    pub video: bool,
+    pub touchpoints: bool,
+}
+
+impl Interaction {
+    /// The value stored in the `frames.interaction` column.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Interaction::Touch => "touch",
+            Interaction::AutoPlay => "auto_play",
+            Interaction::Remote => "remote",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameKind {
+    Interactive,
+    Design,
+}
+
+impl FrameKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FrameKind::Interactive => "interactive",
+            FrameKind::Design => "design",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MainType {
+    Timeline,
+    Showcase,
+}
+
+impl MainType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MainType::Timeline => "timeline",
+            MainType::Showcase => "showcase",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Theme {
+    pub background: String,
+    pub surface: String,
+    pub text: String,
+    pub muted: String,
+    pub accent: String,
+    pub accent_text: String,
+    pub heading_font: String,
+    pub body_font: String,
+    pub radius: u32,
+    /// Colours for consecutive timeline items; empty means take them from the brand palette.
+    pub sequence: Vec<String>,
+    pub heading_weight: u16,
+    pub body_weight: u16,
+    pub type_scale: TypeScale,
+    /// The base spacing unit, in px at a 1080 px tall frame.
+    pub spacing: u32,
+    pub border_width: u32,
+    /// The theme's logo, when its brand has one.
+    pub logo: Option<MediaId>,
+    /// The brand's palette, which item colours are taken from.
+    pub palette: Vec<String>,
+    /// Every card and marker takes one neutral fill. Set by `item_theme`, never stored.
+    #[serde(skip)]
+    pub plain_items: bool,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            background: "#101418".into(),
+            surface: "#1b2128".into(),
+            text: "#f4f6f8".into(),
+            muted: "#9aa5b1".into(),
+            accent: "#4da3ff".into(),
+            accent_text: "#08121c".into(),
+            heading_font: "sans-serif".into(),
+            body_font: "sans-serif".into(),
+            radius: 8,
+            sequence: Vec::new(),
+            heading_weight: 700,
+            body_weight: 400,
+            type_scale: TypeScale::default(),
+            spacing: 8,
+            border_width: 0,
+            logo: None,
+            palette: Vec::new(),
+            plain_items: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct IdleLoop {
+    pub slides: Vec<MediaRef>,
+    pub prompt: String,
+    pub timeout_secs: u32,
+    /// No welcome loop: the screen starts, and rests, on the main view.
+    pub off: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct MediaRef {
+    pub id: MediaId,
+    /// A large line over a welcome-loop slide.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub headline: String,
+    #[serde(default)]
+    pub caption: String,
+    /// Set when this entry is a map; `id` is then the picture of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<MapView>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Filter {
+    pub id: FilterId,
+    pub label: String,
+    pub color: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Detail {
+    pub title: String,
+    pub subtitle: String,
+    pub body: String,
+    pub media: Vec<MediaRef>,
+    pub attachments: Vec<Attachment>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TimelineEvent {
+    pub id: ItemId,
+    pub year: i32,
+    #[serde(default)]
+    pub date_label: String,
+    /// The author typed the label, so it is never numbered over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom_label: bool,
+    #[serde(default)]
+    pub filter: Option<FilterId>,
+    /// What the item shows inside its shape on the timeline.
+    #[serde(default)]
+    pub marker: Marker,
+    /// A short description shown on the timeline itself (the detail panel has the long body).
+    #[serde(default)]
+    pub text: String,
+    /// Which of the item colours this item has. Given once, so it stays with the item when
+    /// items are moved or others are added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<u32>,
+    #[serde(default)]
+    pub detail: Detail,
+}
+
+/// The number in an automatic "Step 3" label.
+pub fn step_number(label: &str) -> Option<u32> {
+    label.strip_prefix("Step ")?.trim().parse().ok()
+}
+
+impl TimelineEvent {
+    /// A label of the author's own. One typed before the flag existed counts too, unless it
+    /// reads like a step number.
+    pub fn has_custom_label(&self) -> bool {
+        self.custom_label
+            || (!self.date_label.is_empty() && step_number(&self.date_label).is_none())
+    }
+}
+
+/// Number the items that don't have a label of their own 1, 2, 3 in the order they stand.
+pub fn number_steps(events: &mut [TimelineEvent]) {
+    let mut n = 0;
+    for e in events.iter_mut().filter(|e| !e.has_custom_label()) {
+        n += 1;
+        e.date_label = format!("Step {n}");
+    }
+}
+
+/// Where item colours come from. New frames use `Single`; a frame saved without the field keeps
+/// `Palette`, so it looks as it did.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemColors {
+    #[default]
+    Palette,
+    Accent,
+    Tints,
+    /// One neutral fill for every item; the accent only for emphasis.
+    Single,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ShowcaseItem {
+    pub id: ItemId,
+    #[serde(default)]
+    pub cover: Option<MediaId>,
+    #[serde(default)]
+    pub filter: Option<FilterId>,
+    #[serde(default)]
+    pub detail: Detail,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MapMode {
+    #[default]
+    Pins,
+    Journey,
+    Regions,
+}
+
+/// Position as 0..=100 percent of the image.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Pin {
+    pub at: Point,
+    #[serde(default)]
+    pub label: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Region {
+    pub points: Vec<Point>,
+    #[serde(default)]
+    pub label: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Chapter {
+    pub title: String,
+    pub video: MediaId,
+    #[serde(default)]
+    pub voice_over: Option<MediaId>,
+    #[serde(default)]
+    pub transcript: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Touchpoint {
+    pub at: Point,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Attachment {
+    Map {
+        #[serde(default)]
+        image: Option<MediaId>,
+        #[serde(default)]
+        mode: MapMode,
+        #[serde(default)]
+        pins: Vec<Pin>,
+        #[serde(default)]
+        regions: Vec<Region>,
+    },
+    Video {
+        #[serde(default)]
+        chapters: Vec<Chapter>,
+        #[serde(default)]
+        auto_advance: bool,
+    },
+    Touchpoints {
+        #[serde(default)]
+        image: Option<MediaId>,
+        #[serde(default)]
+        points: Vec<Touchpoint>,
+    },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MainView {
+    Timeline {
+        #[serde(default)]
+        layout: TimelineLayout,
+        #[serde(default)]
+        filters: Vec<Filter>,
+        #[serde(default)]
+        events: Vec<TimelineEvent>,
+    },
+    Showcase {
+        #[serde(default)]
+        filters: Vec<Filter>,
+        #[serde(default)]
+        items: Vec<ShowcaseItem>,
+    },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct InteractiveFrame {
+    #[serde(default = "default_version")]
+    pub schema_version: u32,
+    /// The heading on screen; empty shows the frame's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub heading: String,
+    /// A line under the heading; empty shows nothing.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subtitle: String,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub interaction: Interaction,
+    /// Auto-play opens each item's details in turn; off, it only shows the main view.
+    #[serde(default = "yes")]
+    pub autoplay_show_details: bool,
+    /// Which attachment buttons items show in the editor; can be switched on later.
+    #[serde(default)]
+    pub extras: Extras,
+    #[serde(default)]
+    pub theme: Theme,
+    #[serde(default)]
+    pub item_colors: ItemColors,
+    #[serde(default)]
+    pub idle: IdleLoop,
+    pub main: MainView,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn default_version() -> u32 {
+    SCHEMA_VERSION
+}
+
+fn clamp_point(p: &mut Point) {
+    p.x = p.x.clamp(0.0, 100.0);
+    p.y = p.y.clamp(0.0, 100.0);
+}
+
+impl InteractiveFrame {
+    /// An empty frame of the given main type.
+    pub fn new(main_type: MainType, width: u32, height: u32, theme: Theme) -> Self {
+        let main = match main_type {
+            MainType::Timeline => MainView::Timeline {
+                layout: TimelineLayout::default(),
+                filters: vec![],
+                events: vec![],
+            },
+            MainType::Showcase => MainView::Showcase {
+                filters: vec![],
+                items: vec![],
+            },
+        };
+        let mut frame = Self {
+            schema_version: SCHEMA_VERSION,
+            heading: String::new(),
+            subtitle: String::new(),
+            width,
+            height,
+            interaction: Interaction::default(),
+            autoplay_show_details: true,
+            extras: Extras::default(),
+            theme,
+            item_colors: ItemColors::Single,
+            idle: IdleLoop::default(),
+            main,
+        };
+        frame.validate();
+        frame
+    }
+
+    pub fn main_type(&self) -> MainType {
+        match self.main {
+            MainView::Timeline { .. } => MainType::Timeline,
+            MainView::Showcase { .. } => MainType::Showcase,
+        }
+    }
+
+    /// Give each timeline item that has no colour yet the next one, in the current order.
+    pub fn assign_colours(&mut self) {
+        if let MainView::Timeline { events, .. } = &mut self.main {
+            let mut next = events
+                .iter()
+                .filter_map(|e| e.colour)
+                .max()
+                .map_or(0, |c| c.saturating_add(1));
+            for e in events.iter_mut().filter(|e| e.colour.is_none()) {
+                e.colour = Some(next);
+                next = next.saturating_add(1);
+            }
+        }
+    }
+
+    /// The theme the main view is drawn with: its item colours follow the frame's choice.
+    pub fn item_theme(&self) -> Theme {
+        let mut theme = self.theme.clone();
+        match self.item_colors {
+            ItemColors::Palette => {}
+            ItemColors::Accent => theme.sequence = vec![theme.accent.clone()],
+            ItemColors::Tints => theme.sequence = theme.accent_tints(),
+            ItemColors::Single => {
+                theme.sequence = vec![theme.accent.clone()];
+                theme.plain_items = true;
+            }
+        }
+        theme
+    }
+
+    /// Clamp values into their valid ranges (replaces Nex's `normalize…` functions).
+    pub fn validate(&mut self) {
+        self.schema_version = SCHEMA_VERSION;
+        self.width = self.width.clamp(MIN_SIDE, MAX_SIDE);
+        self.height = self.height.clamp(MIN_SIDE, MAX_SIDE);
+        if self.idle.timeout_secs == 0 {
+            self.idle.timeout_secs = 60;
+        }
+        self.assign_colours();
+        // A timeline of steps is always in order when it is saved.
+        if let MainView::Timeline { events, .. } = &mut self.main {
+            let auto =
+                |e: &TimelineEvent| !e.has_custom_label() && step_number(&e.date_label).is_some();
+            if events.iter().any(auto) {
+                number_steps(events);
+            }
+        }
+        let details: Vec<&mut Detail> = match &mut self.main {
+            MainView::Timeline { events, .. } => events.iter_mut().map(|e| &mut e.detail).collect(),
+            MainView::Showcase { items, .. } => items.iter_mut().map(|i| &mut i.detail).collect(),
+        };
+        for d in details {
+            d.media
+                .iter_mut()
+                .filter_map(|m| m.map.as_mut())
+                .for_each(MapView::clamp);
+            for a in &mut d.attachments {
+                match a {
+                    Attachment::Map { pins, regions, .. } => {
+                        pins.iter_mut().for_each(|p| clamp_point(&mut p.at));
+                        regions
+                            .iter_mut()
+                            .flat_map(|r| r.points.iter_mut())
+                            .for_each(clamp_point);
+                    }
+                    Attachment::Touchpoints { points, .. } => {
+                        points.iter_mut().for_each(|p| clamp_point(&mut p.at));
+                    }
+                    Attachment::Video { .. } => {}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_clamps_size_and_points() {
+        let mut f = InteractiveFrame {
+            schema_version: 0,
+            heading: String::new(),
+            subtitle: String::new(),
+            width: 10,
+            height: 99999,
+            interaction: Interaction::Touch,
+            autoplay_show_details: false,
+            extras: Extras::default(),
+            theme: Theme::default(),
+            item_colors: ItemColors::default(),
+            idle: IdleLoop::default(),
+            main: MainView::Showcase {
+                filters: vec![],
+                items: vec![ShowcaseItem {
+                    id: Uuid::nil(),
+                    cover: None,
+                    filter: None,
+                    detail: Detail {
+                        attachments: vec![Attachment::Touchpoints {
+                            image: None,
+                            points: vec![Touchpoint {
+                                at: Point { x: 150.0, y: -5.0 },
+                                title: String::new(),
+                                body: String::new(),
+                            }],
+                        }],
+                        ..Default::default()
+                    },
+                }],
+            },
+        };
+        f.validate();
+        assert_eq!((f.width, f.height), (MIN_SIDE, MAX_SIDE));
+        assert_eq!(f.idle.timeout_secs, 60);
+        let MainView::Showcase { items, .. } = &f.main else {
+            panic!("shape changed")
+        };
+        let Attachment::Touchpoints { points, .. } = &items[0].detail.attachments[0] else {
+            panic!("shape changed")
+        };
+        assert_eq!((points[0].at.x, points[0].at.y), (100.0, 0.0));
+    }
+
+    #[test]
+    fn old_timelines_load_as_cards_with_year_markers() {
+        let json = r#"{"width":1920,"height":1080,"main":{"kind":"timeline","events":[
+            {"id":"00000000-0000-0000-0000-000000000001","year":1999,"detail":{"title":"Old"}}]}}"#;
+        let f: InteractiveFrame = serde_json::from_str(json).unwrap();
+        let MainView::Timeline { layout, events, .. } = &f.main else {
+            panic!("shape changed")
+        };
+        assert_eq!(*layout, TimelineLayout::Cards);
+        assert_eq!(events[0].marker, Marker::Year);
+        assert_eq!(events[0].text, "");
+    }
+
+    #[test]
+    fn styles_and_markers_round_trip() {
+        let mut f = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
+        let MainView::Timeline { layout, events, .. } = &mut f.main else {
+            panic!("shape changed")
+        };
+        *layout = TimelineLayout::Honeycomb;
+        *events = placeholder_timeline(TimelineLayout::Honeycomb, 3);
+        events[1].marker = Marker::Image(Uuid::from_u128(7));
+        events[2].marker = Marker::Icon("rocket".into());
+        let json = serde_json::to_string(&f).unwrap();
+        assert!(json.contains("\"layout\":\"honeycomb\""));
+        let back: InteractiveFrame = serde_json::from_str(&json).unwrap();
+        let MainView::Timeline { layout, events, .. } = &back.main else {
+            panic!("shape changed")
+        };
+        assert_eq!(*layout, TimelineLayout::Honeycomb);
+        assert_eq!(events[1].marker, Marker::Image(Uuid::from_u128(7)));
+        assert_eq!(events[2].marker, Marker::Icon("rocket".into()));
+    }
+
+    #[test]
+    fn missing_fields_get_defaults() {
+        let json = r#"{"width":1920,"height":1080,"main":{"kind":"timeline"}}"#;
+        let f: InteractiveFrame = serde_json::from_str(json).unwrap();
+        assert_eq!(f.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn frames_saved_before_the_flag_show_details_in_auto_play() {
+        let old: InteractiveFrame =
+            serde_json::from_str(r#"{"width":1920,"height":1080,"main":{"kind":"timeline"}}"#)
+                .unwrap();
+        assert!(old.autoplay_show_details);
+        let off: InteractiveFrame = serde_json::from_str(
+            r#"{"width":1920,"height":1080,"autoplay_show_details":false,"main":{"kind":"showcase"}}"#,
+        )
+        .unwrap();
+        assert!(!off.autoplay_show_details);
+    }
+
+    #[test]
+    fn new_frames_take_one_colour_and_saved_ones_keep_theirs() {
+        let new = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
+        assert_eq!(new.item_colors, ItemColors::Single);
+        assert!(new.item_theme().plain_items);
+
+        // A frame saved before the setting existed has no field for it.
+        let mut json = serde_json::to_value(&new).unwrap();
+        json.as_object_mut().unwrap().remove("item_colors");
+        let old: InteractiveFrame = serde_json::from_value(json).unwrap();
+        assert_eq!(old.item_colors, ItemColors::Palette);
+        assert!(!old.item_theme().plain_items);
+    }
+
+    #[test]
+    fn saved_fit_and_focus_settings_are_ignored() {
+        let slide = r#"{"id":"00000000-0000-0000-0000-000000000001","focus":"bottom"}"#;
+        assert!(serde_json::from_str::<MediaRef>(slide).is_ok());
+
+        let kind = ElementKind::Image {
+            media: None,
+            radius: 4,
+        };
+        let mut old = serde_json::to_value(&kind).unwrap();
+        old["fit"] = "cover".into();
+        assert_eq!(serde_json::from_value::<ElementKind>(old).unwrap(), kind);
+
+        let mut frame = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
+        if let MainView::Timeline { events, .. } = &mut frame.main {
+            *events = placeholder_timeline(TimelineLayout::Cards, 1);
+        }
+        let mut old = serde_json::to_value(&frame).unwrap();
+        old["main"]["events"][0]["image_fit"] = "cover".into();
+        assert!(serde_json::from_value::<InteractiveFrame>(old).is_ok());
+    }
+}

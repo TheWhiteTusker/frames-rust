@@ -1,0 +1,31 @@
+# Rust build output
+target/
+
+# Generated frontend output
+/dist/
+
+# Downloaded map data
+/data/maps/
+
+# Local environment variables (keep the example file)
+.env
+.env.*
+!.env.example
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+dist/
+dist-verify/
+backups/

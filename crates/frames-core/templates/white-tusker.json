@@ -1,0 +1,176 @@
+{
+  "about": "Content for the built-in Frames templates and demo frames, in White Tusker branding (default theme). Text written from https://www.thewhitetusker.com/ (read 2026-12-03) plus facts from the White Tusker team. NEEDS_INPUT = still to be supplied; never show that text in the UI. Image URLs are the site's own Next.js image URLs (AVIF, 1920 px wide); download them once at seed time and convert to JPEG (see media_import).",
+  "brand": { "company": "White Tusker", "brand": "White Tusker", "theme": "default" },
+
+  "media_import": {
+    "rule": "Download each URL once at seed time, convert AVIF to JPEG (quality 85, max 1920 px wide) because many TV and BrightSign browsers cannot show AVIF, store via MediaStore, dedupe by sha256, and reference by MediaId. If a download fails, leave the slot empty and log it; never fail the seed.",
+    "logo": "https://www.thewhitetusker.com/_next/image?url=%2Flogo.png&w=1920&q=75",
+    "og_image": "https://www.thewhitetusker.com/og-image.jpg"
+  },
+
+  "welcome_loop": {
+    "prompt": "Touch to explore",
+    "slides": [
+      { "headline": "Every brand has a story.", "body": "We make people step into it.", "media": "https://www.thewhitetusker.com/_next/image?url=%2Fhomepage%2F1.avif&w=1920&q=75" },
+      { "headline": "Space. Story. Technology.", "body": "Architecture, interactive tech, branding and film, built as one system.", "media": "https://www.thewhitetusker.com/_next/image?url=%2Fhomepage%2FfourVirticals%2FMan.avif&w=1920&q=75" },
+      { "headline": "Fluid by design. Relentless by intent.", "body": "A brand experience design studio in Bengaluru.", "media": "https://www.thewhitetusker.com/_next/image?url=%2Fhomepage%2F2.avif&w=1920&q=75" }
+    ]
+  },
+
+  "timelines": [
+    {
+      "id": "how-we-work",
+      "title": "How we work",
+      "subtitle": "From brief to a space people remember",
+      "date_label_mode": "steps",
+      "items": [
+        { "sort": 1, "date_label": "Step 1", "title": "Question the brief", "text": "Every brief is a problem to explore, not an instruction to follow.", "body": "We start by asking what the brand needs people to feel, understand and remember, before deciding what to build.", "marker_icon": "search", "media": ["https://www.thewhitetusker.com/_next/image?url=%2Fhomepage%2F2.avif&w=1920&q=75"] },
+        { "sort": 2, "date_label": "Step 2", "title": "Find the story", "text": "The brand's story becomes the thread everything follows.", "body": "Story drives every decision that comes after it: the route through a space, what each screen says, and how a film is cut.", "marker_icon": "book", "media": ["https://www.thewhitetusker.com/_next/image?url=%2Fhomepage%2F1.avif&w=1920&q=75"] },
+        { "sort": 3, "date_label": "Step 3", "title": "Design the space", "text": "Space as a language: flow, light, graphics and materials.", "body": "Experience centres, workplaces and hospitality spaces, planned so the layout itself tells the story.", "marker_icon": "building", "media": ["https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F1.avif&w=1920&q=75"] },
+        { "sort": 4, "date_label": "Step 4", "title": "Build the technology", "text": "Interactive installations, custom CMS, AR and digital twins.", "body": "Technology is a tool for the story, not the point. We build what helps people interact with it and remember it.", "marker_icon": "cpu", "media": ["https://www.thewhitetusker.com/_next/image?url=%2Fintractive_tech.avif&w=1920&q=75"] },
+        { "sort": 5, "date_label": "Step 5", "title": "Brand and film", "text": "Identity, spatial branding and films complete the experience.", "body": "Logos, brand books, wayfinding, wall graphics and strategy-led films, designed together with the space.", "marker_icon": "film", "media": ["https://www.thewhitetusker.com/_next/image?url=%2FBranding.avif&w=1920&q=75"] },
+        { "sort": 6, "date_label": "Step 6", "title": "Launch and evolve", "text": "Systems that adapt and grow after opening day.", "body": "We deliver from concept to completion and design experiences that can keep evolving.", "marker_icon": "rocket", "media": ["https://www.thewhitetusker.com/_next/image?url=%2Fteams.avif&w=1920&q=75"] }
+      ]
+    },
+    {
+      "id": "our-journey",
+      "title": "Our journey",
+      "subtitle": "How White Tusker grew",
+      "status": "Partly filled. Use this content only when every item has a numeric year; until then the styles mapped to it use how-we-work.",
+      "items": [
+        { "year": 2021, "title": "White Tusker LLP is founded", "text": "A brand experience design studio starts in Bengaluru.", "body": "Founded as White Tusker LLP to bring space, story and technology together under one roof.", "media": ["https://www.thewhitetusker.com/_next/image?url=%2Fhomepage%2F1.avif&w=1920&q=75"] },
+        { "year": "NEEDS_INPUT", "title": "Collins Aerospace Experience Centre, Bengaluru", "text": "An airport journey from check-in to boarding that explains Collins Aerospace technologies.", "media": ["https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F1.avif&w=1920&q=75"] },
+        { "year": "NEEDS_INPUT", "title": "Facility branding for Collins Aerospace", "text": "Shop floors, offices and wayfinding branded end to end.", "media": ["https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F11.avif&w=1920&q=75"] },
+        { "year": "NEEDS_INPUT", "title": "Digital twin for Tata Steel", "text": "A live digital mirror of plant operations at Jamshedpur.", "media": ["https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FTata%20Steel%2F1.avif&w=1920&q=75"] },
+        { "year": "NEEDS_INPUT", "title": "Immersive real estate platform", "text": "White Tusker's own product for immersive property buying.", "media": ["https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FRealestate%20Platform%2F1.avif&w=1920&q=75"] },
+        { "year": 2026, "title": "White Tusker Pvt Ltd", "text": "The studio becomes a private limited company.", "body": "White Tusker LLP converts to White Tusker Pvt Ltd, working with 40+ global enterprises.", "media": ["https://www.thewhitetusker.com/_next/image?url=%2Fteams.avif&w=1920&q=75"] }
+      ]
+    }
+  ],
+
+  "showcases": [
+    {
+      "id": "what-we-do",
+      "title": "What we do",
+      "subtitle": "Four disciplines, one integrated system",
+      "filters": [],
+      "items": [
+        { "title": "Architecture and interior spaces", "subtitle": "Experience centres, workplaces, hospitality", "body": "Customer experience centres are our core strength, alongside corporate interiors and brand environments that combine architecture, storytelling, lighting, graphics and digital content.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2FARCHITECTURAL.avif&w=1920&q=75" },
+        { "title": "Immersive and interactive tech", "subtitle": "Installations, CMS, AR/VR, digital twins", "body": "Interactive installations, custom CMS platforms, immersive environments, spatial visualisation and real-time data, designed around how people move and explore.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2Fintractive_tech.avif&w=1920&q=75" },
+        { "title": "Brand solutions", "subtitle": "Identity, brand books, spatial branding", "body": "Logos, identity systems and brand books, plus facility branding, wayfinding and wall graphics that bring a brand into physical space.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2FBranding.avif&w=1920&q=75" },
+        { "title": "Corporate and brand films", "subtitle": "Strategy-led films, CGI, anamorphic", "body": "Scripting, storyboards, shoots and post-production for corporate, product and narrative films, including 3D narratives and anamorphic façade content.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2Ffilm.avif&w=1920&q=75" }
+      ]
+    },
+    {
+      "id": "selected-work",
+      "title": "Selected work",
+      "subtitle": "Space, story and technology in practice",
+      "filters": ["Spaces", "Technology", "Branding", "Films"],
+      "items": [
+        { "filter": "Spaces", "title": "Collins Aerospace Experience Centre", "subtitle": "Collins Aerospace · Bengaluru", "body": "Designed from concept to execution. Visitors follow an airport journey from check-in to boarding, with zones that explain Collins Aerospace technologies through architecture, AR and touch-driven content.",
+          "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F1.avif&w=1920&q=75",
+          "media": [
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F2.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F3.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F4.avif&w=1920&q=90"
+          ],
+          "attachment": { "kind": "map", "note": "Optional: a pin at the Bengaluru location once the team confirms the address to show." } },
+        { "filter": "Spaces", "title": "Collins Aerospace workplace", "subtitle": "Collins Aerospace · Bengaluru", "body": "A workplace planned for productivity, collaboration and identity, with clear spatial logic and cohesive branding.",
+          "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F1.avif&w=1920&q=75",
+          "media": [
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F2.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F3.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F4.avif&w=1920&q=90"
+          ] },
+        { "filter": "Technology", "title": "Digital twin, Jamshedpur plant", "subtitle": "Tata Steel", "body": "A live, immersive digital mirror of plant operations, built end to end from data modelling to real-time deployment, with integrated chat assist.",
+          "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FTata%20Steel%2F1.avif&w=1920&q=75",
+          "media": [
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FTata%20Steel%2F2.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FTata%20Steel%2F3.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FTata%20Steel%2F4.avif&w=1920&q=90"
+          ] },
+        { "filter": "Technology", "title": "Immersive real estate platform", "subtitle": "White Tusker product", "body": "Turns static property listings into immersive experiences with spatial visualisation and real-time data, to help buyers decide faster.",
+          "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FRealestate%20Platform%2F1.avif&w=1920&q=75",
+          "media": [
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FRealestate%20Platform%2F2.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FRealestate%20Platform%2F3.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FRealestate%20Platform%2F4.avif&w=1920&q=90"
+          ] },
+        { "filter": "Branding", "title": "Facility branding and installations", "subtitle": "Collins Aerospace · Bengaluru", "body": "Branding across shop floors, offices and wayfinding. Wall graphics and signage show innovation, engineering and people, and follow the building's circulation.",
+          "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F11.avif&w=1920&q=75",
+          "media": [
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F12.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F13.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F21.avif&w=1920&q=75",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F22.avif&w=1920&q=90"
+          ] },
+        { "filter": "Films", "title": "Anamorphic story build", "subtitle": "Façade film", "body": "A building façade turned into a 3D stage using forced perspective and depth mapping, built for attention and recall in busy urban spaces.",
+          "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FCorporate%20Brand%20Film%2FAnamorph%2F1.avif&w=1920&q=75",
+          "media": [
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FCorporate%20Brand%20Film%2FAnamorph%2F2.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FCorporate%20Brand%20Film%2FAnamorph%2F3.avif&w=1920&q=90"
+          ],
+          "video": "NEEDS_INPUT: the film is on Vimeo (https://vimeo.com/1160556289). Screens need the MP4 file itself; ask the film team for it and upload to Media." },
+        { "filter": "Films", "title": "Brand visualisation film", "subtitle": "3D narrative", "body": "Sculpted forms, digital environments and layered motion telling a story about design, technology and imagination.",
+          "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FCorporate%20Brand%20Film%2F3D%20Narratives%2F1.avif&w=1920&q=75",
+          "media": [
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FCorporate%20Brand%20Film%2F3D%20Narratives%2F2.avif&w=1920&q=90",
+            "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FCorporate%20Brand%20Film%2F3D%20Narratives%2F3.avif&w=1920&q=75"
+          ] }
+      ]
+    },
+    {
+      "id": "our-clients",
+      "title": "Our clients",
+      "subtitle": "Trusted by 40+ global enterprises",
+      "filters": [],
+      "note": "Names and SVG logos from the website's partners section. Logos are SVG; rasterise to PNG (transparent, 800 px wide) on import if a target player can't show SVG. URLs with spaces must be percent-encoded when downloading.",
+      "items": [
+        { "title": "Boeing", "logo": "https://www.thewhitetusker.com/clints/Boeing.svg" },
+        { "title": "Bosch", "logo": "https://www.thewhitetusker.com/clints/Bosch.svg" },
+        { "title": "Collins Aerospace", "logo": "https://www.thewhitetusker.com/clints/Collins.svg" },
+        { "title": "Volvo", "logo": "https://www.thewhitetusker.com/clints/volvo.svg" },
+        { "title": "Tata Steel", "logo": "https://www.thewhitetusker.com/clints/TataSteel.svg" },
+        { "title": "Diageo", "logo": "https://www.thewhitetusker.com/clints/DIAGEO.svg" },
+        { "title": "Herbalife", "logo": "https://www.thewhitetusker.com/clints/Herbalife.svg" },
+        { "title": "ENEC", "logo": "https://www.thewhitetusker.com/clints/ENEC.svg" },
+        { "title": "Embassy", "logo": "https://www.thewhitetusker.com/clints/Embassy.svg" },
+        { "title": "Gig", "logo": "https://www.thewhitetusker.com/clints/Gig.svg" },
+        { "title": "Petronas", "logo": "https://www.thewhitetusker.com/clints/PETRONAS.svg" },
+        { "title": "Zebra Robotics", "logo": "https://www.thewhitetusker.com/clints/Zebra Robotics.svg" },
+        { "title": "Saudi", "logo": "https://www.thewhitetusker.com/clints/SAUDHII.svg" },
+        { "title": "Showtime", "logo": "https://www.thewhitetusker.com/clints/Showtime.svg" },
+        { "title": "Tech Mahindra", "logo": "https://www.thewhitetusker.com/clints/Tech mahindra.svg" },
+        { "title": "Thinkpro", "logo": "https://www.thewhitetusker.com/clints/Thinkpro.svg" },
+        { "title": "Infosys", "logo": "https://www.thewhitetusker.com/clints/infosys.svg" },
+        { "title": "Percept", "logo": "https://www.thewhitetusker.com/clints/percept.svg" },
+        { "title": "Phase 1", "logo": "https://www.thewhitetusker.com/clints/phase1.svg" },
+        { "title": "The Barkery", "logo": "https://www.thewhitetusker.com/clints/The Barkery.svg" },
+        { "title": "BIAL", "logo": "https://www.thewhitetusker.com/clints/BIAL.svg" },
+        { "title": "Cab", "logo": "https://www.thewhitetusker.com/clints/Cab.svg" }
+      ]
+    }
+  ],
+
+  "template_mapping": {
+    "timeline": {
+      "Cards": "our-journey, falls back to how-we-work while any year is NEEDS_INPUT",
+      "Road": "our-journey, falls back to how-we-work while any year is NEEDS_INPUT",
+      "Journey": "our-journey, falls back to how-we-work while any year is NEEDS_INPUT",
+      "Wave": "our-journey, falls back to how-we-work while any year is NEEDS_INPUT",
+      "Chain": "how-we-work",
+      "Tab cards": "how-we-work",
+      "Pins": "how-we-work",
+      "Honeycomb": "how-we-work",
+      "Branches": "how-we-work"
+    },
+    "showcase": ["what-we-do", "selected-work", "our-clients"]
+  },
+
+  "demo_frames": "Save every template above as a frame in Your frames too: 9 timeline + 3 showcase = 12 frames, White Tusker brand, default theme, 1920x1080, named 'White Tusker · <Style> · <content title>'.",
+
+  "contact_footer": {
+    "address": "#1331, 13th Cross Road, 10th Main Road, 2nd Stage, Indiranagar, Bengaluru 560038",
+    "email": "hello@thewhitetusker.com"
+  }
+}
