@@ -100,22 +100,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(other) => return Err(format!("unknown command {other}").into()),
     }
 
+    // On Vercel (which sets VERCEL) the router runs as one function per request, with no
+    // background tasks; everywhere else it is a normal long-running server.
+    let on_vercel = std::env::var_os("VERCEL").is_some();
+
     // Unused media is removed now and then every hour.
     let sweep_pool = pool.clone();
-    tokio::spawn(async move {
-        let mut hourly = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
-        loop {
-            hourly.tick().await;
-            match media_refs::sweep(&sweep_pool).await {
-                Ok(gone) => {
-                    for (id, name) in gone {
-                        tracing::info!("removed unused media {id} ({name})");
+    if !on_vercel {
+        tokio::spawn(async move {
+            let mut hourly = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+            loop {
+                hourly.tick().await;
+                match media_refs::sweep(&sweep_pool).await {
+                    Ok(gone) => {
+                        for (id, name) in gone {
+                            tracing::info!("removed unused media {id} ({name})");
+                        }
                     }
+                    Err(e) => tracing::warn!("could not remove unused media: {e}"),
                 }
-                Err(e) => tracing::warn!("could not remove unused media: {e}"),
             }
-        }
-    });
+        });
+    }
 
     // /play/{slug} serves the player app for any slug; the app fetches /api/play/{slug} itself.
     let player_dist: PathBuf = std::env::var("PLAYER_DIST")
@@ -137,6 +143,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nest_service("/maps/data", ServeDir::new(map_dir))
         .fallback_service(editor)
         .layer(TraceLayer::new_for_http());
+
+    if on_vercel {
+        let app = tower::ServiceBuilder::new()
+            .layer(vercel_runtime::axum::VercelLayer::new())
+            .service(app);
+        vercel_runtime::run(app).await.map_err(|e| e.to_string())?;
+        return Ok(());
+    }
 
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
     tracing::info!("listening on http://{addr}");

@@ -488,3 +488,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-04:** Vercel: draft `vercel.json` only (three services, public rewrites, no bindings: the web apps call the
   API from the browser on the same domain). No app code changed, nothing deployed. Waiting for the user: service names
   and paths, how to run the API (Vercel Rust function, container, or elsewhere), hosted Postgres, map tiles provider.
+- **2026-12-04:** Vercel build failed: Rust service needs an `entrypoint`. Set it to `src/main.rs` (a guess; Vercel's docs
+  don't say the format). `main.rs` now runs the same router through `vercel_runtime` (axum layer) when `VERCEL` is set, and
+  skips the hourly media sweep there; sqlx gained `tls-rustls` for hosted Postgres. Local server unchanged. 37 api tests,
+  fmt, clippy pass. Not committed or pushed yet. Still needed on Vercel: a hosted `DATABASE_URL`; uploads over 4.5 MB fail.

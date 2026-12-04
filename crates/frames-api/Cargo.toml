@@ -26,6 +26,9 @@ avif-parse = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 resvg = { version = "0.45", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+# Runs the same router as a Vercel function (only used when VERCEL is set).
+vercel_runtime = { version = "2.4", features = ["axum"] }
+tower = "0.5"
 
 [lints]
 workspace = true

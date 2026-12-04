@@ -3,7 +3,8 @@
   "services": {
     "frames-api": {
       "root": "crates/frames-api",
-      "runtime": "rust"
+      "runtime": "rust",
+      "entrypoint": "src/main.rs"
     },
     "frames-editor": {
       "root": "crates/frames-editor",
