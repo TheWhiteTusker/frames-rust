@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "frames-api": {
+      "root": "crates/frames-api",
+      "runtime": "rust"
+    },
+    "frames-editor": {
+      "root": "crates/frames-editor",
+      "installCommand": "curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target wasm32-unknown-unknown && curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C $HOME/.cargo/bin",
+      "buildCommand": ". $HOME/.cargo/env && trunk build --release",
+      "outputDirectory": "dist",
+      "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+    },
+    "frames-player": {
+      "root": "crates/frames-player",
+      "installCommand": "curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target wasm32-unknown-unknown && curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C $HOME/.cargo/bin",
+      "buildCommand": ". $HOME/.cargo/env && trunk build --release --dist dist/play",
+      "outputDirectory": "dist",
+      "rewrites": [{ "source": "/play/(.*)", "destination": "/play/index.html" }]
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "frames-api" } },
+    { "source": "/media/(.*)", "destination": { "service": "frames-api" } },
+    { "source": "/maps/(.*)", "destination": { "service": "frames-api" } },
+    { "source": "/play/(.*)", "destination": { "service": "frames-player" } },
+    { "source": "/(.*)", "destination": { "service": "frames-editor" } }
+  ]
+}

@@ -481,3 +481,10 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Tests (core, render, editor, api), fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen; restart needed.
 - **2026-12-04:** Frames sub-pages moved out of the sidebar back to a tab row (Templates, Brands, Your frames) beside "+ New"; sidebar has one Frames item. Editor tests, fmt, clippy pass; editor built. Not checked on screen.
 - **2026-12-04:** testing fixes: Brands button beside "+ New" (tab removed); type cards trimmed; touchpoint size L; media chips and pictures-only Photo picker; confirm buttons focused, Enter submits no form (wizard: Next); wizard preselects a template of the chosen showcase kind; DIY picture-frame tiles removed. Core and editor tests, fmt, clippy pass; both web apps built. Not checked on screen.
+- **2026-12-04:** set up on a second machine (`D:\Github\frames-rust`, no Docker): portable PostgreSQL 16.11 in
+  `C:\Users\Kushal\tools\pgsql` (data `C:\Users\Kushal\tools\pgdata`, user/password/db `frames`, port 5432) instead of
+  `docker compose`. `.env` copied from the example; both web apps and the API built; API running on :3000, migrations
+  applied to the new empty database. No code changed; seeds not run.
+- **2026-12-04:** Vercel: draft `vercel.json` only (three services, public rewrites, no bindings: the web apps call the
+  API from the browser on the same domain). No app code changed, nothing deployed. Waiting for the user: service names
+  and paths, how to run the API (Vercel Rust function, container, or elsewhere), hosted Postgres, map tiles provider.
