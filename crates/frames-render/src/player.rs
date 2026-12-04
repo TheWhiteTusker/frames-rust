@@ -1,12 +1,14 @@
 use crate::{
+    attachments::screen_ready,
     items::{items_of, layout_of, Item},
+    layer::{FrameLook, Layer},
     media::{MediaKinds, PlayOnce},
     pan::Playing,
-    remote::{focus_first, move_focus, Dir},
+    remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
     stage::Stage,
     views::{Browse, Idle, ItemDetail, SLIDE_SECS},
 };
-use frames_core::{Attachment, FilterId, Interaction, InteractiveFrame, ItemId, MediaId};
+use frames_core::{FilterId, Interaction, InteractiveFrame, ItemId, MediaId};
 use leptos::prelude::*;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -89,11 +91,6 @@ fn without_welcome(mut steps: Vec<Step>, welcome: bool) -> Vec<Step> {
     steps
 }
 
-/// A video attachment still waiting for its film: shown in the editor, never on a screen.
-fn is_empty_slot(a: &Attachment) -> bool {
-    matches!(a, Attachment::Video { chapters, .. } if chapters.iter().all(|c| c.video.is_nil()))
-}
-
 /// Plays an interactive frame: welcome loop, then the main view, then an item's detail. After a
 /// set time with no input it returns to the welcome loop. Touch, Auto-play and Remote differ only
 /// in how people (or nobody) move through it.
@@ -104,6 +101,13 @@ pub fn Player(
     #[prop(optional)] kinds: HashMap<MediaId, String>,
 ) -> impl IntoView {
     provide_context(MediaKinds(Arc::new(kinds)));
+    provide_context(FrameLook::new(
+        &frame.theme,
+        frame.width,
+        frame.height,
+        frame.text_styles.clone(),
+    ));
+    let background = frame.theme.background.clone();
     let browse_theme = frame.item_theme();
 
     let InteractiveFrame {
@@ -116,6 +120,7 @@ pub fn Player(
         autoplay_show_details,
         heading,
         subtitle,
+        layer: frame_layer,
         ..
     } = frame;
     let title = if heading.is_empty() { title } else { heading };
@@ -123,7 +128,7 @@ pub fn Player(
     let (is_timeline, filters, mut items) = items_of(&main);
     items
         .iter_mut()
-        .for_each(|i| i.detail.attachments.retain(|a| !is_empty_slot(a)));
+        .for_each(|i| screen_ready(&mut i.detail.attachments));
     let style = layout_of(&main);
     let (filters, items) = (Arc::new(filters), Arc::new(items));
     let timeout = idle.timeout_secs.max(5);
@@ -183,13 +188,14 @@ pub fn Player(
         }),
     });
     if auto {
-        provide_context(PlayOnce(Callback::new(move |()| {
+        let ended = Callback::new(move |()| {
             let on_item = matches!(screen.get_untracked(), Screen::Detail(_))
                 && attach.get_untracked().is_none();
             if running.get_untracked() && on_item {
                 left.set(1);
             }
-        })));
+        });
+        provide_context(PlayOnce { ended, running });
     }
 
     // One clock drives the welcome-loop slides, the idle timeout and the Auto-play tour.
@@ -284,13 +290,16 @@ pub fn Player(
             move_focus(dir);
             return;
         }
-        // Back: standard keys, plus the codes TV remotes send (Tizen 10009, webOS 461, Android 4).
-        let is_back = matches!(
-            e.key().as_str(),
-            "Escape" | "Backspace" | "BrowserBack" | "GoBack"
-        ) || matches!(e.key_code(), 10009 | 461 | 4);
-        if is_back {
+        if is_back(&e) {
             e.prevent_default();
+            if close_full_screen() {
+                return;
+            }
+            // A map over the whole screen closes itself; the item stays.
+            if map_is_open() {
+                set_timeout(focus_first, Duration::from_millis(60));
+                return;
+            }
             back();
         }
     });
@@ -302,6 +311,31 @@ pub fn Player(
             set_timeout(focus_first, Duration::from_millis(60));
         });
     }
+
+    // The free-hand items of whichever screen is up.
+    let layer = {
+        let items = items.clone();
+        let welcome = idle.layer.clone();
+        let over_welcome = if idle.slides.is_empty() {
+            background.clone()
+        } else {
+            "#101114".into()
+        };
+        move || {
+            let (own, under) = match screen.get() {
+                Screen::Idle => (welcome.clone(), over_welcome.clone()),
+                Screen::Main => (frame_layer.clone(), background.clone()),
+                Screen::Detail(ix) => (
+                    items
+                        .get(ix)
+                        .map(|i| i.detail.layer.clone())
+                        .unwrap_or_default(),
+                    background.clone(),
+                ),
+            };
+            view! { <Layer items=own screen=under width height /> }
+        }
+    };
 
     view! {
         <Stage width height theme>
@@ -391,6 +425,7 @@ pub fn Player(
                         }
                     }
                 }}
+                {layer}
             </div>
         </Stage>
     }

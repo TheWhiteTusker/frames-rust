@@ -19,12 +19,9 @@ fn breadcrumb(path: &str) -> Vec<(String, Option<&'static str>)> {
         }
         ("frames", "brands") => {
             crumbs.push(("Frames".into(), Some("/frames")));
-            if parts.next().is_some() {
-                crumbs.push(("Brands".into(), Some("/frames/brands")));
-                crumbs.push(("Brand".into(), None));
-            } else {
-                crumbs.push(("Brands".into(), None));
-            }
+            // On one brand's page the same word leads back to the list.
+            let list = parts.next().map(|_| "/frames/brands");
+            crumbs.push(("Brands".into(), list));
         }
         ("frames", "media") => {
             crumbs.push(("Frames".into(), Some("/frames")));

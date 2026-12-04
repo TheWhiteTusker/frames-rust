@@ -1,11 +1,21 @@
 # Bundled fonts
 
-Served from this app, never from a web font service, so the editor looks the same offline.
+Served from this app, never from a web font service. These are the only fonts a brand can choose
+(`BUNDLED_FONTS` in `frames-core`). All are under the SIL Open Font License 1.1, taken from the
+Fontsource packages (v5.3.0), Latin and Latin Extended only.
 
-| File | Font | Use | Licence |
-| --- | --- | --- | --- |
-| `inter-var.woff2` | Inter (variable, weight axis, latin) | `--font-ui` | SIL Open Font License 1.1 |
-| `archivo-var.woff2` | Archivo (variable, weight and width axes, latin) | `--font-display`, used at `font-stretch: 125%` for the expanded look | SIL Open Font License 1.1 |
+| Font | Styles |
+| --- | --- |
+| Archivo | variable weight, width; normal and italic |
+| Arimo | variable weight; normal and italic |
+| Inter | variable weight; normal and italic |
+| Roboto | variable weight; normal and italic |
+| Open Sans | variable weight; normal and italic |
+| Montserrat | variable weight; normal and italic |
+| DM Sans | variable weight; normal and italic |
+| Playfair Display | variable weight; normal and italic |
+| Poppins | regular, bold; normal and italic |
+| Lato | regular, bold; normal and italic |
 
-Both come from the `@fontsource-variable` packages (v5.1.0). Only the latin subset is included; add
-the other subsets from the same packages if the UI needs more scripts.
+"Archivo Expanded" is Archivo held at 125% width. The app's own look uses Inter and Archivo.
+The `@font-face` rules are in `crates/frames-render/src/fonts.rs`.

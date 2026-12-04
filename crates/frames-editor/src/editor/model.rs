@@ -2,9 +2,62 @@
 
 use frames_core::{
     number_steps, step_number, Attachment, Chapter, Detail, Extras, Filter, InteractiveFrame,
-    MainView, MapMode, Marker, Pin, Point, ShowcaseItem, TimelineEvent, Touchpoint,
+    LayerItem, LayerKind, MainView, MapMode, Marker, Pin, Point, ShowcaseItem, TextStyle,
+    TimelineEvent, Touchpoint,
 };
+use frames_render::{Field, NodePath};
 use uuid::Uuid;
+
+// ---- Typing on the canvas ----
+
+/// The content with `text` typed into one field. Always applied to the content as it was when typing
+/// began, so it comes out the same however many keystrokes it took.
+pub fn typed(
+    before: &InteractiveFrame,
+    path: NodePath,
+    text: &str,
+    style: TextStyle,
+) -> InteractiveFrame {
+    let mut f = before.clone();
+    match path {
+        NodePath::Layer(id) => change_layer(&mut f, id, |l| {
+            if let LayerKind::Text {
+                text: t, style: s, ..
+            } = &mut l.kind
+            {
+                *t = text.to_string();
+                *s = style;
+            }
+        }),
+        NodePath::Subtitle => f.subtitle = text.to_string(),
+        // Without a heading of its own the frame shows its name there, which is not content.
+        NodePath::Heading if !before.heading.is_empty() => f.heading = text.to_string(),
+        NodePath::ItemField(id, Field::Year) => set_year_text(&mut f, id, text),
+        NodePath::ItemField(id, Field::Text) => set_text(&mut f, id, text),
+        NodePath::ItemField(id, field) => {
+            if let Some(d) = detail_mut(&mut f, id) {
+                match field {
+                    Field::Title => d.title = text.to_string(),
+                    Field::Subtitle => d.subtitle = text.to_string(),
+                    Field::Body => d.body = text.to_string(),
+                    Field::Year | Field::Text => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(key) = path.style_key() {
+        if before.text_styles.get(&key).copied().unwrap_or_default() != style {
+            set_text_style(&mut f, key, style);
+        }
+    }
+    f
+}
+
+/// Whether two versions of the content are the same.
+pub fn same(a: &InteractiveFrame, b: &InteractiveFrame) -> bool {
+    serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
+}
 
 pub fn items(f: &InteractiveFrame) -> Vec<(Uuid, String)> {
     let title = |d: &Detail| {
@@ -197,6 +250,18 @@ pub fn duplicate_item(f: &mut InteractiveFrame, id: Uuid) -> Option<Uuid> {
             items.insert(at + 1, copy);
         }
     }
+    if let Some(d) = detail_mut(f, new_id) {
+        d.layer.iter_mut().for_each(|l| l.id = Uuid::new_v4());
+    }
+    let styles: Vec<_> = f
+        .text_styles
+        .iter()
+        .filter_map(|(k, v)| {
+            let field = k.strip_prefix(&format!("{id}."))?;
+            Some((format!("{new_id}.{field}"), *v))
+        })
+        .collect();
+    f.text_styles.extend(styles);
     f.assign_colours();
     renumber(f, stepped);
     Some(new_id)
@@ -241,22 +306,221 @@ pub fn set_year_text(f: &mut InteractiveFrame, id: Uuid, text: &str) {
 
 /// Where a picture goes when picked on the canvas: the card's first picture.
 pub fn set_cover(f: &mut InteractiveFrame, id: Uuid, media: Uuid) {
-    if let Some(d) = detail_mut(f, id) {
-        match d.media.first_mut() {
-            Some(m) => m.id = media,
-            None => d.media.push(frames_core::MediaRef {
-                id: media,
-                headline: String::new(),
-                caption: String::new(),
-                map: None,
-            }),
-        }
-    }
     if let MainView::Showcase { items, .. } = &mut f.main {
         if let Some(i) = items.iter_mut().find(|i| i.id == id) {
             i.cover = Some(media);
         }
+        return;
     }
+    if let Some(d) = detail_mut(f, id) {
+        match d.media.first_mut().filter(|m| m.map.is_none()) {
+            Some(m) => m.id = media,
+            None => d.media.insert(
+                0,
+                frames_core::MediaRef {
+                    id: media,
+                    headline: String::new(),
+                    caption: String::new(),
+                    voice_over: None,
+                    map: None,
+                },
+            ),
+        }
+    }
+}
+
+/// The picture on an item's card, when it has one.
+pub fn cover(f: &InteractiveFrame, id: Uuid) -> Option<Uuid> {
+    match &f.main {
+        MainView::Showcase { items, .. } => items.iter().find(|i| i.id == id)?.cover,
+        MainView::Timeline { .. } => detail(f, id)?
+            .media
+            .first()
+            .filter(|m| m.map.is_none())
+            .map(|m| m.id),
+    }
+}
+
+pub fn remove_cover(f: &mut InteractiveFrame, id: Uuid) {
+    if cover(f, id).is_none() {
+        return;
+    }
+    match &mut f.main {
+        MainView::Showcase { items, .. } => {
+            if let Some(i) = items.iter_mut().find(|i| i.id == id) {
+                i.cover = None;
+            }
+        }
+        MainView::Timeline { .. } => {
+            if let Some(d) = detail_mut(f, id) {
+                d.media.remove(0);
+            }
+        }
+    }
+}
+
+// ---- Numbering ----
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Numbering {
+    Steps,
+    Years,
+    Custom,
+}
+
+impl Numbering {
+    pub fn label(self) -> &'static str {
+        match self {
+            Numbering::Steps => "Steps",
+            Numbering::Years => "Years",
+            Numbering::Custom => "Custom",
+        }
+    }
+}
+
+/// How the timeline's items are labelled now.
+pub fn numbering(f: &InteractiveFrame) -> Numbering {
+    let MainView::Timeline { events, .. } = &f.main else {
+        return Numbering::Years;
+    };
+    if !events.is_empty() && events.iter().all(|e| e.has_custom_label()) {
+        Numbering::Custom
+    } else if is_stepped(f) {
+        Numbering::Steps
+    } else {
+        Numbering::Years
+    }
+}
+
+/// Label every item one way. `Custom` keeps what each shows now as words to type over; `Years`
+/// gives items that were only steps the years up to `this_year`.
+pub fn set_numbering(f: &mut InteractiveFrame, to: Numbering, this_year: i32) {
+    let MainView::Timeline { events, .. } = &mut f.main else {
+        return;
+    };
+    if to == Numbering::Custom {
+        for e in events {
+            if e.date_label.is_empty() {
+                e.date_label = e.year.to_string();
+            }
+            e.custom_label = true;
+        }
+        return;
+    }
+    let only_steps = events.iter().all(|e| e.year.abs() < 100);
+    let count = events.len() as i32;
+    for (i, e) in events.iter_mut().enumerate() {
+        e.custom_label = false;
+        e.date_label.clear();
+        match to {
+            Numbering::Years if only_steps => e.year = this_year - count + 1 + i as i32,
+            _ => {}
+        }
+    }
+    if to == Numbering::Steps {
+        number_steps(events);
+    }
+}
+
+// ---- Text styles ----
+
+pub fn set_text_style(f: &mut InteractiveFrame, key: String, style: TextStyle) {
+    if style == TextStyle::default() {
+        f.text_styles.remove(&key);
+    } else {
+        f.text_styles.insert(key, style);
+    }
+}
+
+// ---- Free-hand items ----
+
+/// The screen a free-hand item sits on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScreenKey {
+    Welcome,
+    Main,
+    Item(Uuid),
+}
+
+pub fn layer_mut(f: &mut InteractiveFrame, screen: ScreenKey) -> Option<&mut Vec<LayerItem>> {
+    match screen {
+        ScreenKey::Welcome => Some(&mut f.idle.layer),
+        ScreenKey::Main => Some(&mut f.layer),
+        ScreenKey::Item(id) => detail_mut(f, id).map(|d| &mut d.layer),
+    }
+}
+
+fn screens(f: &InteractiveFrame) -> Vec<ScreenKey> {
+    [ScreenKey::Welcome, ScreenKey::Main]
+        .into_iter()
+        .chain(items(f).into_iter().map(|(id, _)| ScreenKey::Item(id)))
+        .collect()
+}
+
+/// The list holding a free-hand item, and its place in it.
+fn locate(f: &mut InteractiveFrame, id: Uuid) -> Option<(ScreenKey, usize)> {
+    screens(f).into_iter().find_map(|s| {
+        let at = layer_mut(f, s)?.iter().position(|l| l.id == id)?;
+        Some((s, at))
+    })
+}
+
+pub fn find_layer(f: &InteractiveFrame, id: Uuid) -> Option<&LayerItem> {
+    let details = items(f)
+        .into_iter()
+        .filter_map(|(item, _)| detail(f, item))
+        .map(|d| &d.layer);
+    [&f.idle.layer, &f.layer]
+        .into_iter()
+        .chain(details)
+        .flatten()
+        .find(|l| l.id == id)
+}
+
+pub fn change_layer(f: &mut InteractiveFrame, id: Uuid, change: impl FnOnce(&mut LayerItem)) {
+    if let Some((s, at)) = locate(f, id) {
+        if let Some(item) = layer_mut(f, s).and_then(|l| l.get_mut(at)) {
+            change(item);
+            item.clamp();
+        }
+    }
+}
+
+pub fn remove_layer(f: &mut InteractiveFrame, id: Uuid) {
+    if let Some((s, at)) = locate(f, id) {
+        if let Some(list) = layer_mut(f, s) {
+            list.remove(at);
+        }
+    }
+}
+
+/// Put an item above (`front`) or below everything else on its screen.
+pub fn arrange_layer(f: &mut InteractiveFrame, id: Uuid, front: bool) {
+    if let Some((s, at)) = locate(f, id) {
+        if let Some(list) = layer_mut(f, s) {
+            let item = list.remove(at);
+            if front {
+                list.push(item);
+            } else {
+                list.insert(0, item);
+            }
+        }
+    }
+}
+
+/// A copy of an item on a screen, a little down and to the right when the original is there too.
+pub fn paste_layer(f: &mut InteractiveFrame, screen: ScreenKey, item: &LayerItem) -> Option<Uuid> {
+    let list = layer_mut(f, screen)?;
+    let mut copy = item.clone();
+    copy.id = Uuid::new_v4();
+    while list.iter().any(|l| (l.x, l.y) == (copy.x, copy.y)) && copy.y + copy.h < 98.0 {
+        copy.x += 2.0;
+        copy.y += 2.0;
+    }
+    copy.clamp();
+    let id = copy.id;
+    list.push(copy);
+    Some(id)
 }
 
 pub fn remove_item(f: &mut InteractiveFrame, id: Uuid) {
@@ -434,6 +698,19 @@ pub fn set_layout(f: &mut InteractiveFrame, layout: frames_core::TimelineLayout)
     }
 }
 
+/// Remembers both pictures of a replaced map: after an Undo it is the new one that is unused.
+/// The same picture again replaces nothing.
+pub fn note_replaced(list: &mut Vec<Uuid>, old: Uuid, new: Uuid) {
+    if old == new {
+        return;
+    }
+    for id in [old, new] {
+        if !list.contains(&id) {
+            list.push(id);
+        }
+    }
+}
+
 /// Moves an entry of an item's media to another place in the row.
 pub fn move_media(d: &mut Detail, from: usize, to: usize) {
     if from < d.media.len() && to < d.media.len() {
@@ -449,6 +726,7 @@ pub fn add_media(f: &mut InteractiveFrame, id: Uuid, media: Uuid) {
             id: media,
             headline: String::new(),
             caption: String::new(),
+            voice_over: None,
             map: None,
         });
     }
@@ -458,6 +736,98 @@ pub fn add_media(f: &mut InteractiveFrame, id: Uuid, media: Uuid) {
 mod tests {
     use super::*;
     use frames_core::{MainType, Theme};
+
+    #[test]
+    fn words_are_in_the_content_after_every_keystroke() {
+        let mut before = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
+        let id = add_item(&mut before);
+        let title = NodePath::ItemField(id, Field::Title);
+        let plain = TextStyle::default();
+        let read = |f: &InteractiveFrame| detail(f, id).map(|d| d.title.clone());
+        // Each change is there at once, spaces and all: a redraw now would show the same.
+        for so_far in ["N", "New ", "New title"] {
+            assert_eq!(
+                read(&typed(&before, title, so_far, plain)).as_deref(),
+                Some(so_far)
+            );
+        }
+        // Typing back what was there leaves nothing to undo.
+        let was = read(&before).unwrap_or_default();
+        assert!(same(&typed(&before, title, &was, plain), &before));
+        // A year typed digit by digit ends the same as one typed at once.
+        let year = NodePath::ItemField(id, Field::Year);
+        let _ = typed(&before, year, "2", plain);
+        let mut at_once = before.clone();
+        set_year_text(&mut at_once, id, "2024");
+        assert!(same(&typed(&before, year, "2024", plain), &at_once));
+        // The style goes with the words.
+        let italic = TextStyle {
+            italic: true,
+            ..plain
+        };
+        let styled = typed(&before, title, "A", italic);
+        assert_eq!(styled.text_styles.values().next(), Some(&italic));
+    }
+
+    #[test]
+    fn numbering_switches_between_steps_years_and_words_of_your_own() {
+        let mut f = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
+        let a = add_item(&mut f);
+        add_item(&mut f);
+        let label = |f: &InteractiveFrame| items(f)[0].1.clone();
+        set_numbering(&mut f, Numbering::Steps, 2026);
+        assert_eq!(numbering(&f), Numbering::Steps);
+        assert!(label(&f).starts_with("Step 1"));
+        set_numbering(&mut f, Numbering::Custom, 2026);
+        assert_eq!(numbering(&f), Numbering::Custom);
+        assert!(label(&f).starts_with("Step 1"));
+        set_numbering(&mut f, Numbering::Years, 2026);
+        assert_eq!(numbering(&f), Numbering::Years);
+        // Real years are left alone.
+        set_year_text(&mut f, a, "1999");
+        set_numbering(&mut f, Numbering::Years, 2030);
+        assert!(label(&f).starts_with("1999"));
+    }
+
+    #[test]
+    fn free_hand_items_are_found_arranged_and_copied_on_any_screen() {
+        let mut f = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
+        let event = add_item(&mut f);
+        let logo = LayerItem::new(LayerKind::Logo);
+        let first = paste_layer(&mut f, ScreenKey::Item(event), &logo).unwrap();
+        let second = paste_layer(&mut f, ScreenKey::Item(event), &logo).unwrap();
+        assert_ne!(first, second);
+        let at = |f: &InteractiveFrame, id| find_layer(f, id).map(|l| (l.x, l.y)).unwrap();
+        assert_ne!(at(&f, first), at(&f, second));
+        arrange_layer(&mut f, second, false);
+        assert_eq!(detail(&f, event).unwrap().layer[0].id, second);
+        change_layer(&mut f, first, |l| l.x = 500.0);
+        assert!(at(&f, first).0 <= 100.0);
+        // A duplicated item's copies are its own.
+        let copy = duplicate_item(&mut f, event).unwrap();
+        assert!(detail(&f, copy)
+            .unwrap()
+            .layer
+            .iter()
+            .all(|l| l.id != first && l.id != second));
+        remove_layer(&mut f, first);
+        assert!(find_layer(&f, first).is_none());
+    }
+
+    #[test]
+    fn a_card_picture_never_replaces_a_map() {
+        let mut f = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
+        let a = add_item(&mut f);
+        let (map, photo) = (Uuid::new_v4(), Uuid::new_v4());
+        add_media(&mut f, a, map);
+        detail_mut(&mut f, a).unwrap().media[0].map = Some(Default::default());
+        assert_eq!(cover(&f, a), None);
+        set_cover(&mut f, a, photo);
+        assert_eq!(cover(&f, a), Some(photo));
+        assert_eq!(detail(&f, a).unwrap().media.len(), 2);
+        remove_cover(&mut f, a);
+        assert_eq!(detail(&f, a).unwrap().media[0].id, map);
+    }
 
     #[test]
     fn add_move_remove() {
@@ -607,6 +977,7 @@ mod tests {
             id: Uuid::from_u128(n),
             headline: String::new(),
             caption: String::new(),
+            voice_over: None,
             map: None,
         };
         let mut d = Detail {
@@ -617,5 +988,16 @@ mod tests {
         move_media(&mut d, 5, 0);
         let ids: Vec<u128> = d.media.iter().map(|m| m.id.as_u128()).collect();
         assert_eq!(ids, [3, 1, 2]);
+    }
+
+    #[test]
+    fn a_replaced_map_picture_is_noted_once_and_the_same_one_not_at_all() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut list = Vec::new();
+        note_replaced(&mut list, a, a);
+        assert!(list.is_empty());
+        note_replaced(&mut list, a, b);
+        note_replaced(&mut list, b, a);
+        assert_eq!(list, [a, b]);
     }
 }

@@ -1,0 +1,6374 @@
+{
+ "source": "deck.pptx",
+ "width": 1920,
+ "height": 1080,
+ "font_in_source": "Arial",
+ "slides": [
+  {
+   "page": 1,
+   "background": "#393B3D",
+   "notes": "This deck shows how six display PCs can be controlled from one tablet: three ways to connect, how staff use it, how it is installed, and why it is safe for IT.",
+   "elements": [
+    {
+     "name": "Image 0",
+     "x": 1150.0,
+     "y": 150.0,
+     "w": 600.0,
+     "h": 595.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/bba41235973f.png",
+     "alt": ""
+    },
+    {
+     "name": "Image 1",
+     "x": 80.0,
+     "y": 80.0,
+     "w": 246.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava logo"
+    },
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 301.6,
+     "w": 1030.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "DRAVA · DISPLAY CONTROL",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 375.2,
+     "w": 1030.0,
+     "h": 232.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Six TVs,",
+         "size": 104.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "one tablet",
+         "size": 104.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 2",
+     "x": 80.0,
+     "y": 644.0,
+     "w": 988.8,
+     "h": 138.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Control each of the six display PCs from one tablet. Nothing installed on the PCs, no admin rights, no internet and no change to the existing network.",
+         "size": 32.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 3",
+     "x": 80.0,
+     "y": 982.4,
+     "w": 824.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Powered by White Tusker Pvt Ltd",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 2,
+   "background": "#393B3D",
+   "notes": "The starting point: six display PCs, one per TV; no internet or network on site; no admin rights on the PCs. Because a USB keyboard and mouse already work without admin rights, every option acts as a USB keyboard and mouse.",
+   "elements": [
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "THE SITE TODAY",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 129.6,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Six TVs, each run by its own locked-down PC",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 2",
+     "x": 80.0,
+     "y": 217.9,
+     "w": 864.0,
+     "h": 205.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 0",
+     "x": 120.0,
+     "y": 257.9,
+     "w": 56.0,
+     "h": 56.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/f84097d4265a.png",
+     "alt": "Activity"
+    },
+    {
+     "name": "Text 3",
+     "x": 204.0,
+     "y": 257.9,
+     "w": 721.0,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Six TVs, six PCs",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 4",
+     "x": 204.0,
+     "y": 310.7,
+     "w": 721.0,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Each TV is driven by its own compact desktop PC, connected by HDMI.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 5",
+     "x": 976.0,
+     "y": 217.9,
+     "w": 864.0,
+     "h": 205.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 1",
+     "x": 1016.0,
+     "y": 257.9,
+     "w": 56.0,
+     "h": 56.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/5ce997f5a66c.png",
+     "alt": "Globe"
+    },
+    {
+     "name": "Text 6",
+     "x": 1100.0,
+     "y": 257.9,
+     "w": 721.0,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "No internet, no network",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 7",
+     "x": 1100.0,
+     "y": 310.7,
+     "w": 721.0,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "The site has power sockets only. The PCs have no Wi-Fi and no network to reach.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 8",
+     "x": 80.0,
+     "y": 455.5,
+     "w": 864.0,
+     "h": 205.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 2",
+     "x": 120.0,
+     "y": 495.5,
+     "w": 56.0,
+     "h": 56.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/b8f1029a6efe.png",
+     "alt": "Lock"
+    },
+    {
+     "name": "Text 9",
+     "x": 204.0,
+     "y": 495.5,
+     "w": 721.0,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "No admin rights",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 10",
+     "x": 204.0,
+     "y": 548.3,
+     "w": 721.0,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Nothing can be installed or changed on the PCs. A USB keyboard and mouse already work.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 11",
+     "x": 976.0,
+     "y": 455.5,
+     "w": 864.0,
+     "h": 205.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 3",
+     "x": 1016.0,
+     "y": 495.5,
+     "w": 56.0,
+     "h": 56.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/30ae4b20777a.png",
+     "alt": "Lightbulb"
+    },
+    {
+     "name": "Text 12",
+     "x": 1100.0,
+     "y": 495.5,
+     "w": 721.0,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "The need",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 13",
+     "x": 1100.0,
+     "y": 548.3,
+     "w": 721.0,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Control any one PC from a single tablet, without walking to it with a keyboard.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 4",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 14",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 618.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 15",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "2",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 3,
+   "background": "#393B3D",
+   "notes": "Three ways to connect, side by side. Option 1, wireless receivers with a drava hub, needs the least on site: no router and no network cables. Option 2 uses a small private Wi-Fi router on power only. Option 3 is fully wired and the most robust link, best when all six PCs are in one cabinet. All three work the same way for staff: one tablet page.",
+   "elements": [
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "THREE OPTIONS",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 133.6,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Each one acts as a USB keyboard and mouse at every PC",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Table 0",
+     "x": 81.9,
+     "y": 227.9,
+     "w": 1758.1,
+     "h": 382.1,
+     "rotation": 0,
+     "type": "table",
+     "col_widths": [
+      334.0,
+      474.7,
+      474.7,
+      474.7
+     ],
+     "row_heights": [
+      63.7,
+      63.7,
+      63.7,
+      63.7,
+      63.7,
+      63.7
+     ],
+     "cells": [
+      {
+       "row": 0,
+       "col": 0,
+       "fill": "#92FF5F",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": " ",
+           "size": 26.0,
+           "bold": true,
+           "italic": null,
+           "color": "#16181A"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 0,
+       "col": 1,
+       "fill": "#92FF5F",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "1: Wireless receivers",
+           "size": 26.0,
+           "bold": true,
+           "italic": null,
+           "color": "#16181A"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 0,
+       "col": 2,
+       "fill": "#92FF5F",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "2: Wi-Fi control units",
+           "size": 26.0,
+           "bold": true,
+           "italic": null,
+           "color": "#16181A"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 0,
+       "col": 3,
+       "fill": "#92FF5F",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "3: Wired control units",
+           "size": 26.0,
+           "bold": true,
+           "italic": null,
+           "color": "#16181A"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 1,
+       "col": 0,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "At each PC",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#92FF5F"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 1,
+       "col": 1,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Small USB receiver",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 1,
+       "col": 2,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Control unit on a USB cable",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 1,
+       "col": 3,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Control unit, USB and network cable",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 2,
+       "col": 0,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Link",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#92FF5F"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 2,
+       "col": 1,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Hub’s own encrypted radio",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 2,
+       "col": 2,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Private Wi-Fi router",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 2,
+       "col": 3,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Network switch",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 3,
+       "col": 0,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Added on site",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#92FF5F"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 3,
+       "col": 1,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "One hub on a power adapter",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 3,
+       "col": 2,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "One router on power",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 3,
+       "col": 3,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Switch and Wi-Fi access point",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 4,
+       "col": 0,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Cabling",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#92FF5F"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 4,
+       "col": 1,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Least",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 4,
+       "col": 2,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "One USB cable per PC",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 4,
+       "col": 3,
+       "fill": "#393B3D",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Two cables per PC",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 5,
+       "col": 0,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "Best when",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#92FF5F"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 5,
+       "col": 1,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "PCs are spread out",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 5,
+       "col": 2,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "A router is welcome on site",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "row": 5,
+       "col": 3,
+       "fill": "#4A4D51",
+       "paragraphs": [
+        {
+         "align": null,
+         "runs": [
+          {
+           "text": "All PCs sit in one cabinet",
+           "size": 26.0,
+           "bold": null,
+           "italic": null,
+           "color": "#E1E1E6"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Text 2",
+     "x": 80.0,
+     "y": 638.0,
+     "w": 1812.8,
+     "h": 43.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Recommended: ",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        },
+        {
+         "text": "Option 1",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#92FF5F"
+        },
+        {
+         "text": ", or ",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        },
+        {
+         "text": "Option 3",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#92FF5F"
+        },
+        {
+         "text": " when all six PCs sit together in one cabinet.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 0",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 3",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 618.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 4",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "3",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 4,
+   "background": "#393B3D",
+   "notes": "Option 1. The only new power point is for the drava hub. Each small receiver plugs straight into a USB port on its PC, or on a short USB extension if the PC sits inside a cupboard. The tablet connects to the hub’s own private Wi-Fi, and the hub reaches the six receivers by encrypted radio. Each TV stays on its existing HDMI cable. No router, no network cables, no internet.",
+   "elements": [
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "OPTION 1 · WIRELESS RECEIVERS",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 127.6,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "One hub on power, six plug-in receivers, no router",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 2",
+     "x": 80.0,
+     "y": 215.9,
+     "w": 366.1,
+     "h": 76.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wall socket",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 0",
+     "x": 466.1,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/47b3872a8e17.png",
+     "alt": "arrow-right"
+    },
+    {
+     "name": "Text 3",
+     "x": 543.1,
+     "y": 214.9,
+     "w": 367.9,
+     "h": 78.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Power adapter",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 1",
+     "x": 932.0,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/47b3872a8e17.png",
+     "alt": "arrow-right"
+    },
+    {
+     "name": "Text 4",
+     "x": 1008.0,
+     "y": 215.9,
+     "w": 366.1,
+     "h": 76.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#92FF5F",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "drava hub",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 2",
+     "x": 1394.1,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/21a207a54a20.png",
+     "alt": "arrow-left"
+    },
+    {
+     "name": "Text 5",
+     "x": 1471.1,
+     "y": 214.9,
+     "w": 367.9,
+     "h": 78.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Tablet (Wi-Fi)",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 6",
+     "x": 81.0,
+     "y": 317.2,
+     "w": 1758.0,
+     "h": 59.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Encrypted radio from the hub to all six receivers",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 7",
+     "x": 82.7,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Receiver 1",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 3",
+     "x": 204.7,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 8",
+     "x": 81.7,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 1",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 4",
+     "x": 204.7,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 9",
+     "x": 81.7,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 1",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 10",
+     "x": 380.0,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Receiver 2",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 5",
+     "x": 502.0,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 11",
+     "x": 379.0,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 2",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 6",
+     "x": 502.0,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 12",
+     "x": 379.0,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 2",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 13",
+     "x": 677.3,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Receiver 3",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 7",
+     "x": 799.3,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 14",
+     "x": 676.3,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 3",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 8",
+     "x": 799.3,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 15",
+     "x": 676.3,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 3",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 16",
+     "x": 974.7,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Receiver 4",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 9",
+     "x": 1096.7,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 17",
+     "x": 973.7,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 4",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 10",
+     "x": 1096.7,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 18",
+     "x": 973.7,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 4",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 19",
+     "x": 1272.0,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Receiver 5",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 11",
+     "x": 1394.0,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 20",
+     "x": 1271.0,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 5",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 12",
+     "x": 1394.0,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 21",
+     "x": 1271.0,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 5",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 22",
+     "x": 1569.3,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Receiver 6",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 13",
+     "x": 1691.3,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 23",
+     "x": 1568.3,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 6",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 14",
+     "x": 1691.3,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 24",
+     "x": 1568.3,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 6",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 15",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 25",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 927.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd · green = new, grey = already on site",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 26",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "4",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 5,
+   "background": "#393B3D",
+   "notes": "Option 2. A small private Wi-Fi router plugs into the wall and nothing else: no internet line and no connection to the site network. Each control unit connects to a USB port on its PC with one cable, which both powers it and makes it a keyboard and mouse. The tablet and the six units join the router’s private Wi-Fi. TVs stay on their existing HDMI cables.",
+   "elements": [
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "OPTION 2 · WI-FI CONTROL UNITS",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 127.6,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "A private router on power, one USB cable per unit",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 2",
+     "x": 80.0,
+     "y": 215.9,
+     "w": 521.4,
+     "h": 76.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wall socket",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 0",
+     "x": 621.4,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/47b3872a8e17.png",
+     "alt": "arrow-right"
+    },
+    {
+     "name": "Text 3",
+     "x": 697.4,
+     "y": 215.9,
+     "w": 521.4,
+     "h": 76.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#92FF5F",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Private Wi-Fi router",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 1",
+     "x": 1238.8,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/21a207a54a20.png",
+     "alt": "arrow-left"
+    },
+    {
+     "name": "Text 4",
+     "x": 1315.8,
+     "y": 214.9,
+     "w": 523.2,
+     "h": 78.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Tablet (Wi-Fi)",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 5",
+     "x": 81.0,
+     "y": 317.2,
+     "w": 1758.0,
+     "h": 59.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Private Wi-Fi to all six control units · not connected to the internet or the site network",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 6",
+     "x": 82.7,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Control unit 1",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 2",
+     "x": 204.7,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 7",
+     "x": 81.7,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 1",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 3",
+     "x": 204.7,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 8",
+     "x": 81.7,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 1",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 9",
+     "x": 380.0,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Control unit 2",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 4",
+     "x": 502.0,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 10",
+     "x": 379.0,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 2",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 5",
+     "x": 502.0,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 11",
+     "x": 379.0,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 2",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 12",
+     "x": 677.3,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Control unit 3",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 6",
+     "x": 799.3,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 13",
+     "x": 676.3,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 3",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 7",
+     "x": 799.3,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 14",
+     "x": 676.3,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 3",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 15",
+     "x": 974.7,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Control unit 4",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 8",
+     "x": 1096.7,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 16",
+     "x": 973.7,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 4",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 9",
+     "x": 1096.7,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 17",
+     "x": 973.7,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 4",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 18",
+     "x": 1272.0,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Control unit 5",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 10",
+     "x": 1394.0,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 19",
+     "x": 1271.0,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 5",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 11",
+     "x": 1394.0,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 20",
+     "x": 1271.0,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 5",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 21",
+     "x": 1569.3,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Control unit 6",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 12",
+     "x": 1691.3,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 22",
+     "x": 1568.3,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 6",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 13",
+     "x": 1691.3,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 23",
+     "x": 1568.3,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 6",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 14",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 24",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 1339.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd · one USB cable powers each unit and carries the controls",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 25",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "5",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 6,
+   "background": "#393B3D",
+   "notes": "Option 3, the fully wired option. Each wired unit connects to its PC by a USB cable, which powers it and makes it a keyboard and mouse, and to a small network switch by a network cable. A Wi-Fi access point on the same switch is the tablet’s only way in. The switch and access point run from a power strip, with no internet and no connection to the site network. It works best when all six PCs sit in one cabinet, so the cables stay short.",
+   "elements": [
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "OPTION 3 · WIRED CONTROL UNITS",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 127.6,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Wired units in one cabinet, one access point for the tablet",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 2",
+     "x": 81.0,
+     "y": 214.9,
+     "w": 367.9,
+     "h": 78.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Tablet (Wi-Fi)",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 0",
+     "x": 469.9,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/47b3872a8e17.png",
+     "alt": "arrow-right"
+    },
+    {
+     "name": "Text 3",
+     "x": 545.9,
+     "y": 215.9,
+     "w": 366.1,
+     "h": 76.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#92FF5F",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wi-Fi access point",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 1",
+     "x": 932.0,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/47b3872a8e17.png",
+     "alt": "arrow-right"
+    },
+    {
+     "name": "Text 4",
+     "x": 1009.0,
+     "y": 214.9,
+     "w": 367.9,
+     "h": 78.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Network switch",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 2",
+     "x": 1397.9,
+     "y": 240.1,
+     "w": 56.0,
+     "h": 28.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/21a207a54a20.png",
+     "alt": "arrow-left"
+    },
+    {
+     "name": "Text 5",
+     "x": 1473.9,
+     "y": 215.9,
+     "w": 366.1,
+     "h": 76.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Power strip",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 6",
+     "x": 81.0,
+     "y": 317.2,
+     "w": 1758.0,
+     "h": 59.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Network cable from the switch to each unit · no internet, not connected to the site network",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 7",
+     "x": 82.7,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wired unit 1",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 3",
+     "x": 204.7,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 8",
+     "x": 81.7,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 1",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 4",
+     "x": 204.7,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 9",
+     "x": 81.7,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 1",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 10",
+     "x": 380.0,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wired unit 2",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 5",
+     "x": 502.0,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 11",
+     "x": 379.0,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 2",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 6",
+     "x": 502.0,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 12",
+     "x": 379.0,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 2",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 13",
+     "x": 677.3,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wired unit 3",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 7",
+     "x": 799.3,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 14",
+     "x": 676.3,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 3",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 8",
+     "x": 799.3,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 15",
+     "x": 676.3,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 3",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 16",
+     "x": 974.7,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wired unit 4",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 9",
+     "x": 1096.7,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 17",
+     "x": 973.7,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 4",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 10",
+     "x": 1096.7,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 18",
+     "x": 973.7,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 4",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 19",
+     "x": 1272.0,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wired unit 5",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 11",
+     "x": 1394.0,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 20",
+     "x": 1271.0,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 5",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 12",
+     "x": 1394.0,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 21",
+     "x": 1271.0,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 5",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 22",
+     "x": 1569.3,
+     "y": 400.6,
+     "w": 268.0,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Wired unit 6",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 13",
+     "x": 1691.3,
+     "y": 475.8,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 23",
+     "x": 1568.3,
+     "y": 519.8,
+     "w": 270.0,
+     "h": 96.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "PC 6",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "USB port",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 14",
+     "x": 1691.3,
+     "y": 624.5,
+     "w": 24.0,
+     "h": 36.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/4fe9f59714d9.png",
+     "alt": "arrow-down"
+    },
+    {
+     "name": "Text 24",
+     "x": 1568.3,
+     "y": 668.5,
+     "w": 270.0,
+     "h": 60.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "TV 6",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 15",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 25",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 1339.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd · each unit is powered by its USB cable",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 26",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "6",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 7,
+   "background": "#393B3D",
+   "notes": "How staff use it, with every option. One page opens on the tablet; staff tap the TV they need, then use the touchpad and keys exactly as on a laptop. Find moves the pointer on the chosen TV to confirm which screen is active. Release all lets go of any held key or click. Nothing to install on the tablet beyond opening the page.",
+   "elements": [
+    {
+     "name": "Image 0",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 0",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 1339.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd · same tablet page for all three options",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "7",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 2",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "FOR CONTROLER",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 3",
+     "x": 80.0,
+     "y": 130.0,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "One page on the tablet controls every TV",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 4",
+     "x": 82.0,
+     "y": 220.0,
+     "w": 956.0,
+     "h": 604.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#16181A",
+     "line": {
+      "color": "#4A4D51",
+      "width": 4.0
+     }
+    },
+    {
+     "name": "Text 5",
+     "x": 115.8,
+     "y": 253.8,
+     "w": 138.1,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#92FF5F",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "LED 1",
+         "size": 26.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 6",
+     "x": 265.9,
+     "y": 253.8,
+     "w": 138.1,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "LED 2",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 7",
+     "x": 415.9,
+     "y": 253.8,
+     "w": 138.1,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "LED 3",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 8",
+     "x": 566.0,
+     "y": 253.8,
+     "w": 138.1,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "LED 4",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 9",
+     "x": 716.0,
+     "y": 253.8,
+     "w": 138.1,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "LED 5",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 10",
+     "x": 866.1,
+     "y": 253.8,
+     "w": 138.1,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "LED 6",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 11",
+     "x": 116.8,
+     "y": 339.2,
+     "w": 886.3,
+     "h": 278.0,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#2A2C2E",
+     "line": {
+      "color": "#4A4D51",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Touchpad · tap to click, drag to move",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "MIDDLE"
+    },
+    {
+     "name": "Text 12",
+     "x": 115.8,
+     "y": 638.2,
+     "w": 345.8,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#2A2C2E",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Type text…",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 13",
+     "x": 473.6,
+     "y": 638.2,
+     "w": 168.9,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Enter",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 14",
+     "x": 654.4,
+     "y": 638.2,
+     "w": 168.9,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Esc",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 15",
+     "x": 835.3,
+     "y": 638.2,
+     "w": 168.9,
+     "h": 64.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": "#4A4D51",
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Tab",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 16",
+     "x": 116.8,
+     "y": 723.6,
+     "w": 436.2,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#92FF5F",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Identify this screen",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 17",
+     "x": 567.0,
+     "y": 723.6,
+     "w": 436.2,
+     "h": 66.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": null,
+     "fill": null,
+     "line": {
+      "color": "#C3C3CB",
+      "width": 2.0
+     },
+     "paragraphs": [
+      {
+       "align": "CENTER",
+       "runs": [
+        {
+         "text": "Identify all screens",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 18",
+     "x": 1096.0,
+     "y": 218.0,
+     "w": 32.5,
+     "h": 89.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "1",
+         "size": 44.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 19",
+     "x": 1144.4,
+     "y": 218.0,
+     "w": 528.4,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Pick a TV",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 20",
+     "x": 1144.4,
+     "y": 266.8,
+     "w": 615.6,
+     "h": 40.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Tap LED 1 to LED 6. Only that PC responds.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 21",
+     "x": 1096.0,
+     "y": 339.2,
+     "w": 32.5,
+     "h": 89.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "2",
+         "size": 44.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 22",
+     "x": 1144.4,
+     "y": 339.2,
+     "w": 705.5,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Use it like a laptop",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 23",
+     "x": 1144.4,
+     "y": 388.0,
+     "w": 775.6,
+     "h": 40.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Move and click with the touchpad, type text and press keys.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 24",
+     "x": 1096.0,
+     "y": 460.3,
+     "w": 32.5,
+     "h": 125.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "3",
+         "size": 44.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 25",
+     "x": 1144.4,
+     "y": 460.3,
+     "w": 716.4,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Confirm the right screen",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 26",
+     "x": 1144.4,
+     "y": 509.1,
+     "w": 716.4,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Find moves the pointer on the chosen TV so it is easy to spot.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 8,
+   "background": "#393B3D",
+   "notes": "All setup is done off-site before the visit, so time on site is short. On site nothing needs internet and nothing changes on the PCs: each unit is plugged into its PC, the hub or router into power, the tablet is connected and each TV is tested. Where a PC sits inside a cupboard, a short USB extension brings the unit outside so the signal is not blocked.",
+   "elements": [
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "INSTALLATION",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 129.6,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Prepared and tested off-site, then plugged in on site",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 2",
+     "x": 80.0,
+     "y": 217.9,
+     "w": 860.0,
+     "h": 399.9,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Text 3",
+     "x": 124.0,
+     "y": 261.9,
+     "w": 795.2,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "BEFORE THE SITE VISIT · OFF-SITE",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 4",
+     "x": 124.0,
+     "y": 317.5,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "1",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 5",
+     "x": 166.9,
+     "y": 317.5,
+     "w": 773.1,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "drava software loaded and every unit paired to the set.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 6",
+     "x": 124.0,
+     "y": 387.1,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "2",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 7",
+     "x": 166.9,
+     "y": 387.1,
+     "w": 550.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "A private code set, unique to the site.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 8",
+     "x": 124.0,
+     "y": 456.7,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "3",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 9",
+     "x": 166.9,
+     "y": 456.7,
+     "w": 489.2,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Every unit labelled PC 1 to PC 6.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 10",
+     "x": 124.0,
+     "y": 526.3,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "4",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 11",
+     "x": 166.9,
+     "y": 526.3,
+     "w": 457.5,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Full set tested before dispatch.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 12",
+     "x": 980.0,
+     "y": 217.9,
+     "w": 860.0,
+     "h": 399.9,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#92FF5F",
+     "line": null
+    },
+    {
+     "name": "Text 13",
+     "x": 1024.0,
+     "y": 261.9,
+     "w": 795.2,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "ON THE DAY · POWER ONLY",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 14",
+     "x": 1024.0,
+     "y": 317.5,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "1",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 15",
+     "x": 1066.9,
+     "y": 317.5,
+     "w": 605.0,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Plug each unit into a USB port on its PC.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 16",
+     "x": 1024.0,
+     "y": 387.1,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "2",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 17",
+     "x": 1066.9,
+     "y": 387.1,
+     "w": 745.0,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Plug the hub, router or switch into a power socket.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 18",
+     "x": 1024.0,
+     "y": 456.7,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "3",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 19",
+     "x": 1066.9,
+     "y": 456.7,
+     "w": 664.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Connect the tablet and open the drava page.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 20",
+     "x": 1024.0,
+     "y": 526.3,
+     "w": 26.9,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "4",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 21",
+     "x": 1066.9,
+     "y": 526.3,
+     "w": 750.1,
+     "h": 51.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Tap LED 1 to LED 6 and check each TV responds.",
+         "size": 28.0,
+         "bold": null,
+         "italic": null,
+         "color": "#16181A"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 22",
+     "x": 80.0,
+     "y": 641.9,
+     "w": 1812.8,
+     "h": 40.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "PCs inside cupboards get a short USB extension so the unit sits outside, where the signal is strongest.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 0",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 23",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 618.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 24",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "8",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 9,
+   "background": "#393B3D",
+   "notes": "Why this is safe for IT. Each PC only sees a standard USB keyboard and mouse, so nothing is installed and no admin rights are needed. The link is private, offline and encrypted, and each unit only listens to the set it was paired with. The software on each unit is locked so it cannot be changed. IT approval is taken before anything is plugged in.",
+   "elements": [
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 72.0,
+     "w": 1812.8,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "SAFE FOR IT",
+         "size": 24.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 129.6,
+     "w": 1812.8,
+     "h": 68.4,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Each PC sees only a keyboard and mouse",
+         "size": 56.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 2",
+     "x": 80.0,
+     "y": 217.9,
+     "w": 565.3,
+     "h": 257.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 0",
+     "x": 116.0,
+     "y": 253.9,
+     "w": 48.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/af9ffbc0f2cf.png",
+     "alt": "Verified"
+    },
+    {
+     "name": "Text 3",
+     "x": 116.0,
+     "y": 313.9,
+     "w": 508.2,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "IT approval first",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 4",
+     "x": 116.0,
+     "y": 366.7,
+     "w": 508.2,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Nothing is plugged in until the IT team signs off.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 5",
+     "x": 677.3,
+     "y": 217.9,
+     "w": 565.3,
+     "h": 257.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 1",
+     "x": 713.3,
+     "y": 253.9,
+     "w": 48.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/885158b97417.png",
+     "alt": "Settings"
+    },
+    {
+     "name": "Text 6",
+     "x": 713.3,
+     "y": 313.9,
+     "w": 508.2,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Nothing installed",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 7",
+     "x": 713.3,
+     "y": 366.7,
+     "w": 508.2,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "No software, drivers or settings change on any PC.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 8",
+     "x": 1274.7,
+     "y": 217.9,
+     "w": 565.3,
+     "h": 257.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 2",
+     "x": 1310.6,
+     "y": 253.9,
+     "w": 48.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/f270be502c65.png",
+     "alt": "Key"
+    },
+    {
+     "name": "Text 9",
+     "x": 1310.6,
+     "y": 313.9,
+     "w": 508.2,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "No admin rights",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 10",
+     "x": 1310.6,
+     "y": 366.7,
+     "w": 508.2,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Works with the same access a standard USB keyboard has.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 11",
+     "x": 80.0,
+     "y": 507.4,
+     "w": 565.3,
+     "h": 257.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 3",
+     "x": 116.0,
+     "y": 543.4,
+     "w": 48.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a3fa1982ca91.png",
+     "alt": "Globe"
+    },
+    {
+     "name": "Text 12",
+     "x": 116.0,
+     "y": 603.4,
+     "w": 508.2,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "No internet",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 13",
+     "x": 116.0,
+     "y": 656.2,
+     "w": 508.2,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "A closed, private link that never touches the site network.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 14",
+     "x": 677.3,
+     "y": 507.4,
+     "w": 565.3,
+     "h": 257.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 4",
+     "x": 713.3,
+     "y": 543.4,
+     "w": 48.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/daed1f5ee83a.png",
+     "alt": "Lock"
+    },
+    {
+     "name": "Text 15",
+     "x": 713.3,
+     "y": 603.4,
+     "w": 508.2,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Encrypted and paired",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 16",
+     "x": 713.3,
+     "y": 656.2,
+     "w": 508.2,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Units accept commands only from their own paired set.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Shape 17",
+     "x": 1274.7,
+     "y": 507.4,
+     "w": 565.3,
+     "h": 257.5,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "ROUNDED_RECTANGLE",
+     "fill": "#4A4D51",
+     "line": null
+    },
+    {
+     "name": "Image 5",
+     "x": 1310.6,
+     "y": 543.4,
+     "w": 48.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/21a4af4e187a.png",
+     "alt": "Trust"
+    },
+    {
+     "name": "Text 18",
+     "x": 1310.6,
+     "y": 603.4,
+     "w": 508.2,
+     "h": 44.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Locked units",
+         "size": 34.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 19",
+     "x": 1310.6,
+     "y": 656.2,
+     "w": 508.2,
+     "h": 76.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "The drava software is sealed on each unit and can’t be altered.",
+         "size": 26.0,
+         "bold": null,
+         "italic": null,
+         "color": "#E1E1E6"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Image 6",
+     "x": 80.0,
+     "y": 1000.0,
+     "w": 123.0,
+     "h": 24.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava"
+    },
+    {
+     "name": "Text 20",
+     "x": 220.0,
+     "y": 994.4,
+     "w": 618.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "powered by White Tusker Pvt Ltd",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 21",
+     "x": 1752.0,
+     "y": 994.4,
+     "w": 88.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "RIGHT",
+       "runs": [
+        {
+         "text": "9",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  },
+  {
+   "page": 10,
+   "background": "#393B3D",
+   "notes": "To close: select the option that suits the site, get IT approval, and run a trial on one PC before rolling out to all six.",
+   "elements": [
+    {
+     "name": "Image 0",
+     "x": 1150.0,
+     "y": 250.0,
+     "w": 600.0,
+     "h": 595.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/bba41235973f.png",
+     "alt": ""
+    },
+    {
+     "name": "Image 1",
+     "x": 80.0,
+     "y": 80.0,
+     "w": 246.0,
+     "h": 48.0,
+     "rotation": 0,
+     "type": "image",
+     "src": "assets/a7a86a661a94.png",
+     "alt": "drava logo"
+    },
+    {
+     "name": "Text 0",
+     "x": 80.0,
+     "y": 332.0,
+     "w": 1030.0,
+     "h": 335.2,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Six TVs.",
+         "size": 96.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "One tablet.",
+         "size": 96.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      },
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "No internet.",
+         "size": 96.0,
+         "bold": true,
+         "italic": false,
+         "color": "#FFFFFF"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 1",
+     "x": 80.0,
+     "y": 703.2,
+     "w": 1070.0,
+     "h": 48.8,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Next: select an option and run a one-PC trial before full rollout.",
+         "size": 32.0,
+         "bold": true,
+         "italic": null,
+         "color": "#92FF5F"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    },
+    {
+     "name": "Text 2",
+     "x": 80.0,
+     "y": 982.4,
+     "w": 927.0,
+     "h": 37.6,
+     "rotation": 0,
+     "type": "shape",
+     "shape": "RECTANGLE",
+     "fill": null,
+     "line": null,
+     "paragraphs": [
+      {
+       "align": "LEFT",
+       "runs": [
+        {
+         "text": "Made to bring a smile · Powered by White Tusker Pvt Ltd",
+         "size": 24.0,
+         "bold": null,
+         "italic": null,
+         "color": "#C3C3CB"
+        }
+       ]
+      }
+     ],
+     "vertical_anchor": "TOP"
+    }
+   ]
+  }
+ ]
+}

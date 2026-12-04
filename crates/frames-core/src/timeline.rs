@@ -151,6 +151,21 @@ pub const ICON_IDS: [&str; 43] = [
     "film",
 ];
 
+/// `share` (0 to 1) of `top` over the rest of `under`, as CSS `color-mix` blends them. A colour
+/// that is not a hex colour leaves `under` as it is.
+pub fn mix(top: &str, under: &str, share: f64) -> String {
+    let (Some(a), Some(b)) = (hex_rgb(top), hex_rgb(under)) else {
+        return under.to_string();
+    };
+    let at = |a: f64, b: f64| ((a * share + b * (1.0 - share)) * 255.0).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        at(a.0, b.0),
+        at(a.1, b.1),
+        at(a.2, b.2)
+    )
+}
+
 fn hex_rgb(hex: &str) -> Option<(f64, f64, f64)> {
     let h = hex.trim().trim_start_matches('#');
     let (r, g, b) = match h.len() {
@@ -224,12 +239,19 @@ pub(crate) fn luminance(hex: &str) -> Option<f64> {
     Some(0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b))
 }
 
-/// Black or white, whichever reads better on `hex`.
+/// The text colour for a fill: white or near-black, whichever reads better on it, and at least
+/// 4.5:1. The few mid colours neither can manage get pure black.
 pub fn contrast_text(hex: &str) -> String {
-    match luminance(hex) {
-        Some(l) if l > 0.36 => "#101418".into(),
-        _ => "#ffffff".into(),
+    let on = |c: &str| crate::brand::contrast_ratio(c, hex).unwrap_or(0.0);
+    if luminance(hex).is_none() {
+        return "#ffffff".into();
     }
+    let best = if on("#ffffff") >= on("#101418") {
+        "#ffffff"
+    } else {
+        "#101418"
+    };
+    if on(best) >= 4.5 { best } else { "#000000" }.into()
 }
 
 impl Theme {
@@ -355,6 +377,19 @@ mod tests {
     fn contrast_text_is_readable() {
         assert_eq!(contrast_text("#ffffff"), "#101418");
         assert_eq!(contrast_text("#101418"), "#ffffff");
+        assert_eq!(contrast_text("#E31D3E"), "#ffffff");
+        // Every grey and a spread of colours: always readable.
+        for v in 0..=255u8 {
+            for fill in [
+                format!("#{v:02x}{v:02x}{v:02x}"),
+                format!("#{v:02x}1d3e"),
+                format!("#20{v:02x}60"),
+                format!("#4030{v:02x}"),
+            ] {
+                let ratio = crate::brand::contrast_ratio(&contrast_text(&fill), &fill);
+                assert!(ratio.is_some_and(|r| r >= 4.5), "{fill}");
+            }
+        }
     }
 
     #[test]

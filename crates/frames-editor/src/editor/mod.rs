@@ -10,7 +10,9 @@ mod overlays;
 mod pad;
 mod props;
 mod rail;
+mod screens;
 mod state;
+mod toolbar;
 mod tree;
 
 use crate::{
@@ -18,9 +20,9 @@ use crate::{
     dialogs::PushDialog,
     icons::Icon,
 };
-use frames_core::{FrameKind, InteractiveFrame};
+use frames_core::{FrameKind, InteractiveFrame, LayerItem, LayerKind, TextStyle};
 use frames_render::{EditCtx, Field, NodePath, Still, StillScreen};
-use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast};
+use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
 use leptos_router::hooks::use_params_map;
 use props::Props;
 /// What a media choice on the canvas is for.
@@ -33,10 +35,53 @@ enum PickFor {
     Replace(usize),
 }
 
-use state::{BrandNote, Editor, Save, Sel, TemplateMode};
+/// What the toolbar above the canvas acts on and opens.
+#[derive(Clone, Copy)]
+struct CanvasUi {
+    picking: RwSignal<Option<(uuid::Uuid, PickFor)>>,
+    /// The free-hand picture a file is being chosen for.
+    layer_picking: RwSignal<Option<uuid::Uuid>>,
+    /// The item whose marker is being chosen, and where on the window to show the choices.
+    marking: RwSignal<Option<(uuid::Uuid, f64, f64)>>,
+    editing: RwSignal<Option<NodePath>>,
+    typing_style: RwSignal<TextStyle>,
+    selected_item: Signal<Option<uuid::Uuid>>,
+    add: Callback<LayerItem>,
+    copy: Callback<uuid::Uuid>,
+    paste: Callback<()>,
+    duplicate: Callback<uuid::Uuid>,
+}
+
+/// The data type of a picture dragged from the Media panel.
+pub const DRAGGED_MEDIA: &str = "application/x-frames-media";
+
+/// The element at or above an event's target that matches, with the id in its `attribute`.
+fn under(e: &web_sys::Event, attribute: &str) -> Option<(web_sys::Element, uuid::Uuid)> {
+    let target = e.target()?.dyn_into::<web_sys::Element>().ok()?;
+    let found = target.closest(&format!("[{attribute}]")).ok()??;
+    let id = found.get_attribute(attribute)?.parse().ok()?;
+    Some((found, id))
+}
+
+fn carries_media(e: &ev::DragEvent) -> bool {
+    e.data_transfer()
+        .is_some_and(|d| d.types().includes(&DRAGGED_MEDIA.into(), 0))
+}
+
+/// What the right button was pressed on.
+#[derive(Clone, Copy)]
+enum Pointed {
+    Item(uuid::Uuid),
+    Layer(uuid::Uuid),
+}
+
+use model::ScreenKey;
+use state::{follow_name, queue_name, send_name, BrandNote, Editor, Save, Sel, TemplateMode};
 
 /// Opens a loaded frame (or template) in the editor that suits its kind.
-fn open_doc(d: FrameDoc) -> AnyView {
+fn open_doc(mut d: FrameDoc) -> AnyView {
+    let url = state::doc_url(use_context::<TemplateMode>().is_some(), d.id);
+    state::restore(&url, &mut d.content, &mut d.name);
     if d.kind == FrameKind::Design {
         return view! { <design::DesignWorkspace doc=d /> }.into_any();
     }
@@ -142,12 +187,25 @@ fn save_label(save: Save) -> &'static str {
     }
 }
 
+/// A field being typed in on the canvas.
+#[derive(Clone)]
+struct Session {
+    path: NodePath,
+    before: InteractiveFrame,
+    /// The frame's name before, which a frame without a heading shows as one.
+    name: String,
+    /// An Undo step has been kept for it.
+    undoable: bool,
+    changed: bool,
+}
+
 #[component]
 fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let mut frame = frame;
     // Frames saved before items kept their colour get one before anything can move.
     frame.assign_colours();
     let ed = Editor::new(doc.id, frame);
+    on_cleanup(move || ed.close());
     provide_context(BrandNote {
         brand: RwSignal::new(doc.brand_id.filter(|_| !ed.template)),
         brand_name: RwSignal::new(doc.brand_name.clone().unwrap_or_default()),
@@ -158,18 +216,13 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
 
     let name = RwSignal::new(doc.name.clone());
     let name_error = RwSignal::new(None::<String>);
+    // The name saves as it is typed, so closing the tab with the box still open keeps it.
+    let url = StoredValue::new(state::doc_url(ed.template, doc.id));
+    follow_name(&url.get_value(), name_error);
+    let type_name = move || queue_name(&url.get_value(), &name.get_untracked());
     let rename = move || {
-        let value = name.get_untracked().trim().to_string();
-        if value.is_empty() {
-            return;
-        }
-        spawn_local(async move {
-            name_error.set(if ed.template {
-                api::rename_template(doc.id, &value).await.err()
-            } else {
-                api::rename(doc.id, &value).await.err()
-            });
-        });
+        type_name();
+        send_name(&url.get_value());
     };
     let pushing = RwSignal::new(false);
     let templating = RwSignal::new(false);
@@ -191,13 +244,17 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
 
     // Which rail panel is pinned open, and whether the canvas shows the selected item's details.
     let panel = RwSignal::new(Some(rail::Panel::Items));
+    let peek = rail::Peek::new();
     let details = RwSignal::new(false);
 
     // ---- Editing on the canvas ----
     let zoom = RwSignal::new(None::<f64>);
     let picking = RwSignal::new(None::<(uuid::Uuid, PickFor)>);
-    // The map being edited on the canvas: its item and place in the media.
-    let mapping = RwSignal::new(None::<(uuid::Uuid, usize)>);
+    let mapping = RwSignal::new(None::<(uuid::Uuid, Option<usize>)>);
+    let layer_picking = RwSignal::new(None::<uuid::Uuid>);
+    let typing_style = RwSignal::new(TextStyle::default());
+    let context = RwSignal::new(None::<(f64, f64, Pointed)>);
+    let clipboard = StoredValue::new(None::<LayerItem>);
     let extent = RwSignal::new((0.0f64, 0.0f64));
     let revealed = RwSignal::new(None::<uuid::Uuid>);
     let toast = RwSignal::new(false);
@@ -214,6 +271,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let select = move |path: Option<NodePath>| {
         editing.set(None);
         ed.select(match path {
+            Some(NodePath::Layer(id)) => return ed.layer.set(Some(id)),
             None | Some(NodePath::Heading | NodePath::Subtitle) => Sel::Main,
             Some(NodePath::Item(id) | NodePath::ItemField(id, _)) => Sel::Item(id),
             Some(NodePath::Attachment(id, n)) => Sel::Attach(id, n),
@@ -221,6 +279,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     };
     let delete = move |path: NodePath| match path {
         NodePath::Heading | NodePath::Subtitle => {}
+        NodePath::Layer(id) => ed.edit("", |f| model::remove_layer(f, id)),
         NodePath::Attachment(id, n) => {
             ed.edit_detail("", id, |d| {
                 if n < d.attachments.len() {
@@ -254,47 +313,109 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             ed.select(Sel::Item(copy));
         }
     };
-    let commit_text = move |(path, text): (NodePath, String)| match path {
-        NodePath::Subtitle => {
-            if ed.frame.with_untracked(|f| f.subtitle != text) {
-                ed.edit("", |f| f.subtitle = text);
-            }
-        }
-        // A frame with its own heading changes that; otherwise the heading is the name.
-        NodePath::Heading if ed.frame.with_untracked(|f| !f.heading.is_empty()) => {
-            if ed.frame.with_untracked(|f| f.heading != text) {
-                ed.edit("", |f| f.heading = text);
-            }
-        }
-        NodePath::Heading => {
-            if !text.is_empty() && name.get_untracked() != text {
-                name.set(text);
-                rename();
-            }
-        }
-        NodePath::ItemField(id, Field::Year) => {
-            ed.edit("", |f| model::set_year_text(f, id, &text));
-        }
-        NodePath::ItemField(id, Field::Title)
-            if ed.read_detail(id, |d| d.title != text) == Some(true) =>
-        {
-            ed.edit_detail("", id, |d| d.title = text);
-        }
-        NodePath::ItemField(id, Field::Text) => {
-            ed.edit("", |f| model::set_text(f, id, &text));
-        }
-        NodePath::ItemField(id, Field::Body)
-            if ed.read_detail(id, |d| d.body != text) == Some(true) =>
-        {
-            ed.edit_detail("", id, |d| d.body = text);
-        }
-        NodePath::ItemField(id, Field::Subtitle)
-            if ed.read_detail(id, |d| d.subtitle != text) == Some(true) =>
-        {
-            ed.edit_detail("", id, |d| d.subtitle = text);
-        }
-        _ => {}
+    // The style a piece of text has now, which typing in it starts from.
+    let style_now = move |path: NodePath| {
+        ed.frame.with_untracked(|f| match path {
+            NodePath::Layer(id) => match model::find_layer(f, id).map(|l| &l.kind) {
+                Some(LayerKind::Text { style, .. }) => *style,
+                _ => TextStyle::default(),
+            },
+            _ => path
+                .style_key()
+                .and_then(|k| f.text_styles.get(&k).copied())
+                .unwrap_or_default(),
+        })
     };
+    Effect::new(move |_| {
+        if let Some(path) = editing.get() {
+            typing_style.set(style_now(path));
+        }
+    });
+    // The field being typed in: the content as it was, to apply each change to and to go back to.
+    let session = StoredValue::new(None::<Session>);
+    let shows_name = |s: &Session| s.path == NodePath::Heading && s.before.heading.is_empty();
+    let finish_typing = move || {
+        let Some(s) = session.try_update_value(Option::take).flatten() else {
+            return;
+        };
+        if !s.changed {
+            return;
+        }
+        if s.undoable && ed.frame.with_untracked(|f| model::same(f, &s.before)) {
+            ed.forget();
+        }
+        // Now the canvas, the panels and the thumbnails catch up.
+        ed.frame.notify();
+        if shows_name(&s) {
+            rename();
+            name.notify();
+        }
+    };
+    let type_text = move |(path, text): (NodePath, String)| {
+        if session.with_value(|s| s.as_ref().is_some_and(|s| s.path != path)) {
+            finish_typing();
+        }
+        let mut s = session
+            .try_update_value(Option::take)
+            .flatten()
+            .unwrap_or_else(|| Session {
+                path,
+                before: ed.frame.get_untracked(),
+                name: name.get_untracked(),
+                undoable: false,
+                changed: false,
+            });
+        let next = model::typed(&s.before, path, &text, typing_style.get_untracked());
+        if !ed.frame.with_untracked(|f| model::same(f, &next)) {
+            if !s.undoable {
+                ed.remember(s.before.clone());
+                s.undoable = true;
+            }
+            ed.type_into(next);
+            s.changed = true;
+        }
+        // A frame without a heading of its own shows its name there.
+        if shows_name(&s) {
+            let to = match text.trim() {
+                "" => s.name.clone(),
+                words => words.to_string(),
+            };
+            if name.with_untracked(|n| *n != to) {
+                name.update_untracked(|n| *n = to);
+                type_name();
+                s.changed = true;
+            }
+        }
+        session.set_value(Some(s));
+    };
+    let commit_text = move |(path, text): (NodePath, String)| {
+        type_text((path, text));
+        finish_typing();
+    };
+    let cancel_typing = move || {
+        let Some(s) = session.try_update_value(Option::take).flatten() else {
+            return;
+        };
+        if !s.changed {
+            return;
+        }
+        if s.undoable {
+            ed.forget();
+        }
+        ed.type_into(s.before.clone());
+        ed.frame.notify();
+        if shows_name(&s) {
+            name.set(s.name.clone());
+            rename();
+        }
+    };
+    // Typing can also end without the box being left (another screen opens, say).
+    Effect::new(move |_| {
+        let now = editing.get();
+        if session.with_value(|s| s.as_ref().is_some_and(|s| Some(s.path) != now)) {
+            finish_typing();
+        }
+    });
     let insert = move |index: usize| {
         let mut id = None;
         ed.edit("", |f| id = Some(model::insert_item(f, index)));
@@ -304,8 +425,117 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         }
     };
 
+    // ---- The screen being shown ----
+    let screen = Memo::new(move |_| match ed.valid_sel() {
+        Sel::Welcome => StillScreen::Welcome,
+        Sel::Item(id) | Sel::Attach(id, _) if details.get() => ed
+            .frame
+            .with(|f| model::items(f).iter().position(|(i, _)| *i == id))
+            .map_or(StillScreen::Main, StillScreen::Detail),
+        _ => StillScreen::Main,
+    });
+    let screen_key = Memo::new(move |_| match screen.get() {
+        StillScreen::Welcome => ScreenKey::Welcome,
+        StillScreen::Main => ScreenKey::Main,
+        StillScreen::Detail(ix) => ed
+            .frame
+            .with(|f| model::items(f).get(ix).map(|i| i.0))
+            .map_or(ScreenKey::Main, ScreenKey::Item),
+    });
+    let show_screen = move |to: StillScreen| {
+        editing.set(None);
+        ed.layer.set(None);
+        match to {
+            StillScreen::Welcome => {
+                details.set(false);
+                ed.select(Sel::Welcome);
+            }
+            StillScreen::Main => {
+                details.set(false);
+                if ed.valid_sel() == Sel::Welcome {
+                    ed.select(Sel::Main);
+                }
+            }
+            StillScreen::Detail(ix) => {
+                let id = ed
+                    .frame
+                    .with_untracked(|f| model::items(f).get(ix).map(|i| i.0));
+                if let Some(id) = id {
+                    details.set(true);
+                    ed.select(Sel::Item(id));
+                }
+            }
+        }
+    };
+    let open_details = move |id: uuid::Uuid| {
+        editing.set(None);
+        details.set(true);
+        ed.select(Sel::Item(id));
+    };
+
+    // ---- Free-hand items ----
+    let add_layer = move |item: LayerItem| {
+        let at = screen_key.get_untracked();
+        let id = item.id;
+        let (text, image) = (
+            matches!(item.kind, LayerKind::Text { .. }),
+            matches!(item.kind, LayerKind::Image { .. }),
+        );
+        ed.edit("", |f| {
+            if let Some(list) = model::layer_mut(f, at) {
+                list.push(item);
+            }
+        });
+        ed.layer.set(Some(id));
+        if text {
+            editing.set(Some(NodePath::Layer(id)));
+        }
+        if image {
+            layer_picking.set(Some(id));
+        }
+    };
+    let copy_layer = move |id: uuid::Uuid| {
+        clipboard.set_value(
+            ed.frame
+                .with_untracked(|f| model::find_layer(f, id).cloned()),
+        );
+    };
+    let put_layer = move |item: LayerItem| {
+        let at = screen_key.get_untracked();
+        let mut id = None;
+        ed.edit("", |f| id = model::paste_layer(f, at, &item));
+        ed.layer.set(id);
+    };
+    let paste_layer = move || {
+        if let Some(item) = clipboard.get_value() {
+            put_layer(item);
+        }
+    };
+    let duplicate_layer = move |id: uuid::Uuid| {
+        let item = ed
+            .frame
+            .with_untracked(|f| model::find_layer(f, id).cloned());
+        if let Some(item) = item {
+            put_layer(item);
+        }
+    };
+    let ui = CanvasUi {
+        picking,
+        layer_picking,
+        marking,
+        editing,
+        typing_style,
+        selected_item: Signal::derive(selected_item),
+        add: Callback::new(add_layer),
+        copy: Callback::new(copy_layer),
+        paste: Callback::new(move |()| paste_layer()),
+        duplicate: Callback::new(duplicate_layer),
+    };
+
     provide_context(EditCtx {
         selected: Signal::derive(move || match ed.valid_sel() {
+            // A free-hand item has the attention while it is selected.
+            _ if ed.layer.get().is_some() => None,
             Sel::Item(id) => Some(NodePath::Item(id)),
             Sel::Attach(id, n) => Some(NodePath::Attachment(id, n)),
             _ => None,
@@ -318,9 +548,13 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         scroll,
         extent,
         revealed,
-        extras: Signal::derive(move || ed.frame.with(|f| f.extras)),
         on_select: Callback::new(select),
         on_commit_text: Callback::new(commit_text),
+        on_input_text: Callback::new(type_text),
+        on_cancel_text: Callback::new(move |()| cancel_typing()),
+        on_style_key: Callback::new(move |(path, bold): (NodePath, bool)| {
+            typing_style.update(|s| *s = toolbar::toggled(path, *s, bold));
+        }),
         on_insert_item: Callback::new(insert),
         on_delete: Callback::new(delete),
         on_move: Callback::new(move |(path, delta): (NodePath, isize)| {
@@ -333,20 +567,16 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                 duplicate(id);
             }
         }),
-        on_add_attachment: Callback::new(move |(id, kind): (uuid::Uuid, &'static str)| {
-            model::add_attachment(ed, id, kind);
-        }),
         on_pick_media: Callback::new(move |path: NodePath| {
             picking.set(path.item().map(|id| (id, PickFor::Cover)));
         }),
-        on_open_marker: Callback::new(move |at: (uuid::Uuid, f64, f64)| marking.set(Some(at))),
         on_add_media: Callback::new(move |id: uuid::Uuid| {
             picking.set(Some((id, PickFor::Gallery)))
         }),
         on_change_media: Callback::new(move |(id, at): (uuid::Uuid, usize)| {
             let map = ed.read_detail(id, |d| d.media.get(at).is_some_and(|m| m.map.is_some()));
             if map == Some(true) {
-                mapping.set(Some((id, at)));
+                mapping.set(Some((id, Some(at))));
             } else {
                 picking.set(Some((id, PickFor::Replace(at))));
             }
@@ -368,6 +598,26 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             editing.set(None);
             details.set(false);
         }),
+        on_details: Callback::new(open_details),
+        typing_style,
+        layer: ed.layer.into(),
+        on_layer_select: Callback::new(move |id: Option<uuid::Uuid>| {
+            // Finish any typing first, so its words are kept.
+            if let Some(el) = document()
+                .active_element()
+                .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+                .filter(|el| el.is_content_editable())
+            {
+                let _ = el.blur();
+            }
+            ed.layer.set(id);
+        }),
+        on_layer_rect: Callback::new(move |(id, at): (uuid::Uuid, frames_render::Box4)| {
+            ed.edit("", |f| {
+                model::change_layer(f, id, |l| [l.x, l.y, l.w, l.h] = at)
+            });
+        }),
+        on_layer_type: Callback::new(move |id| editing.set(Some(NodePath::Layer(id)))),
     });
 
     // Keyboard: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo; arrows, Delete, Escape and Ctrl+D
@@ -391,15 +641,25 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             || picking.get_untracked().is_some()
             || marking.get_untracked().is_some()
             || document()
-                .query_selector(".fx-modal")
+                .query_selector(".fx-modal, .fx-menu, .fx-popover")
                 .ok()
                 .flatten()
                 .is_some()
         {
             return;
         }
+        let layer = ed.layer.get_untracked().filter(|id| {
+            ed.frame
+                .with_untracked(|f| model::find_layer(f, *id).is_some())
+        });
         if e.ctrl_key() || e.meta_key() {
             match e.key().to_lowercase().as_str() {
+                "c" => {
+                    let Some(id) = layer else { return };
+                    copy_layer(id);
+                }
+                "v" if clipboard.get_value().is_some() => paste_layer(),
+                "d" if layer.is_some() => layer.into_iter().for_each(duplicate_layer),
                 "z" if e.shift_key() => ed.redo(),
                 "z" => ed.undo(),
                 "y" => ed.redo(),
@@ -407,9 +667,62 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     let Some(id) = selected_item() else { return };
                     duplicate(id);
                 }
+                // Bold and italic for a selected free-hand text.
+                key @ ("b" | "i") => {
+                    let words = layer.filter(|id| {
+                        ed.frame.with_untracked(|f| {
+                            matches!(
+                                model::find_layer(f, *id).map(|l| &l.kind),
+                                Some(LayerKind::Text { .. })
+                            )
+                        })
+                    });
+                    let Some(id) = words else { return };
+                    let bold = key == "b";
+                    ed.edit("", |f| {
+                        model::change_layer(f, id, |l| {
+                            if let LayerKind::Text { style, .. } = &mut l.kind {
+                                *style = toolbar::toggled(NodePath::Layer(id), *style, bold);
+                            }
+                        })
+                    });
+                }
+                key @ ("]" | "[") => {
+                    let Some(id) = layer else { return };
+                    ed.edit("", |f| model::arrange_layer(f, id, key == "]"));
+                }
                 _ => return,
             }
             e.prevent_default();
+            return;
+        }
+        if let Some(id) = layer {
+            let step = if e.shift_key() { 2.0 } else { 0.25 };
+            let nudge = |dx: f32, dy: f32| {
+                ed.edit("nudge", |f| {
+                    model::change_layer(f, id, |l| {
+                        l.x += dx;
+                        l.y += dy;
+                    })
+                })
+            };
+            match e.key().as_str() {
+                "Delete" | "Backspace" => {
+                    delete(NodePath::Layer(id));
+                    ed.layer.set(None);
+                }
+                "Escape" => ed.layer.set(None),
+                "ArrowLeft" => nudge(-step, 0.0),
+                "ArrowRight" => nudge(step, 0.0),
+                "ArrowUp" => nudge(0.0, -step),
+                "ArrowDown" => nudge(0.0, step),
+                _ => return,
+            }
+            e.prevent_default();
+            return;
+        }
+        if e.key() == "Escape" && context.get_untracked().is_some() {
+            context.set(None);
             return;
         }
         if e.key() == "Escape" && panel.get_untracked().is_some() {
@@ -440,41 +753,6 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         e.prevent_default();
     });
     on_cleanup(move || keys.remove());
-
-    // Which of the frame's screens the canvas shows.
-    let screen = Memo::new(move |_| match ed.valid_sel() {
-        Sel::Welcome => StillScreen::Welcome,
-        Sel::Item(id) | Sel::Attach(id, _) if details.get() => ed
-            .frame
-            .with(|f| model::items(f).iter().position(|(i, _)| *i == id))
-            .map_or(StillScreen::Main, StillScreen::Detail),
-        _ => StillScreen::Main,
-    });
-    let show_welcome = move |_| {
-        details.set(false);
-        ed.select(Sel::Welcome);
-    };
-    let show_main = move |_| {
-        details.set(false);
-        if ed.valid_sel() == Sel::Welcome {
-            ed.select(Sel::Main);
-        }
-    };
-    let show_details = move |_| {
-        details.set(true);
-        if selected_item().is_none() {
-            let first = ed
-                .frame
-                .with_untracked(|f| model::items(f).first().map(|x| x.0));
-            if let Some(id) = first {
-                ed.select(Sel::Item(id));
-            }
-        }
-    };
-    let main_name = match main_type {
-        frames_core::MainType::Timeline => "Timeline",
-        frames_core::MainType::Showcase => "Showcase",
-    };
 
     let preview = move || {
         let frame = ed.frame.get();
@@ -537,7 +815,10 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                         attr:placeholder="Untitled"
                         attr:title=move || name.get()
                         prop:value=move || name.get()
-                        on:input=move |e| name.set(event_target_value(&e))
+                        on:input=move |e| {
+                            name.set(event_target_value(&e));
+                            type_name();
+                        }
                         on:change=move |_| rename() {..} type="text" />
                     <button
                         type="button"
@@ -552,7 +833,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     <button
                         type="button"
                         class="fx-icon-btn"
-                        title="Redo (Ctrl+Y)"
+                        title="Redo (Ctrl+Shift+Z or Ctrl+Y)"
                         aria-label="Redo"
                         disabled=move || !ed.can_redo()
                         on:click=move |_| ed.redo()
@@ -567,6 +848,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                             <div class="fx-switch" role="group" aria-label="Edit or preview">
                                 <button
                                     type="button"
+                                    title=move || previewing.get().then_some("Close preview (Esc)")
                                     class:on=move || !previewing.get() && !want_preview.get()
                                     on:click=move |_| {
                                         want_preview.set(false);
@@ -626,17 +908,61 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             }}
             <div class="fx-editor-body">
                 <div class="fx-editor-panes fx-v2" class:fx-no-panel=move || panel.get().is_none()>
-                    <rail::Rail
-                        open=panel
-                        timeline=main_type == frames_core::MainType::Timeline
-                    />
+                    <rail::Rail open=panel peek />
                     {move || panel.get().map(|p| view! { <rail::RailPanel ed panel=p /> })}
+                    <rail::PeekPanel ed open=panel peek />
                     <section class="fx-pane fx-pane-preview" aria-label="Canvas">
+                        <toolbar::Toolbar ed ui screen=screen_key />
                         <div
                             class="fx-preview-stage"
                             on:click=move |e| {
-                                if e.target() == e.current_target() {
+                                ed.layer.set(None);
+                                if e.target() == e.current_target()
+                                    && screen.get_untracked() == StillScreen::Main
+                                {
                                     ed.select(Sel::Main);
+                                }
+                            }
+                            on:contextmenu=move |e| {
+                                let pointed = under(&e, "data-layer")
+                                    .map(|(_, id)| Pointed::Layer(id))
+                                    .or_else(|| under(&e, "data-item").map(|(_, id)| Pointed::Item(id)));
+                                let Some(pointed) = pointed else { return };
+                                e.prevent_default();
+                                editing.set(None);
+                                match pointed {
+                                    Pointed::Item(id) => ed.select(Sel::Item(id)),
+                                    Pointed::Layer(id) => ed.layer.set(Some(id)),
+                                }
+                                context.set(Some((e.client_x().into(), e.client_y().into(), pointed)));
+                            }
+                            on:dragover=move |e| {
+                                if carries_media(&e) && under(&e, "data-item").is_some() {
+                                    e.prevent_default();
+                                }
+                            }
+                            on:drop=move |e| {
+                                if !carries_media(&e) {
+                                    return;
+                                }
+                                e.prevent_default();
+                                let media = e
+                                    .data_transfer()
+                                    .and_then(|d| d.get_data(DRAGGED_MEDIA).ok())
+                                    .and_then(|v| v.parse::<uuid::Uuid>().ok());
+                                if let (Some((el, id)), Some(media)) = (under(&e, "data-item"), media) {
+                                    // The detail pictures take another; a card takes it as its picture.
+                                    let gallery = el.class_list().contains("car-stage");
+                                    ed.edit(
+                                        "",
+                                        |f| {
+                                            if gallery {
+                                                model::add_media(f, id, media);
+                                            } else {
+                                                model::set_cover(f, id, media);
+                                            }
+                                        },
+                                    );
                                 }
                             }
                         >
@@ -664,34 +990,12 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                     }
                                 })
                         }}
-                        <div class="fx-seg fx-screen-tabs" role="tablist" aria-label="Screens">
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected=move || (screen.get() == StillScreen::Welcome).to_string()
-                                on:click=show_welcome
-                            >
-                                "Welcome"
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected=move || (screen.get() == StillScreen::Main).to_string()
-                                on:click=show_main
-                            >
-                                {main_name}
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected=move || {
-                                    matches!(screen.get(), StillScreen::Detail(_)).to_string()
-                                }
-                                on:click=show_details
-                            >
-                                "Details"
-                            </button>
-                        </div>
+                        <screens::ScreensBar
+                            ed
+                            name
+                            current=screen
+                            on_pick=Callback::new(show_screen)
+                        />
                         <div class="fx-preview-caption">
                             <span>{size_text}</span>
                             <span class="fx-seg fx-zoom" role="group" aria-label="Zoom">
@@ -722,11 +1026,10 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                         .get()
                         .then(|| {
                             view! {
-                                <iframe
-                                    class="fx-preview-mode"
-                                    src=format!("/play/{}", play_slug)
-                                    title="Preview"
-                                ></iframe>
+                                <overlays::PreviewFrame
+                                    slug=play_slug.clone()
+                                    on_close=Callback::new(move |()| previewing.set(false))
+                                />
                             }
                         })
                 }}
@@ -774,6 +1077,118 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     })
             }}
             {move || {
+                context
+                    .get()
+                    .map(|(x, y, pointed)| {
+                        let close = Callback::new(move |()| context.set(None));
+                        let row = move |words: &'static str, off: bool, run: Callback<()>| {
+                            view! {
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    disabled=off
+                                    on:click=move |_| {
+                                        context.set(None);
+                                        run.run(());
+                                    }
+                                >
+                                    {words}
+                                </button>
+                            }
+                        };
+                        let rows = match pointed {
+                            Pointed::Item(id) => {
+                                let (at, count) = ed
+                                    .frame
+                                    .with_untracked(|f| {
+                                        let items = model::items(f);
+                                        (items.iter().position(|i| i.0 == id).unwrap_or(0), items.len())
+                                    });
+                                view! {
+                                    {row(
+                                        "Move earlier (Alt+←)",
+                                        at == 0,
+                                        Callback::new(move |()| move_by(id, -1)),
+                                    )}
+                                    {row(
+                                        "Move later (Alt+→)",
+                                        at + 1 >= count,
+                                        Callback::new(move |()| move_by(id, 1)),
+                                    )}
+                                    {row("Open details", false, Callback::new(move |()| open_details(id)))}
+                                }
+                                    .into_any()
+                            }
+                            Pointed::Layer(id) => {
+                                view! {
+                                    {row(
+                                        "Bring to front (Ctrl+])",
+                                        false,
+                                        Callback::new(move |()| {
+                                            ed.edit("", |f| model::arrange_layer(f, id, true))
+                                        }),
+                                    )}
+                                    {row(
+                                        "Send to back (Ctrl+[)",
+                                        false,
+                                        Callback::new(move |()| {
+                                            ed.edit("", |f| model::arrange_layer(f, id, false))
+                                        }),
+                                    )}
+                                    {row("Copy (Ctrl+C)", false, Callback::new(move |()| copy_layer(id)))}
+                                    {row(
+                                        "Delete (Del)",
+                                        false,
+                                        Callback::new(move |()| {
+                                            ed.edit("", |f| model::remove_layer(f, id));
+                                            ed.layer.set(None);
+                                        }),
+                                    )}
+                                }
+                                    .into_any()
+                            }
+                        };
+                        view! {
+                            <div
+                                class="fx-menu-wrap"
+                                style=format!("position:fixed;left:{x}px;top:{y}px;width:192px;height:0")
+                            >
+                                <crate::ui::Menu on_close=close>{rows}</crate::ui::Menu>
+                            </div>
+                        }
+                    })
+            }}
+            {move || {
+                layer_picking
+                    .get()
+                    .map(|id| {
+                        view! {
+                            <fields::MediaPicker
+                                kinds=ed.kinds
+                                accept=fields::Accept::Image
+                                on_close=Callback::new(move |()| layer_picking.set(None))
+                                on_pick=Callback::new(move |picture| {
+                                    ed.edit(
+                                        "",
+                                        |f| {
+                                            model::change_layer(
+                                                f,
+                                                id,
+                                                |l| {
+                                                    if let LayerKind::Image { media } = &mut l.kind {
+                                                        *media = Some(picture);
+                                                    }
+                                                },
+                                            )
+                                        },
+                                    );
+                                    layer_picking.set(None);
+                                })
+                            />
+                        }
+                    })
+            }}
+            {move || {
                 mapping
                     .get()
                     .map(|(item, at)| {
@@ -781,7 +1196,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                             <map_dialog::MapDialog
                                 ed
                                 item
-                                at=Some(at)
+                                at
                                 on_close=Callback::new(move |()| mapping.set(None))
                             />
                         }

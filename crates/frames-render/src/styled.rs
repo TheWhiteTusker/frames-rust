@@ -4,13 +4,15 @@
 
 use crate::{
     edit::{edit_ctx, EditCtx, EditText, Field, NodePath},
-    icons::{tool_icon, MarkerIcon},
+    icons::MarkerIcon,
     items::Item,
     layouts::{group_shift, layout, PathKind, Rect, Shape, Side},
     media::{MediaKinds, MediaView},
     pan::Panner,
+    stage::accent_on,
+    timeline::ItemButtons,
 };
-use frames_core::{contrast_text, FilterId, ItemId, Marker, Theme, TimelineLayout};
+use frames_core::{contrast_text, mix, FilterId, ItemId, Marker, Theme, TimelineLayout};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
 use std::sync::Arc;
 
@@ -105,63 +107,10 @@ fn StyledToolbar(
     count: usize,
     style: String,
 ) -> impl IntoView {
-    let path = NodePath::Item(id);
-    let is_last = ix + 1 >= count;
     view! {
         <div class="tlx-tb" style=style on:click=|e| e.stop_propagation()>
             <div class="tl2-toolbar" role="toolbar" aria-label="Item">
-                <button
-                    type="button"
-                    title="Move earlier"
-                    aria-label="Move earlier"
-                    disabled=ix == 0
-                    on:click=move |_| ctx.on_move.run((path, -1))
-                >
-                    {tool_icon("left")}
-                </button>
-                <button
-                    type="button"
-                    title="Move later"
-                    aria-label="Move later"
-                    disabled=is_last
-                    on:click=move |_| ctx.on_move.run((path, 1))
-                >
-                    {tool_icon("right")}
-                </button>
-                <button
-                    type="button"
-                    title="Marker"
-                    aria-label="Marker"
-                    on:click=move |e| {
-                        ctx.on_open_marker.run((id, e.client_x().into(), e.client_y().into()))
-                    }
-                >
-                    {tool_icon("marker")}
-                </button>
-                <button
-                    type="button"
-                    title="Add picture or video"
-                    aria-label="Add picture or video"
-                    on:click=move |_| ctx.on_add_media.run(id)
-                >
-                    {tool_icon("picture")}
-                </button>
-                <button
-                    type="button"
-                    title="Duplicate (Ctrl+D)"
-                    aria-label="Duplicate"
-                    on:click=move |_| ctx.on_duplicate.run(path)
-                >
-                    {tool_icon("duplicate")}
-                </button>
-                <button
-                    type="button"
-                    title="Delete (Del)"
-                    aria-label="Delete"
-                    on:click=move |_| ctx.on_delete.run(path)
-                >
-                    {tool_icon("delete")}
-                </button>
+                <ItemButtons ctx id index=ix count />
             </div>
         </div>
     }
@@ -183,6 +132,7 @@ pub fn StyledTimeline(
     let edit = edit_ctx();
     let colours = Arc::new(theme.item_palette());
     let plain = theme.plain_items;
+    let brand = Arc::new(theme.clone());
 
     let shown = {
         let items = items.clone();
@@ -255,7 +205,10 @@ pub fn StyledTimeline(
             if !plain {
                 mstyle.push_str(&format!(";background:{colour};color:{ink}"));
                 if slot.shape == Shape::Tab {
-                    mstyle.push_str(";background:rgba(0,0,0,.24)");
+                    // A darker shade of its card, solid so the words on it are picked for what shows.
+                    let shade = mix("#000000", &colour, 0.24);
+                    let words = contrast_text(&shade);
+                    mstyle.push_str(&format!(";background:{shade};color:{words}"));
                 }
                 if matches!(item.marker, Marker::Image(_)) {
                     mstyle.push_str(";background:var(--surface)");
@@ -412,7 +365,9 @@ pub fn StyledTimeline(
                         if plain {
                             String::new()
                         } else {
-                            format!(";color:{ink};background:{colour}")
+                            // The card is in the item's own colour: labels on it follow it.
+                            let label = accent_on(&brand, &colour);
+                            format!(";color:{ink};background:{colour};--label:{label}")
                         },
                     ),
                 ),
@@ -633,12 +588,11 @@ pub const CSS: &str = r#"
 .tlx-marker{position:absolute;padding:0;border:0;display:block;overflow:hidden;box-shadow:none;z-index:2}
 .tlx-text.tlx-tabcard{justify-content:flex-start;align-items:stretch;text-align:center;border-radius:calc(var(--u)*22px);
   padding-left:calc(var(--u)*14px);padding-right:calc(var(--u)*14px);padding-bottom:calc(var(--u)*14px)}
-.tlx-tabcard .tlx-yearline{color:inherit}
 .tlx-pic-none{background:rgba(0,0,0,.14)}
 .tlx-pic-none,.tlx-pic-empty{border-radius:calc(var(--u)*12px)}
 .tlx-pic{position:relative;flex:1 1 0;min-height:calc(var(--u)*90px);margin-top:calc(var(--u)*14px);overflow:hidden;
   width:100%}
-button.tlx-pic-empty{border:3px dashed currentColor;background:none;color:inherit;opacity:.75;padding:8px;
+button.tlx-pic-empty{border:3px dashed currentColor;background:none;color:inherit;padding:8px;
   font-size:calc(var(--u)*20px)}
 .tlx-face{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .tlx-face.tlx-pin-face{height:auto;aspect-ratio:1;border-radius:50%}
@@ -652,14 +606,14 @@ button.tlx-pic-empty{border:3px dashed currentColor;background:none;color:inheri
 .tlx-tab .tlx-img{width:50%;height:76%}
 .tlx-year{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:center}
 .tlx-text{position:absolute;display:flex;flex-direction:column;overflow:hidden;background:none;border:0;padding:0;
-  color:var(--text);font-family:var(--font-body)}
+  color:inherit;font-family:var(--font-body)}
 .tlx-above{justify-content:flex-end;text-align:center;align-items:center}
 .tlx-below{justify-content:flex-start;text-align:center;align-items:center}
 .tlx-left{justify-content:center;text-align:right;align-items:flex-end}
 .tlx-right{justify-content:center;text-align:left;align-items:flex-start}
-.tlx-title{font-family:var(--font-heading);font-weight:700;font-size:calc(var(--u)*30px);line-height:1.15}
-.tlx-body{font-size:calc(var(--u)*22px);line-height:1.3;opacity:.8;margin-top:calc(var(--u)*6px)}
-.tlx-yearline{font-size:calc(var(--u)*24px);font-weight:700;color:var(--accent);margin-bottom:calc(var(--u)*4px)}
+.tlx-title{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-card);line-height:1.15}
+.tlx-body{font-size:var(--fs-text);line-height:1.3;margin-top:calc(var(--u)*6px)}
+.tlx-yearline{font-size:var(--fs-label);font-weight:700;color:var(--label);margin-bottom:calc(var(--u)*4px)}
 .tlx-selected{outline:calc(var(--u)*5px) solid var(--accent);outline-offset:calc(var(--u)*5px);z-index:5}
 .tlx-marker.tlx-hover{filter:brightness(1.15)}
 /* The text's slot is taller than the text: outline the words, not the slot. A card is its own box. */
@@ -670,25 +624,24 @@ button.tlx-pic-empty{border:3px dashed currentColor;background:none;color:inheri
   outline-offset:calc(var(--u)*5px)}
 /* A tab card is drawn over its own year tab, so the tab stays on top without its own outline. */
 .tlx-marker.tlx-tab{z-index:6;outline:none}
-.tlx-text .tlx-field:empty::before{content:attr(data-placeholder);opacity:.4;font-weight:400}
+.tlx-text .tlx-field:empty::before{content:attr(data-placeholder);font-style:italic;font-weight:400}
 .tlx-selected .tl2-field:hover,.tlx-selected.tl2-field:hover{background:color-mix(in srgb,var(--accent) 14%,transparent);cursor:text}
 .tlx-media-add{margin-top:calc(var(--u)*10px);border:2px dashed var(--muted);background:none;border-radius:999px;
-  padding:calc(var(--u)*6px) calc(var(--u)*16px);font-size:calc(var(--u)*18px);color:var(--muted)}
+  padding:calc(var(--u)*6px) calc(var(--u)*16px);font-size:calc(var(--u)*18px);color:inherit}
 .tlx-tb{position:absolute;transform:translateX(-50%);z-index:30}
 .tlx-tb .tl2-toolbar{position:static;transform:none}
 .tlx-add{position:absolute;transform:translate(-50%,-50%);width:calc(var(--u)*40px);height:calc(var(--u)*40px);
-  border-radius:50%;border:2px solid var(--accent);background:var(--bg);color:var(--accent);padding:0;opacity:.0;
+  border-radius:50%;border:2px solid var(--accent);background:var(--bg);color:var(--on-bg-accent);padding:0;opacity:.0;
   font-size:calc(var(--u)*26px);line-height:1;z-index:6}
 .tlx:hover .tlx-add.near,.tlx-add:focus-visible{opacity:1}
 .tlx-add:not(.near){pointer-events:none}
 .tlx-first{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:3px dashed var(--accent);
-  background:none;border-radius:20px;padding:24px 48px;font-size:30px;color:var(--accent)}
-.tlx-single .tlx-marker{background:color-mix(in srgb,var(--bg) 92%,var(--text));color:var(--accent)}
+  background:none;border-radius:20px;padding:24px 48px;font-size:30px;color:var(--label)}
+.tlx-single .tlx-marker{background:var(--marker);color:var(--on-marker-accent)}
 .tlx-single .tlx-marker.tlx-circle{border:2px solid color-mix(in srgb,var(--bg) 80%,var(--text))}
-.tlx-single .tlx-marker.tlx-tab{background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
-.tlx-single .tlx-text.tlx-tabcard{background:color-mix(in srgb,var(--bg) 96%,var(--text));color:var(--text);
+.tlx-single .tlx-marker.tlx-tab{background:var(--tint);color:var(--on-tint-accent)}
+.tlx-single .tlx-text.tlx-tabcard{background:var(--card);color:var(--on-card);--label:var(--on-card-accent);
   border:2px solid color-mix(in srgb,var(--bg) 84%,var(--text))}
-.tlx-single .tlx-tabcard .tlx-yearline{color:var(--accent)}
 .tlx-anim .tlx-line,.tlx-anim .tlx-road:not(.tlx-fill){stroke-dasharray:var(--len);animation:tlx-draw .7s ease-out both}
 .tlx-anim .tlx-dotted,.tlx-anim .tlx-fill,.tlx-anim .tlx-centre{animation:tlx-fade .6s ease-out both}
 .tlx-anim .tlx-stem,.tlx-anim .tlx-dot,.tlx-anim .tlx-link{animation:tlx-fade .3s ease-out both;animation-delay:calc(.2s + var(--i)*.1s)}

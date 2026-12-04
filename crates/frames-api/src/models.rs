@@ -206,10 +206,12 @@ pub struct MediaMeta {
     pub duration_ms: Option<i32>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Came in with an imported template.
+    pub template_asset: bool,
 }
 
 pub const MEDIA_COLS: &str =
-    "id, filename, mime, size_bytes, width, height, duration_ms, created_at";
+    "id, filename, mime, size_bytes, width, height, duration_ms, created_at, template_asset";
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct FrameRef {

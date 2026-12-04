@@ -1,7 +1,7 @@
 # Frames (Rust)
 
 Standalone Rust rebuild of Nex Frames: an axum API over Postgres, and Leptos (WebAssembly) apps for
-the editor and the full-screen player, sharing one renderer. See the architecture and plan document.
+the editor and the full-screen player, sharing one renderer. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Run it
 
@@ -107,5 +107,5 @@ cargo test --workspace             # API tests need Postgres running (each test 
 
 All editor colours, radii, spacing, type sizes and fonts live in
 `crates/frames-editor/style/theme.css`. The colours match Nex (dark, lime accent); brands never change
-them. Inter and Archivo are bundled
-in `crates/frames-editor/fonts`.
+them. The ten bundled fonts are in
+`crates/frames-editor/fonts`.

@@ -14,7 +14,7 @@ if ($dom -notmatch 'tl2|class="stage|dz-page') {
     exit 2
 }
 $dom = $dom -replace '(?s)<style.*?</style>', ''
-$forbidden = 'tl2-toolbar', 'tl2-plus', 'tl2-hit', 'contenteditable', 'data-placeholder', 'tl2-field', 'tl2-editable', 'tlx-tb', 'tlx-add', 'tlx-words', 'hero-edit', 'hero-empty', 'thumb-add', 'detail-words', 'detail-body-text'
+$forbidden = 'tl2-toolbar', 'tl2-plus', 'tl2-hit', 'contenteditable', 'data-placeholder', 'tl2-field', 'tl2-editable', 'tlx-tb', 'tlx-add', 'tlx-words', 'hero-edit', 'hero-empty', 'thumb-add', 'detail-words', 'detail-body-text', 'ly-handle', 'ly-guide', 'ly-editable', 'ly-empty', 'data-layer', 'data-item=', 'card-edit', 'dz-frame-empty', 'dc-box', 'dc-handle', 'dc-mini', 'dc-typing', 'dc-guide', 'dc-pages', 'dc-layer-row'
 $found = $forbidden | Where-Object { $dom -match [regex]::Escape($_) }
 if ($found) {
     Write-Error ("Edit-only elements in the player: " + ($found -join ', '))

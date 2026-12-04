@@ -59,7 +59,7 @@ pub fn BrandStep(w: Wizard) -> impl IntoView {
     let themes = move || {
         let list = w.themes.get();
         // A brand with one theme needs no choice.
-        (list.len() > 1).then(|| {
+        (crate::pickers::SHOW_THEMES && list.len() > 1).then(|| {
             view! {
                 <h3 class="fx-props-sub">"Theme"</h3>
                 <div class="fx-theme-row" role="group" aria-label="Theme">

@@ -535,7 +535,7 @@ pub fn TemplatesTab() -> impl IntoView {
                                         </crate::ui::Select>
                                     </crate::ui::Field>
                                     {move || {
-                                        (themes.with(Vec::len) > 1)
+                                        (crate::pickers::SHOW_THEMES && themes.with(Vec::len) > 1)
                                             .then(|| {
                                                 view! {
                                                     <crate::ui::Field inline=true label="Theme">
@@ -659,7 +659,7 @@ pub fn TemplatesTab() -> impl IntoView {
                                         {format!("“{name}” will be removed. Frames already made from it are not affected.")}
                                     </p>
                                     <div class="fx-actions">
-                                        <crate::ui::Button on:click=move |_| dialog.set(None)>
+                                        <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| dialog.set(None)>
                                             "Cancel"
                                         </crate::ui::Button>
                                         <crate::ui::Button danger=true
@@ -782,7 +782,7 @@ fn UseDialog(
             </div>
             {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
             <div class="fx-actions">
-                <crate::ui::Button on:click=move |_| on_close.run(())>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                     "Cancel"
                 </crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary
@@ -832,7 +832,7 @@ fn PreviewModal(
                     "Next ›"
                 </crate::ui::Button>
                 <span class="fx-bar-spacer"></span>
-                <crate::ui::Button on:click=move |_| on_close.run(())>"Close"</crate::ui::Button>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>"Close"</crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary
                     on:click=move |_| {
                         if let Some(t) = current() {
@@ -899,7 +899,7 @@ fn RenameTemplate(
                 on:input=move |e| name.set(event_target_value(&e)) {..} type="text" />
             {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
             <div class="fx-actions">
-                <crate::ui::Button on:click=move |_| on_close.run(())>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                     "Cancel"
                 </crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary on:click=save>

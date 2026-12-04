@@ -53,6 +53,7 @@ fn Row(
                 class="fx-tree-main"
                 style=format!("padding-left:calc(var(--space-3) + {depth} * var(--space-4))")
                 aria-current=move || (ed.valid_sel() == sel).then_some("true")
+                title=item.map(|_| "← → other items · Alt+← → reorder · Ctrl+D duplicate · Del delete · Esc deselect")
                 on:click=move |_| ed.select(sel)
             >
                 {move || label.get()}

@@ -393,7 +393,9 @@ pub fn NameStep(w: Wizard) -> impl IntoView {
                         .with(|l| l.iter().find(|t| t.id == id).map(|t| t.name.clone()))
                 });
                 match theme {
-                    Some(t) if w.themes.with(|l| l.len() > 1) => format!("{brand} · {t}"),
+                    Some(t) if crate::pickers::SHOW_THEMES && w.themes.with(|l| l.len() > 1) => {
+                        format!("{brand} · {t}")
+                    }
                     _ => brand,
                 }
             }),

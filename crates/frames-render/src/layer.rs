@@ -1,0 +1,524 @@
+//! The free-hand layer of a screen: text, pictures, the logo and shapes placed anywhere. It sits
+//! over the screen and stays put while the content under it scrolls. In the editor each item can be
+//! moved and resized, with guides at the screen's edges and centre; the player only draws them.
+
+use crate::caret::{double_press, set_press, Press};
+use crate::{
+    edit::{edit_ctx, EditCtx, EditText, NodePath},
+    media::MediaView,
+    stage::css_safe,
+};
+use frames_core::{
+    Align, ContentScale, LayerItem, LayerKind, LayerShape, TextSize, TextStyle, Theme,
+};
+use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
+use std::{collections::BTreeMap, sync::Arc};
+use uuid::Uuid;
+
+/// What the drawn screens share: the brand's look, the type scale and the styles of typed text.
+#[derive(Clone)]
+pub(crate) struct FrameLook {
+    pub theme: Arc<Theme>,
+    pub scale: ContentScale,
+    pub styles: Arc<BTreeMap<String, TextStyle>>,
+}
+
+impl FrameLook {
+    pub fn new(
+        theme: &Theme,
+        width: u32,
+        height: u32,
+        styles: BTreeMap<String, TextStyle>,
+    ) -> Self {
+        Self {
+            theme: Arc::new(theme.clone()),
+            scale: ContentScale::of(width, height),
+            styles: Arc::new(styles),
+        }
+    }
+}
+
+/// The CSS that gives text the size, weight and slant it was given.
+pub(crate) fn text_css(style: TextStyle) -> String {
+    let mut css = String::new();
+    if style.size != TextSize::M {
+        css.push_str(&format!("font-size:{}em;", style.size.factor()));
+    }
+    if let Some(bold) = style.bold {
+        css.push_str(if bold {
+            "font-weight:700;"
+        } else {
+            "font-weight:400;"
+        });
+    }
+    if style.italic {
+        css.push_str("font-style:italic;");
+    }
+    css
+}
+
+/// The size, face, weight and slant of free-hand text in a style.
+pub(crate) fn layer_css(style: TextStyle, scale: &ContentScale) -> String {
+    let (size, family) = match style.size {
+        TextSize::S => (scale.card_text, "var(--font-body)"),
+        TextSize::M => (scale.subheading, "var(--font-body)"),
+        TextSize::L => (scale.heading, "var(--font-heading)"),
+    };
+    let bold = style.bold.unwrap_or(style.size == TextSize::L);
+    format!(
+        "font-size:{size:.1}px;font-family:{family};font-weight:{};font-style:{};",
+        if bold { 700 } else { 400 },
+        if style.italic { "italic" } else { "normal" },
+    )
+}
+
+/// A rectangle as `[x, y, w, h]`, in percent of the screen.
+pub type Box4 = [f32; 4];
+
+/// How close, in percent of the screen, an edge or centre has to be to snap to a guide.
+const SNAP: f32 = 1.0;
+const GUIDES: [f32; 3] = [0.0, 50.0, 100.0];
+const SMALLEST: f32 = 2.0;
+
+/// The smallest shift that puts one of `points` on a guide, with that guide.
+fn pull(points: &[f32]) -> Option<(f32, f32)> {
+    points
+        .iter()
+        .flat_map(|p| GUIDES.iter().map(move |g| (g - p, *g)))
+        .filter(|(by, _)| by.abs() <= SNAP)
+        .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+}
+
+/// Move a box by (dx, dy): kept on the screen, and snapped by its edges and centre. Also returns the
+/// guides it snapped to (upright, then level).
+pub(crate) fn moved(at: Box4, dx: f32, dy: f32) -> (Box4, Option<f32>, Option<f32>) {
+    let [x, y, w, h] = at;
+    let along = |from: f32, size: f32, by: f32| {
+        let start = (from + by).clamp(0.0, 100.0 - size);
+        match pull(&[start, start + size / 2.0, start + size]) {
+            Some((shift, guide)) => (start + shift, Some(guide)),
+            None => (start, None),
+        }
+    };
+    let (x, gx) = along(x, w, dx);
+    let (y, gy) = along(y, h, dy);
+    ([x, y, w, h], gx, gy)
+}
+
+/// Drag one corner of a box (`left` and `top` say which) by (dx, dy).
+pub(crate) fn resized(
+    at: Box4,
+    left: bool,
+    top: bool,
+    dx: f32,
+    dy: f32,
+) -> (Box4, Option<f32>, Option<f32>) {
+    let [x, y, w, h] = at;
+    let side = |start: f32, size: f32, near: bool, by: f32| {
+        let (fixed, moving) = if near {
+            (start + size, start + by)
+        } else {
+            (start, start + size + by)
+        };
+        let (moving, guide) = match pull(&[moving]) {
+            Some((shift, g)) => (moving + shift, Some(g)),
+            None => (moving, None),
+        };
+        let moving = if near {
+            moving.clamp(0.0, fixed - SMALLEST)
+        } else {
+            moving.clamp(fixed + SMALLEST, 100.0)
+        };
+        (fixed.min(moving), (fixed - moving).abs(), guide)
+    };
+    let (x, w, gx) = side(x, w, left, dx);
+    let (y, h, gy) = side(y, h, top, dy);
+    ([x, y, w, h], gx, gy)
+}
+
+/// The colour behind an item: the topmost filled shape under its middle, else the screen's own.
+fn behind(items: &[LayerItem], index: usize, theme: &Theme, screen: &str) -> String {
+    let it = &items[index];
+    let (cx, cy) = (it.x + it.w / 2.0, it.y + it.h / 2.0);
+    items[..index]
+        .iter()
+        .rev()
+        .find_map(|u| {
+            let LayerKind::Shape { shape, ink } = &u.kind else {
+                return None;
+            };
+            let over = *shape != LayerShape::Line
+                && (u.x..=u.x + u.w).contains(&cx)
+                && (u.y..=u.y + u.h).contains(&cy);
+            over.then(|| theme.ink(*ink).unwrap_or(&theme.accent).to_string())
+        })
+        .unwrap_or_else(|| screen.to_string())
+}
+
+fn content(
+    item: &LayerItem,
+    colour_behind: &str,
+    look: &FrameLook,
+    width: u32,
+    height: u32,
+    edit: Option<EditCtx>,
+) -> AnyView {
+    let theme = &look.theme;
+    match &item.kind {
+        LayerKind::Text {
+            text,
+            style,
+            align,
+            ink,
+        } => {
+            let align = match align {
+                Align::Left => "left",
+                Align::Center => "center",
+                Align::Right => "right",
+            };
+            let css = format!(
+                "{}text-align:{align};color:{}",
+                layer_css(*style, &look.scale),
+                css_safe(&theme.text_ink(*ink, colour_behind)),
+            );
+            let id = item.id;
+            let words = match edit {
+                None => view! { <div class="ly-words">{text.clone()}</div> }.into_any(),
+                Some(_) => view! {
+                    <EditText
+                        path=NodePath::Layer(id)
+                        value=text.clone()
+                        placeholder="Type here"
+                        class="ly-words"
+                    />
+                }
+                .into_any(),
+            };
+            view! { <div class="ly-text" style=css>{words}</div> }.into_any()
+        }
+        LayerKind::Image { media } => match media {
+            Some(id) => view! { <MediaView id=*id class="ly-img" /> }.into_any(),
+            None => edit
+                .map(|_| view! { <div class="ly-empty">"Choose a picture"</div> })
+                .into_any(),
+        },
+        LayerKind::Logo => match theme.logo {
+            Some(id) => view! { <MediaView id class="ly-img" /> }.into_any(),
+            None => edit
+                .map(|_| view! { <div class="ly-empty">"This brand has no logo"</div> })
+                .into_any(),
+        },
+        LayerKind::Shape { shape, ink } => {
+            let fill = css_safe(theme.ink(*ink).unwrap_or(&theme.accent));
+            match shape {
+                LayerShape::Rect => view! {
+                    <div class="ly-shape" style=format!("background:{fill};border-radius:var(--radius)")></div>
+                }
+                .into_any(),
+                LayerShape::Circle => view! {
+                    <div class="ly-shape" style=format!("background:{fill};border-radius:50%")></div>
+                }
+                .into_any(),
+                LayerShape::Line => {
+                    let thick = 6.0 * look.scale.unit;
+                    // Taller than wide on the screen: an upright line.
+                    let upright = f64::from(item.h) * f64::from(height)
+                        > f64::from(item.w) * f64::from(width);
+                    let size = if upright {
+                        format!("width:{thick:.1}px;height:100%")
+                    } else {
+                        format!("width:100%;height:{thick:.1}px")
+                    };
+                    view! {
+                        <div class="ly-line">
+                            <div style=format!("{size};background:{fill};border-radius:{thick:.1}px")></div>
+                        </div>
+                    }
+                    .into_any()
+                }
+            }
+        }
+    }
+}
+
+/// A drag in progress.
+#[derive(Clone, Copy)]
+struct Drag {
+    id: Uuid,
+    from: (i32, i32),
+    start: Box4,
+    /// `None` moves the item; otherwise the corner being dragged (left, top).
+    corner: Option<(bool, bool)>,
+    moved: bool,
+    was_selected: bool,
+}
+
+/// The items of one screen. `screen` is the colour the screen has behind them.
+#[component]
+pub(crate) fn Layer(
+    items: Vec<LayerItem>,
+    #[prop(into)] screen: String,
+    width: u32,
+    height: u32,
+) -> impl IntoView {
+    let edit = edit_ctx();
+    let Some(look) = use_context::<FrameLook>() else {
+        return ().into_any();
+    };
+    if items.is_empty() {
+        return ().into_any();
+    }
+    let area = NodeRef::<html::Div>::new();
+    let drag = RwSignal::new(None::<Drag>);
+    // Where the dragged item is now; the content only changes when it is let go.
+    let live = RwSignal::new(None::<(Uuid, Box4)>);
+    let guides = RwSignal::new((None::<f32>, None::<f32>));
+
+    let begin =
+        move |e: &web_sys::PointerEvent, id: Uuid, at: Box4, corner: Option<(bool, bool)>| {
+            let Some(ctx) = edit else { return };
+            if e.button() != 0 {
+                return;
+            }
+            e.stop_propagation();
+            // Typing in this item: the pointer is placing the caret, not moving the box.
+            if ctx.editing.get_untracked() == Some(NodePath::Layer(id)) {
+                return;
+            }
+            e.prevent_default();
+            // The drag stays with this item however far the pointer gets from it.
+            if let Some(target) = e
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            {
+                let _ = target.set_pointer_capture(e.pointer_id());
+            }
+            let was_selected = ctx.layer.get_untracked() == Some(id);
+            ctx.on_layer_select.run(Some(id));
+            drag.set(Some(Drag {
+                id,
+                from: (e.client_x(), e.client_y()),
+                start: at,
+                corner,
+                moved: false,
+                was_selected,
+            }));
+        };
+    let follow = move |e: web_sys::PointerEvent| {
+        let Some(mut d) = drag.get_untracked() else {
+            return;
+        };
+        let (px, py) = (e.client_x() - d.from.0, e.client_y() - d.from.1);
+        if !d.moved && px.abs() < 4 && py.abs() < 4 {
+            return;
+        }
+        let Some(el) = area.get_untracked() else {
+            return;
+        };
+        if !d.moved {
+            d.moved = true;
+            drag.set(Some(d));
+        }
+        let rect = el.get_bounding_client_rect();
+        let dx = (f64::from(px) / rect.width().max(1.0) * 100.0) as f32;
+        let dy = (f64::from(py) / rect.height().max(1.0) * 100.0) as f32;
+        let (to, gx, gy) = match d.corner {
+            None => moved(d.start, dx, dy),
+            Some((left, top)) => resized(d.start, left, top, dx, dy),
+        };
+        live.set(Some((d.id, to)));
+        guides.set((gx, gy));
+    };
+    let finish = move |e: web_sys::PointerEvent| {
+        let Some(d) = drag.get_untracked() else {
+            return;
+        };
+        drag.set(None);
+        guides.set((None, None));
+        let Some(ctx) = edit else { return };
+        if d.moved {
+            if let Some((id, to)) = live.get_untracked() {
+                ctx.on_layer_rect.run((id, to));
+            }
+        } else if d.corner.is_none() {
+            let word = double_press(d.id.as_u128());
+            if d.was_selected {
+                // A second click on selected text types in it, from where it was clicked.
+                if ctx.editing.get_untracked() != Some(NodePath::Layer(d.id)) {
+                    set_press(Some(Press {
+                        x: e.client_x().into(),
+                        y: e.client_y().into(),
+                        word,
+                    }));
+                }
+                ctx.on_layer_type.run(d.id);
+            }
+        }
+    };
+
+    let views = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let id = item.id;
+            let at = [item.x, item.y, item.w, item.h];
+            let under = behind(&items, i, &look.theme, &screen);
+            let inner = content(item, &under, &look, width, height, edit);
+            let place = move || {
+                let [x, y, w, h] = live.get().filter(|(l, _)| *l == id).map_or(at, |(_, b)| b);
+                format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
+            };
+            // Where it is now, so a second drag before a redraw starts from the right place.
+            let now = move || {
+                live.get_untracked()
+                    .filter(|(l, _)| *l == id)
+                    .map_or(at, |(_, b)| b)
+            };
+            let selected = move || edit.is_some_and(|c| c.layer.get() == Some(id));
+            let handles = edit.map(|_| {
+                move || {
+                    selected().then(|| {
+                        [
+                            ("ly-nw", true, true),
+                            ("ly-ne", false, true),
+                            ("ly-sw", true, false),
+                            ("ly-se", false, false),
+                        ]
+                        .into_iter()
+                        .map(|(class, left, top)| {
+                            view! {
+                                <span
+                                    class=format!("ly-handle {class}")
+                                    on:pointerdown=move |e| begin(&e, id, now(), Some((left, top)))
+                                ></span>
+                            }
+                        })
+                        .collect_view()
+                    })
+                }
+            });
+            view! {
+                <div
+                    class="ly-item"
+                    class:ly-editable=edit.is_some()
+                    class:ly-selected=selected
+                    data-layer=edit.map(|_| id.to_string())
+                    title=edit.map(|_| "Arrow keys move it (Shift: further) · Ctrl+] to front · Ctrl+[ to back · Del delete · Esc deselect")
+                    style=place
+                    on:pointerdown=move |e| begin(&e, id, now(), None)
+                    on:click=move |e| {
+                        if edit.is_some() {
+                            e.stop_propagation();
+                        }
+                    }
+                >
+                    {inner}
+                    {handles}
+                </div>
+            }
+        })
+        .collect_view();
+
+    let lines = edit.map(|_| {
+        move || {
+            let (x, y) = guides.get();
+            view! {
+                {x.map(|x| view! { <span class="ly-guide ly-guide-x" style=format!("left:{x}%")></span> })}
+                {y.map(|y| view! { <span class="ly-guide ly-guide-y" style=format!("top:{y}%")></span> })}
+            }
+        }
+    });
+
+    view! {
+        <div class="ly" node_ref=area on:pointermove=follow on:pointerup=finish on:pointercancel=finish>
+            {views}
+            {lines}
+        </div>
+    }
+    .into_any()
+}
+
+pub const CSS: &str = r#"
+.ly{position:absolute;inset:0;z-index:6;pointer-events:none}
+.ly-item{position:absolute}
+.ly-editable{pointer-events:auto;cursor:move;touch-action:none}
+.ly-editable:hover{outline:3px solid color-mix(in srgb,var(--accent) 55%,transparent)}
+.ly-selected,.ly-selected:hover{outline:4px solid var(--accent)}
+.ly-text{width:100%;height:100%;overflow:hidden;line-height:1.25;white-space:pre-wrap;overflow-wrap:break-word}
+.ly-words{width:100%;min-height:1em}
+.ly-img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.ly-empty{width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;
+  border:3px dashed var(--muted);color:inherit;font-size:var(--fs-text)}
+.ly-shape{width:100%;height:100%}
+.ly-line{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.ly-handle{position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;border:4px solid var(--accent);z-index:2}
+.ly-nw{left:-12px;top:-12px;cursor:nwse-resize}
+.ly-ne{right:-12px;top:-12px;cursor:nesw-resize}
+.ly-sw{left:-12px;bottom:-12px;cursor:nesw-resize}
+.ly-se{right:-12px;bottom:-12px;cursor:nwse-resize}
+.ly-guide{position:absolute;background:var(--accent);pointer-events:none}
+.ly-guide-x{top:0;bottom:0;width:3px;margin-left:-1.5px}
+.ly-guide-y{left:0;right:0;height:3px;margin-top:-1.5px}
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frames_core::Ink;
+
+    #[test]
+    fn a_dragged_box_snaps_to_the_edges_and_centre_and_stays_on_the_screen() {
+        // Its centre comes near the middle of the screen.
+        let (to, gx, gy) = moved([10.0, 10.0, 20.0, 20.0], 30.5, 0.0);
+        assert_eq!((to[0], gx, gy), (40.0, Some(50.0), None));
+        // Pushed past an edge, it stops there.
+        let (to, gx, _) = moved([10.0, 10.0, 20.0, 20.0], -40.0, 0.0);
+        assert_eq!((to[0], gx), (0.0, Some(0.0)));
+        let (to, _, _) = moved([10.0, 10.0, 20.0, 20.0], 0.0, 200.0);
+        assert_eq!(to[1], 80.0);
+    }
+
+    #[test]
+    fn a_corner_resizes_from_the_opposite_one() {
+        let (to, ..) = resized([10.0, 10.0, 20.0, 20.0], false, false, 10.0, 5.0);
+        assert_eq!(to, [10.0, 10.0, 30.0, 25.0]);
+        let (to, gx, _) = resized([10.0, 10.0, 20.0, 20.0], true, true, -9.5, 0.0);
+        assert_eq!((to, gx), ([0.0, 10.0, 30.0, 20.0], Some(0.0)));
+        // It never turns inside out.
+        let (to, ..) = resized([10.0, 10.0, 20.0, 20.0], false, false, -60.0, -60.0);
+        assert_eq!((to[2], to[3]), (SMALLEST, SMALLEST));
+    }
+
+    #[test]
+    fn text_over_a_shape_takes_its_colour_into_account() {
+        let theme = Theme::default();
+        let at = |kind| {
+            let mut i = LayerItem::new(kind);
+            (i.x, i.y, i.w, i.h) = (10.0, 10.0, 20.0, 20.0);
+            i
+        };
+        let items = vec![
+            at(LayerKind::Shape {
+                shape: LayerShape::Rect,
+                ink: Ink::Surface,
+            }),
+            at(LayerKind::Logo),
+        ];
+        assert_eq!(behind(&items, 1, &theme, "#000000"), theme.surface);
+        assert_eq!(behind(&items, 0, &theme, "#000000"), "#000000");
+    }
+
+    #[test]
+    fn only_changed_text_gets_css() {
+        assert_eq!(text_css(TextStyle::default()), "");
+        let style = TextStyle {
+            size: TextSize::L,
+            bold: Some(false),
+            italic: true,
+        };
+        assert_eq!(
+            text_css(style),
+            "font-size:1.25em;font-weight:400;font-style:italic;"
+        );
+    }
+}

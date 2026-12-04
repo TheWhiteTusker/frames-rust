@@ -47,6 +47,22 @@ pub async fn list(State(s): State<AppState>) -> Result<Json<Vec<Listed>>> {
     ))
 }
 
+/// The type to store a file as. Browsers disagree about what audio files are (and some send
+/// nothing), so those are told by their name.
+fn mime_of(filename: &str, sent: Option<&str>) -> String {
+    let ending = filename
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase());
+    match ending.as_deref() {
+        Some("mp3") => "audio/mpeg",
+        Some("m4a") => "audio/mp4",
+        Some("wav") => "audio/wav",
+        Some("aac") => "audio/aac",
+        _ => sent.unwrap_or("application/octet-stream"),
+    }
+    .to_string()
+}
+
 /// Accepts one or more files in a multipart form. The same file uploaded twice is stored once.
 pub async fn upload(
     State(s): State<AppState>,
@@ -55,10 +71,7 @@ pub async fn upload(
     let mut stored = Vec::new();
     while let Some(field) = form.next_field().await? {
         let filename = field.file_name().unwrap_or("upload").to_string();
-        let mime = field
-            .content_type()
-            .unwrap_or("application/octet-stream")
-            .to_string();
+        let mime = mime_of(&filename, field.content_type());
         // PDFs and other documents are not offered as item media (TV browsers can't show them).
         if !["image/", "video/", "audio/"]
             .iter()
@@ -82,11 +95,13 @@ pub async fn upload(
             (None, None)
         };
 
-        // DO UPDATE (a no-op) so RETURNING also yields the row for a duplicate.
+        // DO UPDATE so RETURNING also yields the row for a duplicate. Uploading a file again makes
+        // it new, so the clean-up of unused files leaves it alone for another day.
         let row: MediaMeta = sqlx::query_as(&format!(
             "INSERT INTO media (filename, mime, size_bytes, width, height, sha256, data) \
              VALUES ($1,$2,$3,$4,$5,$6,$7) \
-             ON CONFLICT (sha256) DO UPDATE SET sha256 = EXCLUDED.sha256 \
+             ON CONFLICT (sha256) DO UPDATE SET created_at = now(), template_asset = false, \
+             filename = CASE WHEN media.template_asset THEN EXCLUDED.filename ELSE media.filename END \
              RETURNING {MEDIA_COLS}"
         ))
         .bind(&filename)
@@ -274,6 +289,17 @@ pub async fn delete(State(s): State<AppState>, Path(id): Path<Uuid>) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_files_are_known_by_their_name() {
+        assert_eq!(mime_of("a.M4A", Some("video/mp4")), "audio/mp4");
+        assert_eq!(
+            mime_of("voice.aac", Some("application/octet-stream")),
+            "audio/aac"
+        );
+        assert_eq!(mime_of("v.wav", None), "audio/wav");
+        assert_eq!(mime_of("p.png", Some("image/png")), "image/png");
+    }
 
     #[test]
     fn range_parsing() {

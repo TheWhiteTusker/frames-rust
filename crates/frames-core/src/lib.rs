@@ -1,6 +1,7 @@
 //! Content model shared by the API, editor and player. No I/O; builds for native and WASM.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -10,8 +11,14 @@ pub const MAX_SIDE: u32 = 7680;
 mod brand;
 mod builtin;
 mod design;
+mod layer;
+pub use layer::*;
+mod scale;
+pub use scale::*;
 mod map;
-pub use map::MapView;
+pub use map::{MapPin, MapView};
+mod table;
+pub use table::{Block, Borders, Cell, Table, MAX_TRACKS};
 mod timeline;
 pub use brand::*;
 pub use builtin::*;
@@ -122,8 +129,8 @@ impl Default for Theme {
             muted: "#9aa5b1".into(),
             accent: "#4da3ff".into(),
             accent_text: "#08121c".into(),
-            heading_font: "sans-serif".into(),
-            body_font: "sans-serif".into(),
+            heading_font: "Arimo".into(),
+            body_font: "Arimo".into(),
             radius: 8,
             sequence: Vec::new(),
             heading_weight: 700,
@@ -146,6 +153,9 @@ pub struct IdleLoop {
     pub timeout_secs: u32,
     /// No welcome loop: the screen starts, and rests, on the main view.
     pub off: bool,
+    /// Placed freely on the welcome screen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer: Vec<LayerItem>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -156,6 +166,9 @@ pub struct MediaRef {
     pub headline: String,
     #[serde(default)]
     pub caption: String,
+    /// For a video: sound that plays with it, in place of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_over: Option<MediaId>,
     /// Set when this entry is a map; `id` is then the picture of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<MapView>,
@@ -176,6 +189,9 @@ pub struct Detail {
     pub body: String,
     pub media: Vec<MediaRef>,
     pub attachments: Vec<Attachment>,
+    /// Placed freely on the item's details screen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer: Vec<LayerItem>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -372,6 +388,12 @@ pub struct InteractiveFrame {
     #[serde(default)]
     pub idle: IdleLoop,
     pub main: MainView,
+    /// Placed freely on the main screen (timeline or showcase).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layer: Vec<LayerItem>,
+    /// Size, bold and italic typed text was given, by field ("heading", "{item}.title").
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub text_styles: BTreeMap<String, TextStyle>,
 }
 
 fn yes() -> bool {
@@ -414,6 +436,8 @@ impl InteractiveFrame {
             item_colors: ItemColors::Single,
             idle: IdleLoop::default(),
             main,
+            layer: Vec::new(),
+            text_styles: BTreeMap::new(),
         };
         frame.validate();
         frame
@@ -477,7 +501,10 @@ impl InteractiveFrame {
             MainView::Timeline { events, .. } => events.iter_mut().map(|e| &mut e.detail).collect(),
             MainView::Showcase { items, .. } => items.iter_mut().map(|i| &mut i.detail).collect(),
         };
+        self.layer.iter_mut().for_each(LayerItem::clamp);
+        self.idle.layer.iter_mut().for_each(LayerItem::clamp);
         for d in details {
+            d.layer.iter_mut().for_each(LayerItem::clamp);
             d.media
                 .iter_mut()
                 .filter_map(|m| m.map.as_mut())
@@ -538,6 +565,8 @@ mod tests {
                     },
                 }],
             },
+            layer: Vec::new(),
+            text_styles: BTreeMap::new(),
         };
         f.validate();
         assert_eq!((f.width, f.height), (MIN_SIDE, MAX_SIDE));
@@ -627,6 +656,8 @@ mod tests {
         let kind = ElementKind::Image {
             media: None,
             radius: 4,
+            round: false,
+            fill_frame: false,
         };
         let mut old = serde_json::to_value(&kind).unwrap();
         old["fit"] = "cover".into();

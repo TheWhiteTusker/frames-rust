@@ -160,6 +160,24 @@ pub async fn missing(pool: &PgPool) -> sqlx::Result<Vec<MediaRef>> {
         .collect())
 }
 
+/// Deletes media nothing uses that is more than a day old (newer files may still be on their way
+/// into a frame), and returns what went. Pictures of soft-deleted frames count as used, and so does
+/// any file whose id appears anywhere in stored content, whether or not [`referenced`] knows the
+/// field: this runs by itself, so it errs towards keeping.
+pub async fn sweep(pool: &PgPool) -> sqlx::Result<Vec<(Uuid, String)>> {
+    let used: Vec<Uuid> = referenced(pool)
+        .await?
+        .into_iter()
+        .map(|r| r.media_id)
+        .collect();
+    sqlx::query_as(
+        "WITH stored AS (              SELECT content::text || coalesce(theme_snapshot::text, '') AS t FROM frames              UNION ALL SELECT content::text FROM templates              UNION ALL SELECT logos::text FROM brands              UNION ALL SELECT tokens::text FROM brand_themes          )          DELETE FROM media m          WHERE m.created_at < now() - interval '24 hours'            AND NOT (m.id = ANY($1))            AND NOT EXISTS (SELECT 1 FROM stored WHERE strpos(stored.t, m.id::text) > 0)          RETURNING m.id, m.filename",
+    )
+    .bind(&used)
+    .fetch_all(pool)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,14 +223,20 @@ mod tests {
             id,
             headline: String::new(),
             caption: String::new(),
+            voice_over: None,
             map: None,
         };
         let detail = Detail {
             media: vec![
                 media(id()),
                 frames_core::MediaRef {
+                    voice_over: Some(id()),
                     map: Some(MapView {
                         photo: Some(id()),
+                        more: vec![MapPin {
+                            photo: Some(id()),
+                            ..MapPin::default()
+                        }],
                         ..MapView::default()
                     }),
                     ..media(id())
@@ -241,6 +265,11 @@ mod tests {
             ],
             ..Detail::default()
         };
+        let picture = |id| LayerItem::new(LayerKind::Image { media: Some(id) });
+        let detail = Detail {
+            layer: vec![picture(id())],
+            ..detail
+        };
         let item = ShowcaseItem {
             id: Uuid::new_v4(),
             cover: Some(id()),
@@ -249,6 +278,7 @@ mod tests {
         };
         let idle = IdleLoop {
             slides: vec![media(id())],
+            layer: vec![picture(id())],
             ..IdleLoop::default()
         };
         let theme = Theme {
@@ -261,6 +291,8 @@ mod tests {
             Element::new(ElementKind::Image {
                 media: Some(id()),
                 radius: 0,
+                round: false,
+                fill_frame: false,
             }),
             Element::new(ElementKind::Video {
                 media: Some(id()),
@@ -273,8 +305,11 @@ mod tests {
         };
         let marker = Marker::Image(id());
 
+        // The main screen's free-hand pictures, as a frame saves them.
+        let layer = vec![picture(id())];
+
         let doc = json!({
-            "item": item, "idle": idle, "theme": theme, "page": page,
+            "layer": layer, "item": item, "idle": idle, "theme": theme, "page": page,
             "logos": [logo], "marker": marker,
         });
         let found = in_json(&doc);

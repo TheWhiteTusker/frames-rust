@@ -1,4 +1,5 @@
 mod demo;
+mod design_import;
 mod error;
 mod geo;
 mod media_import;
@@ -84,8 +85,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             return Ok(());
         }
+        Some("import-design") => {
+            let after = |flag: &str| args.iter().skip_while(|a| *a != flag).nth(1);
+            let (Some(folder), Some(brand), Some(name)) =
+                (args.get(1), after("--brand"), after("--name"))
+            else {
+                return Err("usage: import-design <folder> --brand <name> --name <name>".into());
+            };
+            design_import::run(&pool, folder.as_ref(), brand, name)
+                .await
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         Some(other) => return Err(format!("unknown command {other}").into()),
     }
+
+    // Unused media is removed now and then every hour.
+    let sweep_pool = pool.clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+        loop {
+            hourly.tick().await;
+            match media_refs::sweep(&sweep_pool).await {
+                Ok(gone) => {
+                    for (id, name) in gone {
+                        tracing::info!("removed unused media {id} ({name})");
+                    }
+                }
+                Err(e) => tracing::warn!("could not remove unused media: {e}"),
+            }
+        }
+    });
 
     // /play/{slug} serves the player app for any slug; the app fetches /api/play/{slug} itself.
     let player_dist: PathBuf = std::env::var("PLAYER_DIST")

@@ -11,7 +11,7 @@ const CREDIT: &str = "© OpenStreetMap contributors";
 const DRAWN_FOR: f64 = 960.0;
 const MAX_ZOOM: f64 = 2.0;
 
-/// The picture and its pin, whole and never cropped.
+/// The picture and its pins, whole and never cropped. Several pins are numbered.
 #[component]
 pub fn MapPicture(
     id: MediaId,
@@ -23,25 +23,70 @@ pub fn MapPicture(
     /// Left out where the credit is shown in a corner of its own.
     #[prop(optional)]
     no_credit: bool,
-    #[prop(optional)] on_pin: Option<Callback<()>>,
+    /// A pin was tapped: its place in the list.
+    #[prop(optional)]
+    on_pin: Option<Callback<usize>>,
+    /// The pin to draw larger.
+    #[prop(optional, into)]
+    chosen: Signal<Option<usize>>,
 ) -> impl IntoView {
     let (w, h) = (f64::from(map.width.max(1)), f64::from(map.height.max(1)));
-    let (x, y) = map.pin_position();
     let scale = w / DRAWN_FOR * if small { 2.5 } else { 1.0 };
-    // The name goes on the side with room for it.
-    let left = x > w * 0.65;
-    let label = (!small && !map.pin_label.trim().is_empty()).then(|| {
-        view! {
-            <text
-                class="map-label"
-                x=if left { "-20" } else { "20" }
-                y="-22"
-                text-anchor=if left { "end" } else { "start" }
-            >
-                {map.pin_label.clone()}
-            </text>
-        }
-    });
+    let pins = map.pins();
+    let many = pins.len() > 1;
+    let drawn = pins
+        .into_iter()
+        .enumerate()
+        .map(|(i, pin)| {
+            let (x, y) = map.position_of(pin.lat, pin.lon);
+            // The name goes on the side with room for it.
+            let left = x > w * 0.65;
+            let label = (!small && !pin.label.trim().is_empty()).then(|| {
+                view! {
+                    <text
+                        class="map-label"
+                        x=if left { "-20" } else { "20" }
+                        y="-22"
+                        text-anchor=if left { "end" } else { "start" }
+                    >
+                        {pin.label.clone()}
+                    </text>
+                }
+            });
+            let middle = if many {
+                view! {
+                    <text class="map-number" x="0" y="-23.5" text-anchor="middle">
+                        {i + 1}
+                    </text>
+                }
+                .into_any()
+            } else {
+                view! { <circle class="map-dot" cx="0" cy="-29" r="5.5" /> }.into_any()
+            };
+            let place = move || {
+                let grown = if chosen.get() == Some(i) { 1.35 } else { 1.0 };
+                format!("translate({x:.1},{y:.1}) scale({:.3})", scale * grown)
+            };
+            view! {
+                <g
+                    class="map-pin"
+                    transform=place
+                    on:click=move |e| {
+                        if let Some(open) = on_pin {
+                            e.stop_propagation();
+                            open.run(i);
+                        }
+                    }
+                >
+                    // A wider, unseen circle so a finger can hit it.
+                    {on_pin.map(|_| view! { <circle cx="0" cy="-22" r="40" fill="transparent" /> })}
+                    <path d="M0 0C-4-10-15-17-15-29a15 15 0 1 1 30 0C15-17 4-10 0 0Z" />
+                    {middle}
+                    {label}
+                </g>
+            }
+        })
+        .collect_view();
     let credit = (!small && !no_credit).then(|| {
         view! {
             <text
@@ -64,22 +109,7 @@ pub fn MapPicture(
             aria-label=format!("Map: {}", map.heading)
         >
             <image href=media_url(id) width=w.to_string() height=h.to_string() />
-            <g
-                class="map-pin"
-                transform=format!("translate({x:.1},{y:.1}) scale({scale:.3})")
-                on:click=move |e| {
-                    if let Some(open) = on_pin {
-                        e.stop_propagation();
-                        open.run(());
-                    }
-                }
-            >
-                // A wider, unseen circle so a finger can hit it.
-                {on_pin.map(|_| view! { <circle cx="0" cy="-22" r="40" fill="transparent" /> })}
-                <path d="M0 0C-4-10-15-17-15-29a15 15 0 1 1 30 0C15-17 4-10 0 0Z" />
-                <circle class="map-dot" cx="0" cy="-29" r="5.5" />
-                {label}
-            </g>
+            {drawn}
             {credit}
         </svg>
     }
@@ -112,32 +142,50 @@ impl Look {
     }
 }
 
-/// The map over the whole screen: its heading, the map, the pin's card, and a close button.
+/// The pin `by` steps from the one shown, going round; with none shown, the first or last.
+fn next_pin(shown: Option<usize>, by: isize, count: usize) -> usize {
+    match shown {
+        Some(i) => (i as isize + by).rem_euclid(count.max(1) as isize) as usize,
+        None if by > 0 => 0,
+        None => count.saturating_sub(1),
+    }
+}
+
+/// The map over the whole screen: its heading, the map, a pin's card, and a close button.
 #[component]
 pub fn MapFull(id: MediaId, map: MapView, on_close: Callback<()>) -> impl IntoView {
-    let card = RwSignal::new(false);
+    // The pin whose card is open.
+    let card = RwSignal::new(None::<usize>);
     let look = RwSignal::new(WHOLE);
     // Fingers (or the mouse button) held down, at their last position on the screen.
     let held = StoredValue::new(HashMap::<i32, (f64, f64)>::new());
     // Set once the picture was dragged, so letting go is not read as a tap.
     let moved = StoredValue::new(false);
     let area = NodeRef::<leptos::html::Div>::new();
+    let pins = map.pins();
+    let count = pins.len();
 
     let back = move || {
-        if card.get_untracked() {
-            card.set(false);
+        if card.get_untracked().is_some() {
+            card.set(None);
         } else {
             on_close.run(());
         }
     };
     let keys = window_event_listener(ev::keydown, move |e| {
-        let is_back = matches!(
-            e.key().as_str(),
-            "Escape" | "Backspace" | "BrowserBack" | "GoBack"
-        );
-        if is_back {
+        if crate::remote::is_back(&e) {
             e.prevent_default();
             back();
+            return;
+        }
+        let by = match e.key().as_str() {
+            "ArrowLeft" => -1,
+            "ArrowRight" => 1,
+            _ => return,
+        };
+        if count > 1 {
+            e.prevent_default();
+            card.update(|c| *c = Some(next_pin(*c, by, count)));
         }
     });
     on_cleanup(move || keys.remove());
@@ -161,26 +209,30 @@ pub fn MapFull(id: MediaId, map: MapView, on_close: Callback<()>) -> impl IntoVi
         }
     };
 
-    let photo = map.photo;
-    let name = if map.pin_label.trim().is_empty() {
-        map.heading.clone()
-    } else {
-        map.pin_label.clone()
-    };
-    let (address, line) = (map.address.clone(), map.line.clone());
+    let title = map.heading.clone();
     let pin_card = move || {
-        card.get().then(|| {
-            view! {
-                <div class="map-card" role="dialog" on:click=|e| e.stop_propagation()>
-                    <button class="map-x" aria-label="Close" on:click=move |_| card.set(false)>
-                        "×"
-                    </button>
-                    {photo.map(|id| view! { <MediaView id class="map-card-photo" /> })}
-                    <h3>{name.clone()}</h3>
-                    <p class="map-card-address">{address.clone()}</p>
-                    <p>{line.clone()}</p>
-                </div>
-            }
+        let i = card.get()?;
+        let pin = pins.get(i)?.clone();
+        let name = if pin.label.trim().is_empty() {
+            title.clone()
+        } else {
+            pin.label.clone()
+        };
+        let name = if count > 1 {
+            format!("{}. {name}", i + 1)
+        } else {
+            name
+        };
+        Some(view! {
+            <div class="map-card" role="dialog" on:click=|e| e.stop_propagation()>
+                <button class="map-x" aria-label="Close" on:click=move |_| card.set(None)>
+                    "×"
+                </button>
+                {pin.photo.map(|id| view! { <MediaView id class="map-card-photo" /> })}
+                <h3>{name}</h3>
+                <p class="map-card-address">{pin.address}</p>
+                <p>{pin.line}</p>
+            </div>
         })
     };
     let heading = map.heading.clone();
@@ -188,7 +240,7 @@ pub fn MapFull(id: MediaId, map: MapView, on_close: Callback<()>) -> impl IntoVi
     let picture = map.clone();
 
     view! {
-        <div class="map-full" on:click=move |_| card.set(false)>
+        <div class="map-full" on:click=move |_| card.set(None)>
             <div class="map-full-head">
                 <div>
                     <h2>{heading}</h2>
@@ -272,9 +324,10 @@ pub fn MapFull(id: MediaId, map: MapView, on_close: Callback<()>) -> impl IntoVi
                         map=picture
                         class="fill"
                         no_credit=true
-                        on_pin=Callback::new(move |()| {
+                        chosen=card
+                        on_pin=Callback::new(move |i| {
                             if !moved.get_value() {
-                                card.update(|c| *c = !*c);
+                                card.update(|c| *c = (*c != Some(i)).then_some(i));
                             }
                         })
                     />
@@ -290,22 +343,36 @@ pub const CSS: &str = r#"
 .map-picture{display:block;overflow:hidden}
 .map-pin path{fill:var(--accent);stroke:var(--bg);stroke-width:2}
 .map-pin .map-dot{fill:var(--accent-text,var(--bg))}
-.map-label{fill:var(--text);stroke:var(--bg);stroke-width:5px;paint-order:stroke;stroke-linejoin:round;font-size:20px;font-weight:700}
-.map-credit{fill:var(--text);stroke:var(--bg);stroke-width:3px;paint-order:stroke;font-size:12px}
+.map-number{fill:var(--on-accent,var(--bg));font-size:17px;font-weight:700}
+.map-label{fill:var(--on-bg);stroke:var(--bg);stroke-width:5px;paint-order:stroke;stroke-linejoin:round;font-size:20px;font-weight:700}
+.map-credit{fill:var(--on-bg);stroke:var(--bg);stroke-width:3px;paint-order:stroke;font-size:12px}
 button.hero.map-open{border:0;cursor:pointer;display:flex}
 .map-open .map-picture,.hero-edit .map-picture{width:100%;height:100%;flex:1;min-height:0}
-.map-full{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;gap:24px;padding:40px 56px;background:var(--bg);color:var(--text)}
+.map-full{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;gap:24px;padding:40px 56px;background:var(--bg);color:var(--on-bg)}
 .map-full-head{display:flex;align-items:flex-start;justify-content:space-between;gap:32px}
 .map-full-head h2{font-family:var(--font-heading);font-size:64px;line-height:1.1;margin:0}
-.map-x{flex:none;width:72px;height:72px;border-radius:50%;border:3px solid var(--accent);background:var(--bg);color:var(--text);font-size:40px!important;line-height:1;cursor:pointer}
+.map-x{flex:none;width:72px;height:72px;border-radius:50%;border:3px solid var(--accent);background:var(--bg);color:var(--on-bg);font-size:40px!important;line-height:1;cursor:pointer}
 .map-area{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;border-radius:var(--radius);cursor:grab}
 .map-move{width:100%;height:100%;transform-origin:center}
 .map-move .map-picture{width:100%;height:100%}
 .map-move .map-pin{cursor:pointer}
-.map-corner-credit{position:absolute;right:8px;bottom:8px;padding:2px 10px;border-radius:6px;background:var(--bg);color:var(--text);font-size:16px;pointer-events:none}
-.map-card{position:absolute;left:56px;bottom:40px;width:min(480px,42%);max-height:70%;overflow:auto;padding:24px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--bg);color:var(--text);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.map-corner-credit{position:absolute;right:8px;bottom:8px;padding:2px 10px;border-radius:6px;background:var(--bg);color:var(--on-bg);font-size:16px;pointer-events:none}
+.map-card{position:absolute;left:56px;bottom:40px;width:min(480px,42%);max-height:70%;overflow:auto;padding:24px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--bg);color:var(--on-bg);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .map-card h3{font-family:var(--font-heading);margin:0 0 8px;padding-right:64px;font-size:32px}
 .map-card p{margin:8px 0 0;font-size:22px}
 .map-card .map-x{position:absolute;top:12px;right:12px;width:56px;height:56px}
 .map-card-photo{display:block;width:100%;max-height:240px;object-fit:contain;margin:56px 0 16px}
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrows_go_round_the_pins() {
+        assert_eq!(next_pin(None, 1, 3), 0);
+        assert_eq!(next_pin(None, -1, 3), 2);
+        assert_eq!(next_pin(Some(2), 1, 3), 0);
+        assert_eq!(next_pin(Some(0), -1, 3), 2);
+    }
+}

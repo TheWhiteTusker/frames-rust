@@ -56,15 +56,19 @@ pub fn MediaPage() -> impl IntoView {
         match files.get() {
         None => view! { <p class="fx-hint" role="status">"Loading media…"</p> }.into_any(),
         Some(Err(e)) => view! { <p class="fx-error" role="alert">{e}</p> }.into_any(),
-        Some(Ok(list)) if list.is_empty() => view! {
-            <p class="fx-hint">"Nothing here yet. Upload images and videos to use in your frames."</p>
+        Some(Ok(list)) if list.iter().all(|m| m.template_asset) => view! {
+            <p class="fx-hint">"Nothing here yet. Upload images, videos and audio to use in your frames."</p>
         }
         .into_any(),
         Some(Ok(list)) => list
             .into_iter()
+            .filter(|m| !m.template_asset)
             .map(|m| {
                 let src = format!("/media/{}", m.id);
-                let preview = if m.mime.starts_with("video/") {
+                let preview = if m.mime.starts_with("audio/") {
+                    view! { <audio class="fx-media-thumb" src=src controls=true preload="metadata"></audio> }
+                        .into_any()
+                } else if m.mime.starts_with("video/") {
                     view! { <video class="fx-media-thumb" src=src preload="metadata" muted=true></video> }
                         .into_any()
                 } else {
@@ -108,7 +112,7 @@ pub fn MediaPage() -> impl IntoView {
 
     view! {
         <section class="fx-library">
-            {page_head("Media", "Images and videos uploaded from your computer.")}
+            {page_head("Media", "Images, videos and audio uploaded from your computer.")}
             {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
             <div class="fx-toolbar">
                 <label class="fx-btn fx-btn-primary fx-upload-btn">
@@ -117,7 +121,7 @@ pub fn MediaPage() -> impl IntoView {
                         class="fx-visually-hidden"
                         type="file"
                         multiple=true
-                        accept="image/*,video/*"
+                        accept="image/*,video/*,audio/*,.mp3,.m4a,.wav,.aac"
                         on:change=pick
                     />
                 </label>

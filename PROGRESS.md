@@ -3,7 +3,142 @@
 Read this first in a new chat. Update it at the end of every step: change "Where we are" and add a
 dated entry under "History". Keep it short and factual.
 
-## Where we are (2026-12-03)
+## Where we are (2026-12-04)
+
+**Done 2026-12-04: five small fixes** (page arrows, font box, Esc in Preview, text cursor, tab order).
+Tests, fmt, clippy, builds, player check and one browser pass on `frames_tmp` (dropped);
+`review/fixes/`. **The user must restart their server.** Product showcase phase: stopped by the user
+before any of it was written; do not start it unless asked.
+
+**Done 2026-12-04: Design editor, free-hand (both blocks).** No migration; dev data only read. 37
+api, 38 core, 28 editor, 29 render tests; fmt and clippy (native and wasm) clean; both web apps
+built; player has no edit controls. Browser passes on `frames_tmp` (dropped); screenshots
+`review/design/`. **The user must restart their server** (the old one drops the new design fields on
+save).
+
+- Same frame as Interactive: left panels (Elements, Text, Media, Brand, Pages, Layers), toolbar above
+  the canvas, mini bar, right-click menu, pages bar below; no right panel. Code in
+  `frames-editor/src/editor/design/`.
+- Pages have their own seconds (`Page.secs`) and transition; elements an entrance animation. New
+  fields in `frames-core/src/design.rs` have serde defaults.
+- Not tried in a browser: dragging from panels or from the computer, video, upload, real mouse drag
+  of layers and page thumbnails (drag events were simulated), most toolbar controls one by one.
+- Not done: rulers (optional).
+
+**Done 2026-12-04: text readable everywhere.** No migration, no data change. 37 api, 36 core, 19
+editor, 27 render tests; fmt and clippy (native and wasm) clean; both web apps built; player has no
+edit controls (10 White Tusker frames, temporary database, dropped). **No browser check** of the new
+colours.
+
+- Text takes white, near-black or black from what is behind it (`stage.rs` `backgrounds`, the
+  `--on-*` variables). Brand text and muted colours are not used for words. The accent is, on labels
+  (step, year), where it reaches 4.5:1 on what is behind it (added later the same day; tested).
+- Free-hand text on "Auto" follows the same rule; a picked colour is kept if it reads (4.5:1).
+- `frames-render/src/contrast_tests.rs` draws 9 timeline styles and the showcase (main, welcome,
+  details; four item-colour settings) for White Tusker, Drava and Lattice Lane: 4068 texts, none
+  under 4.5:1 (172 before). A second test stops a style sheet naming its own text colour.
+- Not covered by the test: text over photos or video, the map and attachment screens, editor
+  controls, one box lying over another. Disabled buttons stay faint.
+- Both on-canvas ways to add pictures stay: the one-home rule is for settings.
+
+**Done 2026-12-04: phase A follow-ups** (8 of 8). No migration. 37 api, 36 core, 19 editor, 25
+render tests; fmt and clippy (native and wasm) clean; both web apps built. **No browser check** (asked
+not to), so nothing below has been seen on screen. **The user must restart their server.**
+
+- Typing on the canvas is stored and saved on every keystroke without redrawing; Escape takes it back.
+- Text on the accent and on filter colours is picked automatically (`contrast_text`); the "Text on
+  accent" fields are gone. Dev: White Tusker's stored value set to white
+  (`backups/before-accent-text.sql`); frames' own copies are ignored when drawing.
+- "+ Media" is gone from the toolbar. The detail canvas's "+" and a card's "Add picture" remain.
+- Showcase items have the floating toolbar. Chapters with a voice-over use our video controls; both
+  video players have a volume slider that works the voice-over.
+- Ctrl+B / Ctrl+I / Ctrl+] / Ctrl+[; shortcuts in tooltips.
+- The two leftover `_sqlx_test_` databases are dropped.
+
+**Done 2026-12-04: Editor phase A** (Interactive frames; screenshots `review/phase-a/`). No
+migration, dev data not changed. 37 api, 36 core, 18 editor, 25 render tests; fmt and clippy (native
+and wasm) clean; both web apps built; player has no edit controls (1 frame). **The user must restart
+their server** (the old one drops free-hand items, text styles and extra pins on save).
+
+- Toolbar above the canvas follows the selection; the item's floating bar keeps Duplicate, Delete, ⋯.
+- Screens bar with thumbnails; hover peeks a rail panel; right-click menu; photos drag from Media.
+- Free-hand text, image, logo and shapes on every screen (`frames-core/src/layer.rs`,
+  `frames-render/src/layer.rs`), with snapping and keyboard shortcuts.
+- One type scale per screen size (`frames-core/src/scale.rs`); showcase cards sized by item count.
+  Timeline card sizes follow the screen only; tab cards stay one size.
+- Maps: several numbered pins, draggable; remote arrows move between them.
+- Fixed on the way: typed text showing twice on the canvas; showcase filter chips too small and
+  "All" unreadable.
+- **Not checked:** portrait screens in a browser; smoke test not run.
+
+**Done 2026-12-04: attachment fixes.** No migration, no data change. 37 api, 30 core, 19 render,
+14 editor tests; fmt and clippy (native and wasm) clean; both web apps built. No browser check.
+**The user must restart their server** (the old one drops the new voice-over field on save).
+
+- Videos on the detail screen wait to be played (own controls, full screen); voice-overs follow
+  their video. New optional `voice_over` on an item's video, set under its tile in the right panel.
+- Audio (mp3, m4a, wav, aac) can be uploaded and chosen as a voice-over.
+- Screens leave out chapters without a video and touchpoints without an image; the editor says so.
+- Remote: Back on a full-screen map closes only the map.
+
+**Later, with Auto-play (last on the list):** a video with sound in a video attachment may not start
+by itself. Under Auto-play, an item's video still starts by itself, muted, as before.
+
+**Done 2026-12-04: Phase 1 (fixes, fonts, proportions).** No migration. Checks: 36 api, 30 core,
+17 render, 14 editor tests; fmt and clippy (native and wasm) clean; both web apps built. No browser
+check or smoke test (asked not to). **The user must restart their server** and check on screen.
+
+- Edits are saved on leaving, closing, reloading and Back (`frames-editor/src/autosave.rs`).
+- Themes hidden (`pickers::SHOW_THEMES`); one look per brand, edited on the brand page. Dev: 9 unused
+  theme rows deleted (`backups/before-one-look.sql`); no frame used one.
+- Ten bundled fonts. Dev brand fonts set (`backups/before-brand-fonts.sql`); frames keep their old
+  fonts until Review, then Update, on the brand page.
+- Gallery name tooltip; blank wizard preview until a style is chosen; media carousel on the detail
+  screen; one type scale in `theme.css`; `ARCHITECTURE.md` (there was none before).
+- Unused media older than a day is removed at start and hourly. First restart removes one file on
+  dev, the NEX logo (the user said let it go; `backups/before-media-sweep.sql`).
+
+The attachment problems found then are fixed (next entry), except Auto-play video sound.
+
+**Done 2026-12-04: six small fixes.** No migration, no data change. Editor rebuilt; 12 editor tests,
+fmt and clippy (native and wasm) clean; no browser check (asked not to).
+
+- Gallery names: two lines, then ellipsis, with a tooltip. Wizard preview shows from step 1.
+- Brands: one plus on "New theme"; the trail ends at "Brands".
+- Map dialog: country names below zoom 1, read from the world file (checked in node, 28 names).
+- A replaced map picture is deleted when the editor is closed (not at once: Undo needs it), if
+  nothing uses it. Closing or reloading the tab leaves it in Media.
+- `.gitignore`: `*.sql` ignored except `migrations/`. The user was given the commands to delete
+  `old-history`; **not run by us**.
+
+**Done 2026-12-03: maps in item media** (screenshots `review/maps/`). Migration 0015 (address search
+cache; already applied to dev). **The user must start their server again.**
+
+- "+" in "Pictures and videos" offers Photo / Video / Map; tiles drag to reorder. Screens show a saved
+  3840x2160 picture with the pin on top, full screen with heading and pin card; they never load map data.
+- "+ Map" attachment and the wizard's Map extra are gone; no frame or template had one.
+- Map data is local: `data/maps/world.pmtiles` (45 MB) and `india.pmtiles` (5.3 GB, build 20261203),
+  served with Range requests; lettering in `data/maps/fonts`. Not in git. See README "Maps".
+- Address search: Nominatim, User-Agent "Frames (White Tusker) - hello@thewhitetusker.com" (the
+  user's instruction).
+- Collins map added to the "Selected work" frame on dev (approved). Backups:
+  `backups/before-maps.sql`, `backups/before-collins-map.sql`. The pin is OpenStreetMap's "Border
+  Security Force, Yelahanka" (13.12728, 77.60791); **the user should confirm the spot**.
+- Checks: 35 + 30 + 15 + 11 tests (api, core, render, editor), fmt and clippy (native and wasm)
+  clean; real builds of both web apps. No smoke test (asked not to).
+- Left for later: dragging the pin, several pins, remote and auto-play for maps, "Map" on the canvas
+  "+", removing replaced map pictures from Media.
+
+**Done 2026-12-03: app colours match Nex** (`theme.css` only; the screenshot of Nex never arrived, so
+only the given values were used).
+
+**Done 2026-12-03: bugs and UI consistency pass.** Editable step labels with automatic numbering,
+editable Details screen, header menu, Branches outline; shared controls in `frames-editor/src/ui.rs`
+and `style/ui.css`; Templates filter row. Screenshots `review/ui-pass/` (old colours).
+
+**Git:** the user made an initial commit on 2026-12-03 and pushed it (`origin/master`, without
+`backups/` or map data). The local branch `old-history` still holds database dumps: do not push it.
+Do not commit or push unless asked.
 
 **Priority changed on 2026-12-03:** get the project ready to show for review: finish the editor and
 UX changes. **No git for now** (the user's decision), so skip the commit steps further down.
@@ -71,9 +206,8 @@ Last checks: 31 API, 25 core, 9 editor, 15 render tests; fmt and clippy (native 
 smoke 16/16; player has no edit elements (4 frames); browser checked on a temporary database
 (since dropped); both web apps built.
 
-Seen, not changed: Cards style and showcase cards have unreadable text on White Tusker (Surface is
-slate); "Drag to explore" hint is black on slate; portrait tab cards keep the old arrangement; two
-`_sqlx_test_…` databases are left in the Postgres container.
+Seen, not changed: portrait tab cards keep the old arrangement. (The unreadable text, the hint and
+the leftover test databases noted here were fixed later.)
 
 **Waiting for the user:**
 
@@ -184,7 +318,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - Anything that deletes or migrates media must use `crates/frames-api/src/media_refs.rs`.
 - Device testing (BrightSign/TV) and LAN tests are postponed; revisit before the renderer grows.
 - Goal now: ready for a review demo, including UI polish.
-- No git repo for now.
+- Git: do not commit or push unless asked; never commit `backups/` or database dumps.
 
 ## Working notes
 
@@ -247,3 +381,41 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-03:** pictures never cropped (above). Dev database not written to.
 - **2026-12-03:** the user's working rules added to `CLAUDE.md`.
 - **2026-12-03:** Templates toolbar: centred toggle, one Filters button (not browser checked).
+- **2026-12-03:** UI consistency pass, Nex colours, maps in item media with local Protomaps data
+  (above). Checked on `frames_tmp`, dropped afterwards. Dev: backed up, Collins map added to
+  "Selected work"; saving also dropped the retired `image_fit` and wrote two defaults on that frame.
+- **2026-12-04:** six small fixes (above). Confirmed GitHub holds only `master`, with no dumps.
+- **2026-12-04:** Phase 1 (above). Dev: backed up, 9 theme rows deleted, three brands' fonts set.
+  Sweep rehearsed on `frames_tmp`, dropped afterwards.
+- **2026-12-04:** attachment fixes (above). Dev database not written to.
+- **2026-12-04:** Editor phase A (above). Browser pass on `frames_tmp` (a copy of dev), dropped
+  afterwards.
+- **2026-12-04:** phase A follow-ups (above). Dev: backed up, one value changed (White Tusker's text
+  on accent). No browser check.
+- **2026-12-04:** text readable everywhere (above). Dev database only read.
+- **2026-12-04:** accent allowed on step and year labels where it passes 4.5:1 (White Tusker red on
+  white again).
+- **2026-12-04:** Design editor Block 1 (above). Dev database only read.
+- **2026-12-04:** Design editor Block 2 (above). Dev database only read.
+- **2026-12-04:** "Budget mode" added to `CLAUDE.md` at the user's request (until they say otherwise).
+  It overrides the usual checks and report format. No code changed.
+- **2026-12-04:** new `import-design` command (`design_import.rs`); 37 api tests, fmt, clippy pass.
+  Run once on dev (backup `backups/before-drava-template.sql`): Design template "Six TVs, one tablet",
+  Drava, 10 pages, 15 pictures. Source copied from Downloads to `templates/source/drava-six-tvs/`
+  (untracked). Not checked on screen.
+- **2026-12-04:** `import-design` reads fill objects, picture backgrounds, connectors, bullets; Design
+  elements gained `letter_spacing` and `border_color` (gradients/transparency are CSS in `fill`). Tests,
+  clippy, fmt pass; both web apps built. Imported "Three products" (27 pages) on dev, backup
+  `backups/before-three-products.sql`. Source is in `templates/source/`. Not checked on screen; the
+  user must restart the server.
+- **2026-12-04:** Design fixes: elements may hang off the page (veiled in the editor); brand cards
+  380 px grid; Icons section and "From templates" in Elements; template pictures hidden from Media
+  (migration 0016, marking approved by the user; applies at next server start; backup
+  `backups/before-template-assets.sql`). Tests, fmt, clippy pass; both web apps built. Not checked on
+  screen. Tables (part 4) not started.
+- **2026-12-04:** tables in Design (`frames-core/src/table.rs`, `design/table.rs`): size picker, cell
+  typing with Tab, rows/columns, merge, fill, borders, align, draggable lines; the importer now makes
+  table elements (not run since). Existing templates not re-imported. Tests, fmt, clippy pass; both web
+  apps built. Not checked on screen; the user must restart the server.
+- **2026-12-04:** brand cards smaller (320 px wide, 170 px preview, logo up to 44 px). CSS only; editor built.
+- **2026-12-04:** fixed: mouse-dragging in Design still stopped at the page edges (reported done earlier, was not). Editor tests, fmt, clippy pass; editor built. Not checked on screen.

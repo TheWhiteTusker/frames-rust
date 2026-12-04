@@ -11,7 +11,7 @@ use crate::{
     pan::Panner,
     stage::css_safe,
 };
-use frames_core::{Filter, FilterId, Marker, TimelineLayout};
+use frames_core::{Filter, FilterId, ItemId, Marker, TimelineLayout};
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use std::sync::Arc;
 
@@ -98,34 +98,88 @@ fn tag_color(filters: &[Filter], id: Option<FilterId>) -> String {
         .unwrap_or_default()
 }
 
-fn attachment_names(item: &Item) -> Vec<&'static str> {
-    item.detail
-        .attachments
-        .iter()
-        .map(|a| match a {
-            frames_core::Attachment::Map { .. } => "map",
-            frames_core::Attachment::Video { .. } => "video",
-            frames_core::Attachment::Touchpoints { .. } => "touchpoints",
-        })
-        .collect()
+/// The buttons of the small bar on a selected item: Duplicate, Delete and "more".
+#[component]
+pub(crate) fn ItemButtons(ctx: EditCtx, id: ItemId, index: usize, count: usize) -> impl IntoView {
+    let path = NodePath::Item(id);
+    let menu = RwSignal::new(false);
+    let choose = move |label: &'static str, disabled: bool, run: Callback<()>| {
+        view! {
+            <button
+                type="button"
+                disabled=disabled
+                on:click=move |e| {
+                    e.stop_propagation();
+                    menu.set(false);
+                    run.run(());
+                }
+            >
+                {label}
+            </button>
+        }
+    };
+    view! {
+        <button
+            type="button"
+            title="Duplicate (Ctrl+D)"
+            aria-label="Duplicate"
+            on:click=move |_| ctx.on_duplicate.run(path)
+        >
+            {tool_icon("duplicate")}
+        </button>
+        <button
+            type="button"
+            title="Delete (Del)"
+            aria-label="Delete"
+            on:click=move |_| ctx.on_delete.run(path)
+        >
+            {tool_icon("delete")}
+        </button>
+        <span class="tl2-menu-wrap">
+            <button
+                type="button"
+                title="More"
+                aria-label="More"
+                aria-haspopup="true"
+                aria-expanded=move || menu.get().to_string()
+                on:click=move |e| {
+                    e.stop_propagation();
+                    menu.update(|m| *m = !*m);
+                }
+            >
+                {tool_icon("more")}
+            </button>
+            {move || {
+                menu.get()
+                    .then(|| {
+                        view! {
+                            <span class="tl2-menu">
+                                {choose(
+                                    "Move earlier (Alt+←)",
+                                    index == 0,
+                                    Callback::new(move |()| ctx.on_move.run((path, -1))),
+                                )}
+                                {choose(
+                                    "Move later (Alt+→)",
+                                    index + 1 >= count,
+                                    Callback::new(move |()| ctx.on_move.run((path, 1))),
+                                )}
+                                {choose(
+                                    "Open details",
+                                    false,
+                                    Callback::new(move |()| ctx.on_details.run(id)),
+                                )}
+                            </span>
+                        }
+                    })
+            }}
+        </span>
+    }
 }
 
 /// The small bar above a selected card (editor only).
 #[component]
-fn Toolbar(ctx: EditCtx, item: Item, index: usize, count: usize) -> impl IntoView {
-    let id = item.id;
-    let has = attachment_names(&item);
-    let extras = ctx.extras.get_untracked();
-    let can_add: Vec<(&'static str, &'static str)> = [
-        (extras.map, "map", "Map"),
-        (extras.video, "video", "Video"),
-        (extras.touchpoints, "touchpoints", "Touchpoints"),
-    ]
-    .into_iter()
-    .filter(|(on, kind, _)| *on && !has.contains(kind))
-    .map(|(_, kind, label)| (kind, label))
-    .collect();
-    let menu = RwSignal::new(false);
+pub(crate) fn Toolbar(ctx: EditCtx, id: ItemId, index: usize, count: usize) -> impl IntoView {
     // Where the bar goes: below the card when there is no room above, and nudged sideways to stay
     // inside the view. Looked at again whenever the timeline moves.
     let bar = NodeRef::<html::Div>::new();
@@ -147,7 +201,7 @@ fn Toolbar(ctx: EditCtx, item: Item, index: usize, count: usize) -> impl IntoVie
             else {
                 return;
             };
-            let Ok(Some(view)) = card.closest(".pan") else {
+            let Ok(Some(view)) = card.closest(".pan, .showcase") else {
                 return;
             };
             let (c, v) = (
@@ -163,44 +217,6 @@ fn Toolbar(ctx: EditCtx, item: Item, index: usize, count: usize) -> impl IntoVie
             nudge.set(sideways(f64::from(card.offset_width()), wide, left, right));
         });
     });
-    let path = NodePath::Item(id);
-    let add_menu = (!can_add.is_empty()).then(|| {
-        let buttons = can_add
-            .into_iter()
-            .map(|(kind, label)| {
-                view! {
-                    <button
-                        type="button"
-                        on:click=move |e| {
-                            e.stop_propagation();
-                            menu.set(false);
-                            ctx.on_add_attachment.run((id, kind));
-                        }
-                    >
-                        {label}
-                    </button>
-                }
-            })
-            .collect_view();
-        view! {
-            <span class="tl2-menu-wrap">
-                <button
-                    type="button"
-                    title="Add attachment"
-                    aria-label="Add attachment"
-                    aria-haspopup="true"
-                    aria-expanded=move || menu.get().to_string()
-                    on:click=move |e| {
-                        e.stop_propagation();
-                        menu.update(|m| *m = !*m);
-                    }
-                >
-                    {tool_icon("attach")}
-                </button>
-                {move || menu.get().then(|| view! { <span class="tl2-menu">{buttons.clone()}</span> })}
-            </span>
-        }
-    });
     view! {
         <div
             node_ref=bar
@@ -211,49 +227,7 @@ fn Toolbar(ctx: EditCtx, item: Item, index: usize, count: usize) -> impl IntoVie
             aria-label="Card"
             on:click=|e| e.stop_propagation()
         >
-            <button
-                type="button"
-                aria-label="Move left"
-                title="Move left (Alt+←)"
-                disabled=index == 0
-                on:click=move |_| ctx.on_move.run((path, -1))
-            >
-                {tool_icon("left")}
-            </button>
-            <button
-                type="button"
-                aria-label="Move right"
-                title="Move right (Alt+→)"
-                disabled=count.saturating_sub(index + 1) == 0
-                on:click=move |_| ctx.on_move.run((path, 1))
-            >
-                {tool_icon("right")}
-            </button>
-            <button
-                type="button"
-                title="Duplicate (Ctrl+D)"
-                aria-label="Duplicate"
-                on:click=move |_| ctx.on_duplicate.run(path)
-            >
-                {tool_icon("duplicate")}
-            </button>
-            {add_menu}
-            <button
-                type="button"
-                title="Marker"
-                aria-label="Marker"
-                on:click=move |e| ctx.on_open_marker.run((id, e.client_x().into(), e.client_y().into()))
-            >
-                {tool_icon("marker")}
-            </button>
-            <button
-                type="button"
-                title="Delete (Del)"
-                aria-label="Delete"
-                on:click=move |_| ctx.on_delete.run(path)
-            >
-                {tool_icon("delete")}
-            </button>
+            <ItemButtons ctx id index count />
         </div>
     }
 }
@@ -292,7 +266,8 @@ fn Card(
     let style = if filter_color.is_empty() {
         String::new()
     } else {
-        format!("--tag:{filter_color}")
+        let words = frames_core::contrast_text(&filter_color);
+        format!("--tag:{filter_color};--tag-text:{words}")
     };
 
     // The chip shows the item's marker: the year, an icon or a picture.
@@ -398,7 +373,6 @@ fn Card(
         .into_any(),
         Some(ctx) => {
             let selected = move || ctx.selected.get().and_then(NodePath::item) == Some(id);
-            let toolbar_item = item.clone();
             view! {
                 <div
                     class="tl2-card tl2-editable"
@@ -414,7 +388,7 @@ fn Card(
                     {year} {picture} {body}
                     {move || {
                         selected()
-                            .then(|| view! { <Toolbar ctx item=toolbar_item.clone() index count /> })
+                            .then(|| view! { <Toolbar ctx id index count /> })
                     }}
                 </div>
             }
@@ -627,32 +601,33 @@ pub const CSS: &str = r#"
 .tl2-vertical .tl2-conn{height:3px;margin:-1.5px 0 0 0}
 .tl2-item{position:absolute}
 .tl2-card{display:flex;flex-direction:column;width:100%;text-align:left;padding:0;border:0;position:relative;
-  background:var(--surface);border-radius:var(--radius);overflow:visible}
+  background:var(--surface);color:var(--on-surface);--label:var(--on-surface-accent);border-radius:var(--radius);overflow:visible}
 .tl2-year{align-self:flex-start;margin:16px 0 0 18px;padding:4px 18px;border-radius:999px;background:var(--tag,var(--accent));
-  color:var(--accent-text);font-family:var(--font-heading);font-size:calc(var(--s,1) * 28px);font-weight:700;line-height:1.3}
+  color:var(--tag-text,var(--on-accent));font-family:var(--font-heading);font-size:var(--fs-label);font-weight:700;line-height:1.3}
 .tl2-mark{display:flex;align-items:center;justify-content:center;min-width:calc(var(--s,1) * 64px);
   min-height:calc(var(--s,1) * 44px)}
 .tl2-mark .tlx-icon{width:calc(var(--s,1) * 32px);height:calc(var(--s,1) * 32px)}
 .tl2-mark-img{width:calc(var(--s,1) * 44px);height:calc(var(--s,1) * 44px);object-fit:contain}
-.tl2-yearline{font-size:calc(var(--s,1) * 22px);font-weight:700;color:var(--muted)}
+.tl2-yearline{font-size:var(--fs-label);font-weight:700;color:var(--label)}
 .tl2-img{position:relative;margin:14px 18px 0;aspect-ratio:16/10;overflow:hidden}
 .tl2-media{width:100%;height:100%;display:block;object-fit:contain}
 .tl2-body{padding:14px 18px 20px;min-width:0}
-.tl2-title{font-family:var(--font-heading);font-weight:700;font-size:calc(var(--s,1) * 32px);line-height:1.2;
+.tl2-title{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-card);line-height:1.2;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
-.tl2-sub{margin-top:6px;color:var(--muted);font-size:calc(var(--s,1) * 24px);line-height:1.25;
+.tl2-sub{margin-top:6px;font-size:var(--fs-text);line-height:1.25;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tl2-head{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:48px}
-.tl2-heading{font-family:var(--font-heading);font-weight:700;margin:0;flex:0 1 auto;min-width:0}
+.tl2-heading{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-heading);line-height:1.15;margin:0;flex:0 1 auto;min-width:0}
 
 .tl2-editable{cursor:default}
 .tl2-editable.tl2-hover{outline:4px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:6px}
 .tl2-editable.tl2-selected{outline:6px solid var(--accent);outline-offset:6px;z-index:5}
-.tl2-field:empty::before{content:attr(data-placeholder);opacity:.4;font-weight:400}
+.tl2-field:empty::before{content:attr(data-placeholder);font-style:italic;font-weight:400}
 .tl2-field.tl2-typing{outline:3px solid var(--accent);outline-offset:3px;border-radius:6px;cursor:text;
+  user-select:text;-webkit-user-select:text;
   -webkit-line-clamp:unset;white-space:pre-wrap;text-overflow:clip}
 .tl2-selected .tl2-field:hover{background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:6px;cursor:text}
-.tl2-img-empty{border-radius:calc(var(--radius) * .6);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:calc(var(--s,1) * 24px);
+.tl2-img-empty{border-radius:calc(var(--radius) * .6);display:flex;align-items:center;justify-content:center;font-size:calc(var(--s,1) * 24px);
   border:3px dashed var(--muted);background:transparent}
 .tl2-selected .tl2-img{cursor:pointer}
 .tl2-toolbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:20;display:flex;gap:6px;
@@ -662,23 +637,22 @@ pub const CSS: &str = r#"
 .tool-icon{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tl2-toolbar button:hover:not(:disabled){background:#3a4250}
 .tl2-toolbar button:disabled{opacity:.35;cursor:default}
-.tl2-card>.tl2-toolbar{top:auto;bottom:calc(100% + 18px)}
-.tl2-card>.tl2-toolbar.tl2-below{bottom:auto;top:calc(100% + 18px)}
+.tl2-card>.tl2-toolbar,.card>.tl2-toolbar{top:auto;bottom:calc(100% + 18px)}
+.tl2-card>.tl2-toolbar.tl2-below,.card>.tl2-toolbar.tl2-below{bottom:auto;top:calc(100% + 18px)}
 .tl2-item:has(.tl2-selected){z-index:20}
 .tl2-menu-wrap{position:relative;display:inline-block}
+.tl2-menu button{white-space:nowrap;text-align:left}
 .tl2-menu{position:absolute;top:100%;left:0;margin-top:6px;display:flex;flex-direction:column;gap:4px;padding:6px;
   background:rgba(10,12,16,.97);border-radius:10px}
 .tl2-hit{position:absolute;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;display:flex;align-items:center;justify-content:center;z-index:3}
 .tl2-vertical .tl2-hit{left:50%;top:auto;margin:-48px 0 0 -48px}
-.tl2-plus{width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-text);
+.tl2-plus{width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);
   font-size:36px;line-height:1;opacity:0;transform:scale(.7);transition:opacity .12s,transform .12s;padding:0}
 .tl2-hit:hover .tl2-plus,.tl2-plus:focus-visible{opacity:1;transform:scale(1)}
 .edit-chips{pointer-events:none}
-.tl2-single .tl2-card{background:color-mix(in srgb,var(--bg) 96%,var(--text));
+.tl2-single .tl2-card{background:var(--card);color:var(--on-card);--label:var(--on-card-accent);
   border:2px solid color-mix(in srgb,var(--bg) 84%,var(--text))}
-.tl2-single .tl2-year{background:color-mix(in srgb,var(--accent) 12%,var(--bg));color:var(--accent)}
-.tl2-single .tl2-yearline{color:var(--accent)}
-.tl2-single .tl2-sub{color:var(--text);opacity:.75}
+.tl2-single .tl2-year{background:var(--tint);color:var(--on-tint-accent)}
 .tl2-single .tl2-dot{background:var(--accent)}
 "#;
 

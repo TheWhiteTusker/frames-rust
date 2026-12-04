@@ -79,7 +79,17 @@ pub fn Pick(
     #[prop(into)] value: Signal<String>,
     options: Vec<(String, String)>,
     on_set: Callback<String>,
+    /// The values are font names, each shown in its own font.
+    #[prop(optional)]
+    typeface: bool,
 ) -> impl IntoView {
+    let style = move |v: &str| {
+        if typeface {
+            crate::ui::typeface(v)
+        } else {
+            String::new()
+        }
+    };
     let options = options
         .into_iter()
         .map(|(v, l)| {
@@ -87,12 +97,16 @@ pub fn Pick(
                 let v = v.clone();
                 move || value.get() == v
             };
-            view! { <option value=v selected=selected>{l}</option> }
+            let face = style(&v);
+            view! { <option value=v selected=selected style=face>{l}</option> }
         })
         .collect_view();
     view! {
         <crate::ui::Field label=label>
-            <crate::ui::Select on:change=move |e| on_set.run(event_target_value(&e))>
+            <crate::ui::Select
+                attr:style=move || style(&value.get())
+                on:change=move |e| on_set.run(event_target_value(&e))
+            >
                 {options}
             </crate::ui::Select>
         </crate::ui::Field>
@@ -131,6 +145,8 @@ pub fn ColorInput(
 pub enum Accept {
     Image,
     Video,
+    Audio,
+    /// An image or a video.
     Any,
 }
 
@@ -139,6 +155,7 @@ impl Accept {
         match self {
             Accept::Image => mime.starts_with("image/"),
             Accept::Video => mime.starts_with("video/"),
+            Accept::Audio => mime.starts_with("audio/"),
             Accept::Any => mime.starts_with("image/") || mime.starts_with("video/"),
         }
     }
@@ -147,12 +164,13 @@ impl Accept {
         match self {
             Accept::Image => "image/*",
             Accept::Video => "video/*",
+            Accept::Audio => "audio/*,.mp3,.m4a,.wav,.aac",
             Accept::Any => "image/*,video/*",
         }
     }
 }
 
-/// An image or video chosen from the media library (with upload).
+/// A file chosen from the media library (with upload).
 #[component]
 pub fn MediaField(
     kinds: RwSignal<MediaKinds>,
@@ -171,7 +189,10 @@ pub fn MediaField(
     let current = move || {
         value.get().filter(|id| !id.is_nil()).map(|id| {
             let src = format!("/media/{id}");
-            let thumb = if is_video(id) {
+            let audio = kinds.with(|k| k.0.get(&id).is_some_and(|m| m.starts_with("audio/")));
+            let thumb = if audio {
+                view! { <span class="fx-hint">"Audio file"</span> }.into_any()
+            } else if is_video(id) {
                 view! { <video class="fx-media-thumb-sm" src=src preload="metadata" muted=true></video> }
                     .into_any()
             } else {
@@ -232,7 +253,7 @@ pub fn MediaPicker(
         <Modal title="Media library" on_close>
             <MediaLibrary kinds accept on_pick />
             <div class="fx-actions">
-                <crate::ui::Button on:click=move |_| on_close.run(())>"Cancel"</crate::ui::Button>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>"Cancel"</crate::ui::Button>
             </div>
         </Modal>
     }
@@ -244,6 +265,9 @@ pub fn MediaLibrary(
     kinds: RwSignal<MediaKinds>,
     accept: Accept,
     on_pick: Callback<Uuid>,
+    /// Videos can be dragged out as well as pictures.
+    #[prop(optional)]
+    drag_videos: bool,
 ) -> impl IntoView {
     let files = RwSignal::new(None::<Result<Vec<api::MediaFile>, String>>);
     let reload = move || spawn_local(async move { files.set(Some(api::media_files().await)) });
@@ -281,7 +305,7 @@ pub fn MediaLibrary(
         Some(Ok(list)) => {
             let list: Vec<_> = list
                 .into_iter()
-                .filter(|m| accept.allows(&m.mime))
+                .filter(|m| !m.template_asset && accept.allows(&m.mime))
                 .collect();
             if list.is_empty() {
                 return view! { <p class="fx-hint">"Nothing in the library yet. Upload a file."</p> }
@@ -292,15 +316,29 @@ pub fn MediaLibrary(
                 .map(|m| {
                     let id = m.id;
                     let src = format!("/media/{id}");
-                    let thumb = if m.mime.starts_with("video/") {
+                    let thumb = if m.mime.starts_with("audio/") {
+                        view! { <span class="fx-media-thumb fx-media-audio">"Audio"</span> }.into_any()
+                    } else if m.mime.starts_with("video/") {
                         view! { <video class="fx-media-thumb" src=src preload="metadata" muted=true></video> }
                             .into_any()
                     } else {
                         view! { <img class="fx-media-thumb" src=src alt="" loading="lazy" /> }
                             .into_any()
                     };
+                    let picture = m.mime.starts_with("image/")
+                        || (drag_videos && m.mime.starts_with("video/"));
                     view! {
-                        <button type="button" class="fx-choice fx-pick-tile" on:click=move |_| on_pick.run(id)>
+                        <button
+                            type="button"
+                            class="fx-choice fx-pick-tile"
+                            draggable=picture.then_some("true")
+                            on:dragstart=move |e| {
+                                if let Some(data) = e.data_transfer().filter(|_| picture) {
+                                    let _ = data.set_data(super::DRAGGED_MEDIA, &id.to_string());
+                                }
+                            }
+                            on:click=move |_| on_pick.run(id)
+                        >
                             {thumb}
                             <span class="fx-upload-name">{m.filename}</span>
                         </button>

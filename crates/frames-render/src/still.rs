@@ -2,6 +2,7 @@
 //! once at the frame's own aspect ratio and scaled to fit (letterboxed) inside whatever box it is
 //! placed in. Nothing in it can be focused, clicked or played.
 
+use crate::layer::{FrameLook, Layer};
 use crate::{
     items::{items_of, layout_of},
     media::MediaKinds,
@@ -21,7 +22,7 @@ use std::sync::Arc;
 /// `Still` frames puts this on the page once.
 #[component]
 pub fn Styles() -> impl IntoView {
-    view! { <style>{crate::views::CSS}{crate::design::CSS}{crate::timeline::CSS}{crate::styled::CSS}{crate::pan::CSS}{crate::mapview::CSS}</style> }
+    view! { <style>{crate::fonts::CSS}{crate::views::CSS}{crate::design::CSS}{crate::timeline::CSS}{crate::styled::CSS}{crate::pan::CSS}{crate::mapview::CSS}{crate::video::CSS}{crate::layer::CSS}</style> }
 }
 
 /// A screen a still can show.
@@ -51,6 +52,12 @@ pub fn Still(
     screen: StillScreen,
 ) -> impl IntoView {
     provide_context(kinds);
+    provide_context(FrameLook::new(
+        &frame.theme,
+        frame.width,
+        frame.height,
+        frame.text_styles.clone(),
+    ));
     let zoom = (zoom > 0.0).then_some(zoom);
     let browse_theme = frame.item_theme();
     let idle = frame.idle.clone();
@@ -63,13 +70,33 @@ pub fn Still(
         main,
         heading,
         subtitle,
+        layer: frame_layer,
         ..
     } = frame;
     let title = if heading.is_empty() { title } else { heading };
     let (is_timeline, filters, items) = items_of(&main);
     let style = layout_of(&main);
     let (filters, items) = (Arc::new(filters), Arc::new(items));
-    let vars = theme_vars(&theme);
+    let vars = format!(
+        "{}{}",
+        theme_vars(&theme),
+        frames_core::ContentScale::of(width, height).css()
+    );
+    // The free-hand items of the screen being shown, and the colour they are over.
+    let (layer, under) = match screen {
+        StillScreen::Welcome => (
+            idle.layer.clone(),
+            if idle.slides.is_empty() {
+                theme.background.clone()
+            } else {
+                "#101114".into()
+            },
+        ),
+        StillScreen::Detail(ix) if ix < items.len() => {
+            (items[ix].detail.layer.clone(), theme.background.clone())
+        }
+        _ => (frame_layer, theme.background.clone()),
+    };
 
     // Measure the box we are placed in, and again whenever it changes size (window resize,
     // sidebar collapse...).
@@ -170,6 +197,7 @@ pub fn Still(
                             .into_any()
                     }
                 }}
+                <Layer items=layer screen=under width height />
             </div>
             </div>
         </div>

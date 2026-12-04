@@ -67,6 +67,11 @@ pub fn TextArea(#[prop(optional, into)] class: String) -> impl IntoView {
     view! { <textarea class=format!("fx-input {class}")></textarea> }
 }
 
+/// Shows a font's name in that font.
+pub fn typeface(font: &str) -> String {
+    format!("font-family:'{}'", frames_core::nearest_font(font))
+}
+
 /// A label above its control, with an optional line of help under it.
 #[component]
 pub fn Field(

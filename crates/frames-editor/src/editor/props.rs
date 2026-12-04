@@ -8,7 +8,7 @@ use super::{
 };
 use crate::icons::Icon;
 use frames_core::{
-    Attachment, Filter, Interaction, ItemColors, MainView, MapMode, MediaRef, Pin, Point, Region,
+    Attachment, Filter, Interaction, LayerKind, MainView, MapMode, MediaRef, Pin, Point, Region,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -17,7 +17,25 @@ use uuid::Uuid;
 pub fn Props(ed: Editor) -> impl IntoView {
     // Rebuilt only when the selection changes; the fields inside read the frame reactively.
     let sel = Memo::new(move |_| ed.valid_sel());
+    let free = Memo::new(move |_| {
+        let id = ed.layer.get()?;
+        ed.frame.with(|f| {
+            super::model::find_layer(f, id).map(|l| match l.kind {
+                LayerKind::Text { .. } => "Text",
+                LayerKind::Image { .. } => "Picture",
+                LayerKind::Logo => "Logo",
+                LayerKind::Shape { .. } => "Shape",
+            })
+        })
+    });
     move || match sel.get() {
+        _ if free.get().is_some() => view! {
+            <h2 class="fx-props-title">{free.get()}</h2>
+            <p class="fx-hint">
+                "Drag to move it and use the corners to resize. Its options are above the canvas."
+            </p>
+        }
+        .into_any(),
         Sel::Welcome => view! { <WelcomeProps ed /> }.into_any(),
         Sel::Main => view! { <MainProps ed /> }.into_any(),
         Sel::Item(id) => view! { <ItemProps ed id /> }.into_any(),
@@ -49,7 +67,7 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
         }
     };
     let fonts = || {
-        ["Inter", "Archivo"]
+        frames_core::BUNDLED_FONTS
             .map(|f| (f.to_string(), f.to_string()))
             .to_vec()
     };
@@ -191,7 +209,7 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
         }
     });
     let theme_picker = move || {
-        let n = note?;
+        let n = note.filter(|_| crate::pickers::SHOW_THEMES)?;
         n.brand.get()?;
         let list = themes.get();
         let current = n.theme.get();
@@ -222,66 +240,18 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
             }}
         })
     };
-    let timeline = ed
-        .frame
-        .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }));
-    // A showcase has no per-item colours, so its choice is the one fill or the theme's surface.
-    let colour_options: Vec<(String, String)> = if timeline {
-        vec![
-            ("single".to_string(), "Single colour".to_string()),
-            ("palette".to_string(), "Brand palette".to_string()),
-            ("accent".to_string(), "Single accent".to_string()),
-            ("tints".to_string(), "Tints of accent".to_string()),
-        ]
-    } else {
-        vec![
-            ("single".to_string(), "Single colour".to_string()),
-            ("palette".to_string(), "Theme surface".to_string()),
-        ]
-    };
-    let item_colours = {
-        view! {
-            <Pick
-                label="Item colours"
-                value=Signal::derive(move || {
-                    match ed.frame.with(|f| f.item_colors) {
-                        ItemColors::Single => "single",
-                        ItemColors::Palette => "palette",
-                        ItemColors::Accent => "accent",
-                        ItemColors::Tints => "tints",
-                    }
-                        .to_string()
-                })
-                options=colour_options
-                on_set=Callback::new(move |v: String| {
-                    ed.edit(
-                        "",
-                        |f| {
-                            f.item_colors = match v.as_str() {
-                                "single" => ItemColors::Single,
-                                "accent" => ItemColors::Accent,
-                                "tints" => ItemColors::Tints,
-                                _ => ItemColors::Palette,
-                            }
-                        },
-                    )
-                })
-            />
-        }
-    };
     view! {
         {ed.template
             .then(|| view! { <p class="fx-hint">"A template's brand is chosen when it is saved."</p> })}
         {brand_picker}
         {theme_picker}
         {move || problem.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
-        {item_colours}
         {move || {
             note.filter(|n| n.outdated.get())
                 .map(|_| {
                     view! {
                         <div class="fx-banner" role="status">
-                            <span>"Theme updated"</span>
+                            <span>"Brand updated"</span>
                             <crate::ui::Button
                                 attr:disabled=move || applying.get()
                                 on:click=apply_brand
@@ -300,19 +270,20 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
             {colour("Text", |t| &t.text, |t, v| t.text = v)}
             {colour("Muted text", |t| &t.muted, |t, v| t.muted = v)}
             {colour("Accent", |t| &t.accent, |t, v| t.accent = v)}
-            {colour("Text on accent", |t| &t.accent_text, |t, v| t.accent_text = v)}
         </div>
         <div class="fx-props-group">
             <Pick
                 label="Heading font"
                 value=Signal::derive(move || ed.frame.with(|f| f.theme.heading_font.clone()))
                 options=fonts()
+                typeface=true
                 on_set=Callback::new(move |v: String| ed.edit("heading_font", |f| f.theme.heading_font = v))
             />
             <Pick
                 label="Body font"
                 value=Signal::derive(move || ed.frame.with(|f| f.theme.body_font.clone()))
                 options=fonts()
+                typeface=true
                 on_set=Callback::new(move |v: String| ed.edit("body_font", |f| f.theme.body_font = v))
             />
             <label class="fx-field">
@@ -493,7 +464,7 @@ fn WelcomeProps(ed: Editor) -> impl IntoView {
             value=new_slide
             on_set=Callback::new(move |id: Option<Uuid>| {
                 if let Some(id) = id {
-                    ed.edit("", |f| f.idle.slides.push(MediaRef { id, headline: String::new(), caption: String::new(), map: None }));
+                    ed.edit("", |f| f.idle.slides.push(MediaRef { id, headline: String::new(), caption: String::new(), voice_over: None, map: None }));
                 }
                 new_slide.set(None);
             })
@@ -840,6 +811,32 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
     };
     let editor = move || {
         let i = open.get().filter(|i| *i < entries.with(Vec::len))?;
+        let is_video = entries.with(|e| {
+            e.get(i).is_some_and(|(media, _)| {
+                ed.kinds
+                    .with(|k| k.0.get(media).is_some_and(|m| m.starts_with("video/")))
+            })
+        });
+        let voice = is_video.then(|| {
+            view! {
+                <MediaField
+                    kinds=ed.kinds
+                    label="Voice-over (optional)"
+                    accept=Accept::Audio
+                    remove_label="Remove voice-over"
+                    value=Signal::derive(move || {
+                        ed.read_detail(id, |d| d.media.get(i).and_then(|m| m.voice_over)).flatten()
+                    })
+                    on_set=Callback::new(move |v: Option<Uuid>| {
+                        ed.edit_detail("", id, |d| {
+                            if let Some(m) = d.media.get_mut(i) {
+                                m.voice_over = v;
+                            }
+                        })
+                    })
+                />
+            }
+        });
         Some(view! {
             <div class="fx-list-row">
                 <Text
@@ -855,6 +852,7 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
                         })
                     })
                 />
+                {voice}
                 <crate::ui::Button
                     on:click=move |_| {
                         open.set(None);
@@ -957,31 +955,6 @@ fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
     let timeline = ed
         .frame
         .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }));
-
-    let cover = move || {
-        view! {
-            <MediaField
-                kinds=ed.kinds
-                label="Cover picture"
-                accept=Accept::Image
-                value=Signal::derive(move || {
-                    ed.frame.with(|f| match &f.main {
-                        MainView::Showcase { items, .. } => items.iter().find(|i| i.id == id).and_then(|i| i.cover),
-                        _ => None,
-                    })
-                })
-                on_set=Callback::new(move |v: Option<Uuid>| {
-                    ed.edit("", |f| {
-                        if let MainView::Showcase { items, .. } = &mut f.main {
-                            if let Some(i) = items.iter_mut().find(|i| i.id == id) {
-                                i.cover = v;
-                            }
-                        }
-                    })
-                })
-            />
-        }
-    };
 
     let filter_options = move || {
         let mut opts = vec![(String::new(), "No filter".to_string())];
@@ -1096,11 +1069,7 @@ fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
                 }
                     .into_any()
             } else {
-                view! {
-                    {cover()}
-                    {title()}
-                }
-                    .into_any()
+                title().into_any()
             }}
             {move || {
                 ed.frame
@@ -1142,6 +1111,7 @@ fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
             small=true
             danger=true
             class="fx-delete-item"
+            attr:title="Delete item (Del)"
             on:click=move |_| {
                 ed.edit("", |f| model::remove_item(f, id));
                 ed.select(Sel::Main);
@@ -1620,6 +1590,17 @@ fn VideoProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
                                 })
                             })
                         />
+                        {move || {
+                            ed.read_att(id, n, |a| match a {
+                                    Attachment::Video { chapters, .. } => {
+                                        chapters.get(i).map(|c| c.video.is_nil())
+                                    }
+                                    _ => None,
+                                })
+                                .flatten()
+                                .unwrap_or(false)
+                                .then(|| view! { <p class="fx-hint">"Choose a video first"</p> })
+                        }}
                         <MediaField
                             kinds=ed.kinds
                             label="Video"
@@ -1644,7 +1625,8 @@ fn VideoProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
                         <MediaField
                             kinds=ed.kinds
                             label="Voice-over (optional)"
-                            accept=Accept::Any
+                            accept=Accept::Audio
+                            remove_label="Remove voice-over"
                             value=Signal::derive(move || {
                                 ed.read_att(id, n, |a| match a {
                                         Attachment::Video { chapters, .. } => chapters.get(i).and_then(|c| c.voice_over),
@@ -1716,7 +1698,7 @@ fn VideoProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
                             });
                         } else {
                             ed.edit_detail("", id, |d| {
-                                d.media.push(MediaRef { id: media, headline: String::new(), caption: String::new(), map: None })
+                                d.media.push(MediaRef { id: media, headline: String::new(), caption: String::new(), voice_over: None, map: None })
                             });
                         }
                         slot.set(None);
@@ -1726,6 +1708,7 @@ fn VideoProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
         })
     };
     view! {
+        {move || (count.get() == 0).then(|| view! { <p class="fx-hint">"Choose a video first"</p> })}
         {empty_slot}
         <Check
             label="Play the next chapter automatically"
@@ -1882,55 +1865,60 @@ fn TouchProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
                 })
             })
         />
-        <PointPad
-            image=pad_image
-            points=pad_points
-            join=Join::None
-            on_move=Callback::new(move |(i, p): (usize, Point)| {
-                ed.edit_att(
-                    "drag",
-                    id,
-                    n,
-                    |a| {
-                        if let Attachment::Touchpoints { points, .. } = a {
-                            if let Some(t) = points.get_mut(i) {
-                                t.at = p;
-                            }
-                        }
-                    },
-                )
-            })
-            on_add=Callback::new(move |p: Point| {
-                ed.edit_att(
-                    "",
-                    id,
-                    n,
-                    |a| {
-                        if let Attachment::Touchpoints { points, .. } = a {
-                            let mut t = model::new_touchpoint();
-                            t.at = p;
-                            points.push(t);
-                        }
-                    },
-                )
-            })
-        />
-        <h3 class="fx-props-sub">"Touchpoints"</h3>
-        <p class="fx-hint">
-            "Click the picture to add a touchpoint and drag it to move. Or type exact positions below."
-        </p>
-        <div class="fx-props-group">{rows}</div>
-        <crate::ui::Button
-            on:click=move |_| {
-                ed.edit_att("", id, n, |a| {
-                    if let Attachment::Touchpoints { points, .. } = a {
-                        points.push(model::new_touchpoint());
-                    }
-                })
-            }
+        <Show
+            when=move || pad_image.get().is_some()
+            fallback=|| view! { <p class="fx-hint">"Add an image to place touchpoints"</p> }
         >
-            "Add touchpoint"
-        </crate::ui::Button>
+            <PointPad
+                image=pad_image
+                points=pad_points
+                join=Join::None
+                on_move=Callback::new(move |(i, p): (usize, Point)| {
+                    ed.edit_att(
+                        "drag",
+                        id,
+                        n,
+                        |a| {
+                            if let Attachment::Touchpoints { points, .. } = a {
+                                if let Some(t) = points.get_mut(i) {
+                                    t.at = p;
+                                }
+                            }
+                        },
+                    )
+                })
+                on_add=Callback::new(move |p: Point| {
+                    ed.edit_att(
+                        "",
+                        id,
+                        n,
+                        |a| {
+                            if let Attachment::Touchpoints { points, .. } = a {
+                                let mut t = model::new_touchpoint();
+                                t.at = p;
+                                points.push(t);
+                            }
+                        },
+                    )
+                })
+            />
+            <h3 class="fx-props-sub">"Touchpoints"</h3>
+            <p class="fx-hint">
+                "Click the picture to add a touchpoint and drag it to move. Or type exact positions below."
+            </p>
+            <div class="fx-props-group">{rows}</div>
+            <crate::ui::Button
+                on:click=move |_| {
+                    ed.edit_att("", id, n, |a| {
+                        if let Attachment::Touchpoints { points, .. } = a {
+                            points.push(model::new_touchpoint());
+                        }
+                    })
+                }
+            >
+                "Add touchpoint"
+            </crate::ui::Button>
+        </Show>
     }
 }
 

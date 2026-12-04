@@ -23,7 +23,7 @@ const SIZES: [(&str, u32, u32); 3] = [
 
 /// Picks a colour for a role: one of the brand's palette colours, or a custom hex.
 #[component]
-fn ColorPick(
+pub fn ColorPick(
     label: &'static str,
     brand: Signal<BrandItem>,
     value: Signal<ColorRef>,
@@ -169,24 +169,24 @@ pub fn ThemeEditor(brand: BrandItem, theme: ThemeItem, on_changed: Callback<()>)
                 notes.push(format!("Text on background has a contrast of {c:.1}:1 (4.5:1 or more is easier to read)."));
             }
         }
-        if let Some(c) = contrast_ratio(&r.accent_text, &r.accent) {
-            if c < 4.5 {
-                notes.push(format!("Accent text on accent has a contrast of {c:.1}:1 (4.5:1 or more is easier to read)."));
-            }
-        }
         notes
     };
 
     let font_options = move |current: String, brand_font: String| {
         let mut options = vec![view! {
-            <option value="" selected=current.is_empty()>{format!("Brand font ({brand_font})")}</option>
+            <option value="" selected=current.is_empty() style=crate::ui::typeface(&brand_font)>
+                {format!("Brand font ({brand_font})")}
+            </option>
         }
         .into_any()];
-        options.extend(
-            BUNDLED_FONTS.iter().map(|f| {
-                view! { <option value=*f selected=current == *f>{*f}</option> }.into_any()
-            }),
-        );
+        options.extend(BUNDLED_FONTS.iter().map(|f| {
+            view! {
+                <option value=*f selected=current == *f style=crate::ui::typeface(f)>
+                    {*f}
+                </option>
+            }
+            .into_any()
+        }));
         options.into_iter().collect_view()
     };
     let heading_font = {
@@ -431,7 +431,6 @@ pub fn ThemeEditor(brand: BrandItem, theme: ThemeItem, on_changed: Callback<()>)
                     {role("Text", |d| d.text.clone(), |d, c| d.text = c)}
                     {role("Muted text", |d| d.muted.clone(), |d, c| d.muted = c)}
                     {role("Accent", |d| d.accent.clone(), |d, c| d.accent = c)}
-                    {role("Text on accent", |d| d.accent_text.clone(), |d, c| d.accent_text = c)}
                 </div>
                 <h4 class="fx-props-sub">"Colour sequence"</h4>
                 <p class="fx-hint">"Used for consecutive timeline items and chart series. Empty follows the accent."</p>

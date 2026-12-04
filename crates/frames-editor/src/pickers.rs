@@ -1,5 +1,9 @@
 //! Pieces shared by the places that pick a brand: brands are always grouped under their company.
 
+/// Themes are hidden for now: each brand has one look, edited on its page. The tables, the API and
+/// the screens stay, so turning this on brings them back.
+pub const SHOW_THEMES: bool = false;
+
 use crate::api::BrandGroup;
 use leptos::prelude::*;
 

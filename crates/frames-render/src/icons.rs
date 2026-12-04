@@ -80,6 +80,7 @@ pub(crate) fn tool_icon(name: &'static str) -> impl IntoView {
         "left" => "M19 12H5M11 6l-6 6 6 6",
         "right" => "M5 12h14M13 6l6 6-6 6",
         "duplicate" => "M9 9h11v11H9zM5 15H4V4h11v1",
+        "more" => "M5 12h.01M12 12h.01M19 12h.01",
         "delete" => "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
         "picture" => "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9v.01",
         "marker" => "M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11zM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",

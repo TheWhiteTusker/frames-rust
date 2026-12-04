@@ -6,7 +6,7 @@ use super::{
     state::Editor,
 };
 use crate::{api, dialogs::Modal};
-use frames_core::{MapView, MediaRef};
+use frames_core::{MapPin, MapView, MediaRef};
 use leptos::{
     html,
     prelude::*,
@@ -49,6 +49,37 @@ async fn wait(promise: Result<JsValue, String>) -> Result<JsValue, String> {
 struct Saved {
     id: Uuid,
     view: MapView,
+    /// Where each pin is now, in order.
+    pins: Vec<Position>,
+}
+
+#[derive(serde::Deserialize)]
+struct Position {
+    lat: f64,
+    lon: f64,
+}
+
+/// The dialog's words for each pin, put where the map says the pins are. The first pin has its own
+/// fields on the view; the others follow it.
+fn with_pins(mut view: MapView, words: &[MapPin], at: &[(f64, f64)]) -> MapView {
+    let mut pins = words.iter().zip(at).map(|(p, &(lat, lon))| MapPin {
+        lat,
+        lon,
+        label: p.label.trim().to_string(),
+        address: p.address.trim().to_string(),
+        line: p.line.trim().to_string(),
+        photo: p.photo,
+    });
+    if let Some(first) = pins.next() {
+        view.pin_lat = first.lat;
+        view.pin_lon = first.lon;
+        view.pin_label = first.label;
+        view.address = first.address;
+        view.line = first.line;
+        view.photo = first.photo;
+    }
+    view.more = pins.collect();
+    view
 }
 
 /// A new map for an item, or (with `at`) the one at that place in its media.
@@ -69,17 +100,15 @@ pub fn MapDialog(
 
     let heading = RwSignal::new(start.heading.clone());
     let subheading = RwSignal::new(start.subheading.clone());
-    let pin_label = RwSignal::new(start.pin_label.clone());
-    let address = RwSignal::new(start.address.clone());
-    let line = RwSignal::new(start.line.clone());
-    let photo = RwSignal::new(start.photo);
-    // What a search result last filled in, so typing of your own is never overwritten.
-    let filled = StoredValue::new((String::new(), String::new(), String::new()));
+    // The words of each pin (the map holds where they are), and the one the fields show.
+    let pins = RwSignal::new(if editing { start.pins() } else { Vec::new() });
+    let current = RwSignal::new(0usize);
+    // The heading a search result filled in, so typing of your own is never overwritten.
+    let filled = StoredValue::new(String::new());
 
     let query = RwSignal::new(String::new());
     let results = RwSignal::new(None::<Vec<api::Place>>);
     let searching = RwSignal::new(false);
-    let pinned = RwSignal::new(editing);
     let ready = RwSignal::new(false);
     let saving = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
@@ -90,13 +119,17 @@ pub fn MapDialog(
     let options = json!({
         "frameWidth": width,
         "frameHeight": height,
-        "label": start.pin_label,
+        "pins": pins.with_untracked(|p| {
+            p.iter()
+                .map(|p| json!({ "lat": p.lat, "lon": p.lon, "label": p.label }))
+                .collect::<Vec<_>>()
+        }),
         "view": was,
         "colours": {
             "bg": theme.background,
             "text": theme.text,
             "accent": theme.accent,
-            "accentText": theme.accent_text,
+            "accentText": frames_core::contrast_text(&theme.accent),
         },
     })
     .to_string();
@@ -155,36 +188,42 @@ pub fn MapDialog(
             return;
         }
         error.set(None);
-        let (h, p, a) = filled.get_value();
-        let take = |field: RwSignal<String>, last: &str, new: &str| {
-            let now = field.get_untracked();
-            if now.is_empty() || now == last {
-                field.set(new.to_string());
-            }
-        };
-        take(heading, &h, &place.name);
-        take(pin_label, &p, &place.name);
-        take(address, &a, &place.address);
-        filled.set_value((
-            place.name.clone(),
-            place.name.clone(),
-            place.address.clone(),
-        ));
         let Some(handle) = map.get_value() else {
             return;
         };
         let found = serde_json::to_string(&place).unwrap_or_default();
-        match call(
-            &handle,
-            "show",
-            &[found.into(), pin_label.get_untracked().into()],
-        ) {
-            Ok(_) => {
-                pinned.set(true);
-                results.set(None);
-            }
-            Err(e) => error.set(Some(e)),
+        if let Err(e) = call(&handle, "add", &[found.into(), place.name.clone().into()]) {
+            error.set(Some(e));
+            return;
         }
+        let now = heading.get_untracked();
+        if now.is_empty() || now == filled.get_value() {
+            heading.set(place.name.clone());
+            filled.set_value(place.name.clone());
+        }
+        pins.update(|p| {
+            p.push(MapPin {
+                label: place.name.clone(),
+                address: place.address.clone(),
+                ..MapPin::default()
+            })
+        });
+        current.set(pins.with_untracked(Vec::len).saturating_sub(1));
+        results.set(None);
+        query.set(String::new());
+    };
+    let drop_pin = move || {
+        let at = current.get_untracked();
+        if at >= pins.with_untracked(Vec::len) {
+            return;
+        }
+        if let Some(handle) = map.get_value() {
+            let _ = call(&handle, "remove", &[JsValue::from(at as u32)]);
+        }
+        pins.update(|p| {
+            p.remove(at);
+        });
+        current.set(at.saturating_sub(1));
     };
 
     let save = move |_| {
@@ -203,16 +242,25 @@ pub fn MapDialog(
                 return;
             }
             match saved {
-                Ok(Saved { id, view }) => {
+                Ok(Saved {
+                    id,
+                    view,
+                    pins: at_now,
+                }) => {
                     let view = MapView {
                         heading: heading.get_untracked().trim().to_string(),
                         subheading: subheading.get_untracked().trim().to_string(),
-                        pin_label: pin_label.get_untracked().trim().to_string(),
-                        address: address.get_untracked().trim().to_string(),
-                        line: line.get_untracked().trim().to_string(),
-                        photo: photo.get_untracked(),
                         ..view
                     };
+                    let at_now: Vec<_> = at_now.iter().map(|p| (p.lat, p.lon)).collect();
+                    let view = with_pins(view, &pins.get_untracked(), &at_now);
+                    let old = at.and_then(|i| {
+                        ed.read_detail(item, |d| d.media.get(i).map(|m| m.id))
+                            .flatten()
+                    });
+                    if let Some(old) = old {
+                        ed.replaced_map(old, id);
+                    }
                     ed.edit_detail("", item, |d| match at.and_then(|i| d.media.get_mut(i)) {
                         Some(m) => {
                             m.id = id;
@@ -222,6 +270,7 @@ pub fn MapDialog(
                             id,
                             headline: String::new(),
                             caption: String::new(),
+                            voice_over: None,
                             map: Some(view),
                         }),
                     });
@@ -276,6 +325,98 @@ pub fn MapDialog(
         62.0 * f64::from(width) / f64::from(height.max(1))
     );
 
+    // One field of the pin being edited.
+    let pin_text = move |label: &'static str,
+                         get: fn(&MapPin) -> &String,
+                         set: fn(&mut MapPin, String)| {
+        view! {
+            <crate::ui::Field label=label>
+                <crate::ui::Input
+                    prop:value=move || {
+                        pins.with(|p| p.get(current.get()).map(|p| get(p).clone()).unwrap_or_default())
+                    }
+                    on:input=move |e| {
+                        let v = event_target_value(&e);
+                        let at = current.get_untracked();
+                        pins.update(|p| {
+                            if let Some(p) = p.get_mut(at) {
+                                set(p, v);
+                            }
+                        });
+                    }
+                />
+            </crate::ui::Field>
+        }
+    };
+    let count = Memo::new(move |_| pins.with(Vec::len));
+    let pin_tabs = move || {
+        let tabs = (0..count.get())
+            .map(|i| {
+                view! {
+                    <button
+                        type="button"
+                        class="fx-tool"
+                        class:on=move || current.get() == i
+                        aria-pressed=move || (current.get() == i).to_string()
+                        on:click=move |_| current.set(i)
+                    >
+                        {format!("Pin {}", i + 1)}
+                    </button>
+                }
+            })
+            .collect_view();
+        (count.get() > 1).then(|| view! { <div class="fx-button-row">{tabs}</div> })
+    };
+    let pin_fields = move || {
+        if count.get() == 0 {
+            return view! { <p class="fx-hint">"Search for a place to put a pin there."</p> }
+                .into_any();
+        }
+        view! {
+            <crate::ui::Field label="Pin label">
+                <crate::ui::Input
+                    prop:value=move || {
+                        pins.with(|p| p.get(current.get()).map(|p| p.label.clone()).unwrap_or_default())
+                    }
+                    on:input=move |e| {
+                        let v = event_target_value(&e);
+                        let at = current.get_untracked();
+                        pins.update(|p| {
+                            if let Some(p) = p.get_mut(at) {
+                                p.label = v.clone();
+                            }
+                        });
+                        if let Some(handle) = map.get_value() {
+                            let _ = call(&handle, "label", &[JsValue::from(at as u32), v.into()]);
+                        }
+                    }
+                />
+            </crate::ui::Field>
+            <h3 class="fx-props-sub">"Pin card"</h3>
+            {pin_text("Address", |p| &p.address, |p, v| p.address = v)}
+            {pin_text("One line of text", |p| &p.line, |p, v| p.line = v)}
+            <MediaField
+                kinds=ed.kinds
+                label="Photo (optional)"
+                accept=Accept::Image
+                value=Signal::derive(move || {
+                    pins.with(|p| p.get(current.get()).and_then(|p| p.photo))
+                })
+                on_set=Callback::new(move |v| {
+                    let at = current.get_untracked();
+                    pins.update(|p| {
+                        if let Some(p) = p.get_mut(at) {
+                            p.photo = v;
+                        }
+                    });
+                })
+            />
+            <crate::ui::Button on:click=move |_| drop_pin()>"Remove this pin"</crate::ui::Button>
+            <p class="fx-hint">"Drag a pin to move it. Search again to add another."</p>
+        }
+        .into_any()
+    };
+
     view! {
         <Modal title=if editing { "Edit map" } else { "Add a map" } on_close>
             <div class="fx-map-dialog">
@@ -300,28 +441,8 @@ pub fn MapDialog(
                 <div class="fx-map-fields">
                     {text("Heading", heading)}
                     {text("Subheading (optional)", subheading)}
-                    <crate::ui::Field label="Pin label">
-                        <crate::ui::Input
-                            prop:value=move || pin_label.get()
-                            on:input=move |e| {
-                                let v = event_target_value(&e);
-                                pin_label.set(v.clone());
-                                if let Some(handle) = map.get_value() {
-                                    let _ = call(&handle, "label", &[v.into()]);
-                                }
-                            }
-                        />
-                    </crate::ui::Field>
-                    <h3 class="fx-props-sub">"Pin card"</h3>
-                    {text("Address", address)}
-                    {text("One line of text", line)}
-                    <MediaField
-                        kinds=ed.kinds
-                        label="Photo (optional)"
-                        accept=Accept::Image
-                        value=Signal::derive(move || photo.get())
-                        on_set=Callback::new(move |v| photo.set(v))
-                    />
+                    {pin_tabs}
+                    {pin_fields}
                 </div>
             </div>
             {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
@@ -334,10 +455,10 @@ pub fn MapDialog(
                             </crate::ui::Button>
                         }
                     })}
-                <crate::ui::Button on:click=move |_| on_close.run(())>"Cancel"</crate::ui::Button>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>"Cancel"</crate::ui::Button>
                 <crate::ui::Button
                     kind=crate::ui::Kind::Primary
-                    attr:disabled=move || !ready.get() || !pinned.get() || saving.get()
+                    attr:disabled=move || !ready.get() || count.get() == 0 || saving.get()
                     on:click=save
                 >
                     {move || match (saving.get(), editing) {
@@ -348,5 +469,26 @@ pub fn MapDialog(
                 </crate::ui::Button>
             </div>
         </Modal>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pins_keep_their_words_where_the_map_has_them() {
+        let words = |l: &str| MapPin {
+            label: format!(" {l} "),
+            ..MapPin::default()
+        };
+        let view = with_pins(
+            MapView::default(),
+            &[words("A"), words("B")],
+            &[(1.0, 2.0), (3.0, 4.0)],
+        );
+        assert_eq!((view.pin_lat, view.pin_label.as_str()), (1.0, "A"));
+        assert_eq!((view.more[0].lon, view.more[0].label.as_str()), (4.0, "B"));
+        assert_eq!(view.pins().len(), 2);
     }
 }

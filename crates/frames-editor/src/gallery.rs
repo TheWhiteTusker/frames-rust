@@ -557,13 +557,13 @@ fn FrameCard(
     let menu_label = format!("More actions for {title}");
 
     view! {
-        <article class="fx-card">
+        <article class="fx-card" title=title.clone()>
             <a class="fx-card-link" href=href>
                 <div class="fx-thumb">
                     <div class="fx-thumb-box">{thumb}</div>
                 </div>
                 <div class="fx-card-info">
-                    <h3 class="fx-card-name">{title}</h3>
+                    <h3 class="fx-card-name">{title.clone()}</h3>
                     <p class="fx-card-meta">{meta}</p>
                     {item
                         .brand_name
@@ -573,7 +573,7 @@ fn FrameCard(
                             view! {
                                 <p class="fx-card-brand">
                                     <span class="fx-chip">{b}</span>
-                                    {outdated.then(|| view! { <span class="fx-chip fx-chip-warn">"Theme updated"</span> })}
+                                    {outdated.then(|| view! { <span class="fx-chip fx-chip-warn">"Brand updated"</span> })}
                                 </p>
                             }
                         })}

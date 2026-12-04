@@ -376,7 +376,7 @@ async fn design_frames_start_with_a_page_and_are_validated_on_save(pool: PgPool)
     assert_eq!(frame["content"]["pages"].as_array().unwrap().len(), 1);
     assert_eq!(frame["content"]["width"], 1080);
 
-    // An element hanging off the page is pulled back on it; no pages becomes one page.
+    // An element may hang off the page and stays where it was put.
     let mut content = frame["content"].clone();
     content["pages"][0]["elements"] = json!([{
         "id": uuid::Uuid::nil(), "x": 95.0, "y": 0.0, "w": 40.0, "h": 10.0,
@@ -391,7 +391,10 @@ async fn design_frames_start_with_a_page_and_are_validated_on_save(pool: PgPool)
     .await;
     assert_eq!(status, StatusCode::OK, "{saved}");
     let el = &saved["content"]["pages"][0]["elements"][0];
-    assert!(el["x"].as_f64().unwrap() + el["w"].as_f64().unwrap() <= 100.0001);
+    assert_eq!(
+        (el["x"].as_f64(), el["w"].as_f64()),
+        (Some(95.0), Some(40.0))
+    );
 
     // The gallery preview keeps only the first page.
     let (_, list) = call(&app, Method::GET, "/api/frames?kind=design", None).await;
@@ -969,8 +972,8 @@ async fn a_palette_colour_in_use_cannot_be_deleted(pool: PgPool) {
     let (status, body) = call(&app, Method::PUT, &uri, Some(json!({ "palette": colours }))).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("Default"),
-        "names the theme: {body}"
+        body["error"].as_str().unwrap().contains("Accent"),
+        "names the colour: {body}"
     );
 }
 
@@ -1519,4 +1522,71 @@ async fn an_address_is_only_looked_up_once(pool: PgPool) {
         assert_eq!(found[0].address, "bsf campus, India");
     }
     assert_eq!(geocoder.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_sweep_removes_only_old_media_that_nothing_uses(pool: PgPool) {
+    let app = app(pool.clone());
+    let add = |name: &'static str, age: i32| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, uuid::Uuid>(
+                "INSERT INTO media (filename, mime, size_bytes, sha256, data, created_at)                  VALUES ($1, 'image/png', 1, $1, decode('00', 'hex'),                  now() - make_interval(hours => $2)) RETURNING id",
+            )
+            .bind(name)
+            .bind(age)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let unused = add("unused", 25).await;
+    let new = add("new", 1).await;
+    let frame_logo = add("frame", 48).await;
+    let snapshot = add("snapshot", 48).await;
+    let template = add("template", 48).await;
+    let brand = add("brand", 48).await;
+    let theme = add("theme", 48).await;
+    let odd_field = add("odd", 48).await;
+
+    // A deleted frame still counts.
+    let frame = create(&app, "F", "interactive", Some("timeline"), 1920, 1080).await;
+    let id = frame["id"].as_str().unwrap().to_string();
+    sqlx::query(
+        "UPDATE frames SET deleted_at = now(),          content = jsonb_set(jsonb_set(content, '{theme,logo}', to_jsonb($2::text)),                              '{later}', to_jsonb($3::text)),          theme_snapshot = jsonb_build_object('logo', $4::text) WHERE id = $1::uuid",
+    )
+    .bind(&id)
+    .bind(frame_logo)
+    .bind(odd_field)
+    .bind(snapshot)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO templates (name, kind, main_type, content, preview_media_id)          SELECT 'T', kind, main_type, content, $1 FROM frames LIMIT 1",
+    )
+    .bind(template)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE brands SET logos = jsonb_build_array(jsonb_build_object('media', $1::text))",
+    )
+    .bind(brand)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE brand_themes SET tokens = jsonb_set(tokens, '{logo}', to_jsonb($1::text))")
+        .bind(theme)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let gone = crate::media_refs::sweep(&pool).await.unwrap();
+    assert_eq!(gone, vec![(unused, "unused".to_string())]);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM media")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 7, "{new} and everything in use stays");
 }

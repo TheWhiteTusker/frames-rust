@@ -150,11 +150,10 @@ pub fn BrandsTab() -> impl IntoView {
             let swatches = (0..4)
                 .map(|i| view! { <span class="fx-swatch-chip" style=format!("background:{}", b.hex(i))></span> })
                 .collect_view();
-            let info = format!(
-                "{} · used in {}",
-                plural(b.theme_count, "theme", "themes"),
-                plural(b.used_in, "frame", "frames")
-            );
+            let mut info = format!("Used in {}", plural(b.used_in, "frame", "frames"));
+            if crate::pickers::SHOW_THEMES {
+                info = format!("{} · {info}", plural(b.theme_count, "theme", "themes"));
+            }
             let (company_id, is_default) = (b.company_id.unwrap_or_default(), b.is_default);
             let siblings = brands.with(|l| {
                 l.iter()
@@ -475,9 +474,9 @@ pub fn BrandsTab() -> impl IntoView {
                             let id = b.id;
                             view! {
                                 <Modal title="Delete this brand?" on_close=close>
-                                    <p>{format!("“{}”, its themes and its saved templates will be deleted.{warn}", b.name)}</p>
+                                    <p>{format!("“{}” and its saved templates will be deleted.{warn}", b.name)}</p>
                                     <div class="fx-actions">
-                                        <crate::ui::Button on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
+                                        <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
                                         <crate::ui::Button danger=true
                                             on:click=move |_| run(Box::pin(async move { api::delete_brand(id).await }))
                                         >
@@ -550,7 +549,7 @@ fn NewCompany(close: Callback<()>, run: Callback<Job>) -> impl IntoView {
                 </crate::ui::Field>
                 <p class="fx-hint">"The first brand becomes the company's default brand."</p>
                 <div class="fx-actions">
-                    <crate::ui::Button on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
+                    <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
                     <crate::ui::Button kind=crate::ui::Kind::Primary submit=true attr:disabled=move || name.get().trim().is_empty()>
                         "Create company"
                     </crate::ui::Button>
@@ -586,7 +585,7 @@ fn RenameCompany(company: CompanyItem, close: Callback<()>, run: Callback<Job>) 
                     />
                 </crate::ui::Field>
                 <div class="fx-actions">
-                    <crate::ui::Button on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
+                    <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
                     <crate::ui::Button kind=crate::ui::Kind::Primary submit=true attr:disabled=move || name.get().trim().is_empty()>
                         "Rename"
                     </crate::ui::Button>
@@ -627,9 +626,9 @@ fn DeleteCompany(company: CompanyItem, close: Callback<()>, run: Callback<Job>) 
         .into_any(),
         None => view! {
             <Modal title=format!("Delete {}?", company.name) on_close=close>
-                <p>"Its brand and the brand's themes and templates are deleted with it."</p>
+                <p>"Its brand and the brand's templates are deleted with it."</p>
                 <div class="fx-actions">
-                    <crate::ui::Button on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
+                    <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
                     <crate::ui::Button danger=true
                         on:click=move |_| run.run(Box::pin(async move { api::delete_company(id).await }))
                     >
@@ -669,7 +668,7 @@ fn MoveDefault(
                 </crate::ui::Select>
             </crate::ui::Field>
             <div class="fx-actions">
-                <crate::ui::Button on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary
                     attr:disabled=move || chosen.get().is_none()
                     on:click=move |_| {

@@ -328,6 +328,8 @@ pub struct MediaFile {
     pub size_bytes: i64,
     #[serde(default)]
     pub only_deleted_frames: bool,
+    #[serde(default)]
+    pub template_asset: bool,
 }
 
 pub async fn media_files() -> Result<Vec<MediaFile>, String> {
@@ -367,33 +369,16 @@ pub async fn frame_by_slug(slug: &str) -> Result<FrameDoc, String> {
     read(resp).await
 }
 
-pub async fn save_content(id: Uuid, content: &serde_json::Value) -> Result<(), String> {
-    let resp = Request::put(&format!("/api/frames/{id}"))
-        .json(&serde_json::json!({ "content": content }))
+/// A save from the autosave outbox: the body is already written out.
+pub async fn put_json(url: &str, body: String) -> Result<(), String> {
+    let resp = Request::put(url)
+        .header("content-type", "application/json")
+        .body(body)
         .map_err(network)?
         .send()
         .await
         .map_err(network)?;
     check(resp).await.map(|_| ())
-}
-
-/// Saves a frame's content, or a template's when the editor is open on one.
-pub async fn save_doc(template: bool, id: Uuid, content: &serde_json::Value) -> Result<(), String> {
-    if template {
-        save_template_content(id, content).await
-    } else {
-        save_content(id, content).await
-    }
-}
-
-pub async fn update_brand(id: Uuid, body: &serde_json::Value) -> Result<BrandItem, String> {
-    let resp = Request::put(&format!("/api/brands/{id}"))
-        .json(body)
-        .map_err(network)?
-        .send()
-        .await
-        .map_err(network)?;
-    read(resp).await
 }
 
 pub async fn delete_media(id: Uuid) -> Result<(), String> {
@@ -701,16 +686,6 @@ pub async fn template(id: Uuid) -> Result<TemplateItem, String> {
 pub async fn rename_template(id: Uuid, name: &str) -> Result<(), String> {
     let resp = Request::put(&format!("/api/templates/{id}"))
         .json(&serde_json::json!({ "name": name }))
-        .map_err(network)?
-        .send()
-        .await
-        .map_err(network)?;
-    check(resp).await.map(|_| ())
-}
-
-pub async fn save_template_content(id: Uuid, content: &serde_json::Value) -> Result<(), String> {
-    let resp = Request::put(&format!("/api/templates/{id}"))
-        .json(&serde_json::json!({ "content": content }))
         .map_err(network)?
         .send()
         .await

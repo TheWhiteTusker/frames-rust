@@ -73,6 +73,7 @@ fn picture(id: MediaId) -> MediaRef {
         id,
         headline: String::new(),
         caption: String::new(),
+        voice_over: None,
         map: None,
     }
 }
@@ -114,6 +115,7 @@ fn welcome(all: &Value, frame: &mut InteractiveFrame, media: MediaLookup) {
                 id: media(url(&s["media"])?)?,
                 headline: text(s, "headline"),
                 caption: text(s, "body"),
+                voice_over: None,
                 map: None,
             })
         })
@@ -208,6 +210,7 @@ fn showcase(
                     body: text(i, "body"),
                     media: gallery,
                     attachments,
+                    layer: Vec::new(),
                 },
             }
         })

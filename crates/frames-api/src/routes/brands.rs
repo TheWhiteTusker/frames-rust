@@ -227,8 +227,8 @@ pub async fn update(
             return Err(AppError::bad_request("palette colours need unique ids"));
         }
         // A colour that a theme still uses can't be deleted.
-        let themes: Vec<(String, Js<ThemeDef>)> =
-            sqlx::query_as("SELECT name, tokens FROM brand_themes WHERE brand_id = $1")
+        let themes: Vec<Js<ThemeDef>> =
+            sqlx::query_scalar("SELECT tokens FROM brand_themes WHERE brand_id = $1")
                 .bind(id)
                 .fetch_all(&mut *tx)
                 .await?;
@@ -237,17 +237,10 @@ pub async fn update(
             .iter()
             .filter(|c| !palette.iter().any(|n| n.id == c.id))
         {
-            let users: Vec<&str> = themes
-                .iter()
-                .filter(|(_, t)| t.palette_ids().contains(&gone.id))
-                .map(|(n, _)| n.as_str())
-                .collect();
-            if !users.is_empty() {
+            if themes.iter().any(|t| t.palette_ids().contains(&gone.id)) {
                 return Err(AppError::conflict(format!(
-                    "{} is used by the theme{}: {}",
-                    gone.name,
-                    if users.len() == 1 { "" } else { "s" },
-                    users.join(", ")
+                    "{} is used in the brand's look. Choose another colour there first.",
+                    gone.name
                 )));
             }
         }

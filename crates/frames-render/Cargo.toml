@@ -7,7 +7,14 @@ edition.workspace = true
 frames-core.workspace = true
 leptos.workspace = true
 web-sys.workspace = true
+js-sys.workspace = true
 send_wrapper.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+# Only for the readability test, which draws screens to HTML.
+leptos = { workspace = true, features = ["ssr"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

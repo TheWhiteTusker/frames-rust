@@ -133,12 +133,128 @@
     return { version: 8, glyphs: here(source.glyphs), sources, layers };
   }
 
-  function pinElement(colours, name) {
+  // The parts of a Protocol Buffers message: [field number, number or bytes].
+  function* fields(bytes) {
+    let i = 0;
+    const varint = () => {
+      let n = 0, scale = 1, byte;
+      do {
+        byte = bytes[i++];
+        n += (byte & 127) * scale;
+        scale *= 128;
+      } while (byte & 128);
+      return n;
+    };
+    while (i < bytes.length) {
+      const key = varint(), kind = key & 7;
+      if (kind === 0) yield [key >> 3, varint()];
+      else {
+        const length = kind === 2 ? varint() : kind === 5 ? 4 : 8;
+        yield [key >> 3, bytes.subarray(i, (i += length))];
+      }
+    }
+  }
+
+  const packed = (bytes) => {
+    const out = [];
+    let n = 0, scale = 1;
+    for (const byte of bytes) {
+      n += (byte & 127) * scale;
+      scale *= 128;
+      if (!(byte & 128)) {
+        out.push(n);
+        n = 0;
+        scale = 1;
+      }
+    }
+    return out;
+  };
+
+  // The country names in one vector tile of a Protomaps file, as GeoJSON points.
+  function countryPoints(data, z, x, y) {
+    const text = (b) => new TextDecoder().decode(b);
+    const found = [];
+    for (const [, layer] of fields(data)) {
+      const parts = [...fields(layer)];
+      if (!parts.some(([f, v]) => f === 1 && text(v) === "places")) continue;
+      const extent = parts.find(([f]) => f === 5)?.[1] ?? 4096;
+      const keys = parts.filter(([f]) => f === 3).map(([, v]) => text(v));
+      // Text and numbers (float, double, int, unsigned, zigzag); anything else is undefined.
+      const values = parts.filter(([f]) => f === 4).map(([, v]) => {
+        const [field, value] = fields(v).next().value ?? [];
+        if (field === 1) return text(value);
+        if (field === 2 || field === 3) {
+          const view = new DataView(value.buffer, value.byteOffset, value.byteLength);
+          return field === 2 ? view.getFloat32(0, true) : view.getFloat64(0, true);
+        }
+        if (field === 6) return value % 2 ? -(value + 1) / 2 : value / 2;
+        return field === 4 || field === 5 ? value : undefined;
+      });
+      for (const [, feature] of parts.filter(([f]) => f === 2)) {
+        const own = Object.fromEntries(fields(feature));
+        const tags = packed(own[2] ?? []), is = {};
+        for (let i = 0; i < tags.length; i += 2) is[keys[tags[i]]] = values[tags[i + 1]];
+        const name = is["name:en"] ?? is.name;
+        if (is.kind !== "country" || !name) continue;
+        const [, dx, dy] = packed(own[4] ?? []);
+        const unzig = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
+        const px = unzig(dx) / extent, py = unzig(dy) / extent;
+        // A name in a tile's margin belongs to the next tile.
+        if (!(px >= 0 && px < 1 && py >= 0 && py < 1)) continue;
+        const size = 2 ** z;
+        found.push({
+          type: "Feature",
+          properties: { name, rank: is.population_rank ?? 0 },
+          geometry: {
+            type: "Point",
+            coordinates: [
+              ((x + px) / size) * 360 - 180,
+              (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py)) / size))) * 180) / Math.PI,
+            ],
+          },
+        });
+      }
+    }
+    return found;
+  }
+
+  // The low-detail world file has no names in its single whole-world tile, only from the next
+  // level down. Below zoom 1 they are read from there and drawn as a layer of their own.
+  async function nameCountries(look, source, colours) {
+    const world = source.tiles ? null : source.files.find((f) => f.max_zoom >= 1 && f.max_zoom < 10);
+    if (!world || source.schema !== "protomaps") return;
+    try {
+      const archive = new window.pmtiles.PMTiles(here(world.url));
+      const tiles = await Promise.all(
+        [[0, 0], [1, 0], [0, 1], [1, 1]].map(async ([x, y]) => {
+          const tile = await archive.getZxy(1, x, y);
+          return tile ? countryPoints(new Uint8Array(tile.data), 1, x, y) : [];
+        }),
+      );
+      look.sources.countries = { type: "geojson", data: { type: "FeatureCollection", features: tiles.flat() } };
+      look.layers.push({
+        id: "countries-far", type: "symbol", source: "countries", maxzoom: 1,
+        layout: { "text-field": ["get", "name"], "text-font": [source.font], "text-size": 12, "text-max-width": 8, "symbol-sort-key": ["-", 0, ["get", "rank"]] },
+        paint: { "text-color": colours.text, "text-halo-color": colours.bg, "text-halo-width": 1.5 },
+      });
+    } catch (e) {
+      // The map still works without the names.
+      console.warn("Country names could not be read", e);
+    }
+  }
+
+  // `number` is shown in the pin when there are several.
+  function pinElement(colours, name, number) {
     const el = document.createElement("div");
     el.className = "fx-map-pin";
-    el.innerHTML = `<svg viewBox="-16 -45 32 46" width="32" height="46"><path d="M0 0C-4-10-15-17-15-29a15 15 0 1 1 30 0C15-17 4-10 0 0Z"/><circle cx="0" cy="-29" r="5.5"/></svg><span></span>`;
+    el.innerHTML = `<svg viewBox="-16 -45 32 46" width="32" height="46"><path d="M0 0C-4-10-15-17-15-29a15 15 0 1 1 30 0C15-17 4-10 0 0Z"/><circle cx="0" cy="-29" r="5.5"/><text x="0" y="-23.5" text-anchor="middle" font-size="17" font-weight="700"></text></svg><span></span>`;
     el.querySelector("path").style.cssText = `fill:${colours.accent};stroke:${colours.bg};stroke-width:2`;
-    el.querySelector("circle").style.fill = colours.accentText;
+    const dot = el.querySelector("circle"), digits = el.querySelector("text");
+    dot.style.fill = digits.style.fill = colours.accentText;
+    if (number) {
+      dot.remove();
+      digits.textContent = number;
+    }
     const span = el.querySelector("span");
     span.textContent = name;
     span.style.cssText = `color:${colours.text};background:${colours.bg}`;
@@ -161,6 +277,7 @@
     const { colours } = options;
     const size = pictureSize(options.frameWidth, options.frameHeight);
     const look = style(source, colours);
+    await nameCountries(look, source, colours);
     const shown = () => element.clientWidth || size.width;
     const saved = options.view;
     const map = new maplibre.Map({
@@ -174,23 +291,41 @@
       pitchWithRotate: false,
     });
     map.touchZoomRotate.disableRotation();
-    let pin = null, marker = null;
+    // The pins, in their order: {lat, lon, name, marker}. Dragging one moves it.
+    const pins = (options.pins || []).map((p) => ({ lat: p.lat, lon: p.lon, name: p.label }));
 
-    function place(lat, lon, name) {
-      marker?.remove();
-      pin = { lat, lon };
-      marker = new maplibre.Marker({ element: pinElement(colours, name), anchor: "bottom" })
-        .setLngLat([lon, lat])
-        .addTo(map);
-      // The marker's box includes the name; the point of the pin is what sits on the place.
-      marker.setOffset([marker.getElement().offsetWidth / 2 - 16, 0]);
+    // The marker's box includes the name; the point of the pin is what sits on the place.
+    const aim = (marker) => marker.setOffset([marker.getElement().offsetWidth / 2 - 16, 0]);
+
+    function draw() {
+      pins.forEach((pin, i) => {
+        pin.marker?.remove();
+        const element = pinElement(colours, pin.name, pins.length > 1 ? i + 1 : 0);
+        pin.marker = new maplibre.Marker({ element, anchor: "bottom", draggable: true })
+          .setLngLat([pin.lon, pin.lat])
+          .addTo(map);
+        aim(pin.marker);
+        pin.marker.on("dragend", () => {
+          const at = pin.marker.getLngLat().wrap();
+          pin.lat = at.lat;
+          pin.lon = at.lng;
+        });
+      });
     }
-    if (saved) place(saved.pin_lat, saved.pin_lon, options.label);
+    draw();
 
     return {
-      show(json, name) {
+      // Another pin at a search result, with the map moved to show it (and the others).
+      add(json, name) {
         const found = JSON.parse(json);
-        place(found.lat, found.lon, name);
+        pins.push({ lat: found.lat, lon: found.lon, name });
+        draw();
+        if (pins.length > 1) {
+          const all = new maplibre.LngLatBounds();
+          pins.forEach((p) => all.extend([p.lon, p.lat]));
+          map.fitBounds(all, { padding: 80, maxZoom: 15.5, duration: 0 });
+          return;
+        }
         const b = found.bounds;
         if (b) {
           map.fitBounds([[b[2], b[0]], [b[3], b[1]]], { padding: 40, maxZoom: 15.5, duration: 0 });
@@ -199,27 +334,33 @@
         }
         map.setCenter([found.lon, found.lat]);
       },
-      label(name) {
-        const span = marker?.getElement().querySelector("span");
-        if (span) {
-          span.textContent = name;
-          marker.setOffset([marker.getElement().offsetWidth / 2 - 16, 0]);
-        }
+      remove(index) {
+        pins[index]?.marker?.remove();
+        pins.splice(index, 1);
+        draw();
+      },
+      label(index, name) {
+        const pin = pins[index];
+        if (!pin) return;
+        pin.name = name;
+        const span = pin.marker.getElement().querySelector("span");
+        span.textContent = name;
+        aim(pin.marker);
       },
       async save() {
-        if (!pin) throw new Error("Search for a place first, to put the pin on the map");
+        if (!pins.length) throw new Error("Search for a place first, to put a pin on the map");
         const centre = map.getCenter();
         const view = {
           center_lat: centre.lat,
           center_lon: centre.wrap().lng,
           zoom: Math.max(0, map.getZoom() + Math.log2(size.width / shown())),
-          pin_lat: pin.lat,
-          pin_lon: pin.lon,
+          pin_lat: pins[0].lat,
+          pin_lon: pins[0].lon,
           width: size.width,
           height: size.height,
         };
         const id = await picture(maplibre, look, view, size.ratio);
-        return JSON.stringify({ id, view });
+        return JSON.stringify({ id, view, pins: pins.map((p) => ({ lat: p.lat, lon: p.lon })) });
       },
       close() {
         map.remove();
@@ -269,5 +410,5 @@
     }
   }
 
-  window.framesMap = { open };
+  window.framesMap = { open, countryPoints };
 })();

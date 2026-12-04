@@ -106,4 +106,19 @@ End every task with:
 
 Keep it short. Update PROGRESS.md at the end of every task.
 
+## Budget mode (until I say otherwise)
+
+Follow strictly. Where it differs from the sections above, this wins.
+
+- Touch only what the task needs. No refactors, no clean-ups, no "while I'm here" changes, no new features beyond the request.
+- Read narrowly: search for the exact function or file with grep/rg; read only the lines you need. Don't re-read files you've already read in this task. Don't explore the repo.
+- Edit, don't rewrite: change the lines needed instead of rewriting whole files.
+- Checks only once, at the end of the task: `cargo test -p <changed crates>`, then `cargo fmt --check` and `cargo clippy -p <changed crates>`. Not after every step. Not the whole workspace unless several crates changed.
+- No browser checks, no smoke tests, no screenshots, no temporary databases unless I explicitly ask. I test on screen myself.
+- If a check fails, fix only that failure and rerun only that check.
+- Don't build both web apps unless the change touches them; build only the one that changed.
+- Reports: 10 lines max: what's done, what isn't, restart yes/no with the commands, anything I must do. No tables of defaults unless a default changes behaviour I'd notice.
+- PROGRESS.md: append 3–5 lines per task; don't rewrite it.
+- If a task looks bigger than about 1 hour, stop and tell me the size before starting.
+
 @PROGRESS.md

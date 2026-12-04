@@ -9,24 +9,6 @@
  * ever changes the app's own look.
  */
 
-@font-face {
-  font-family: "Inter";
-  src: url("/fonts/inter-var.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* Archivo is a variable font with a width axis; "Archivo Expanded" is it at font-stretch: 125%. */
-@font-face {
-  font-family: "Archivo";
-  src: url("/fonts/archivo-var.woff2") format("woff2");
-  font-weight: 100 900;
-  font-stretch: 62% 125%;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
   /* ---- Colour: Nex ---- */
   --bg: #0b0d12;              /* page */
@@ -74,11 +56,13 @@
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Archivo", "Inter", system-ui, sans-serif;
   --font-display-stretch: 125%;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 14px;
-  --text-lg: 18px;
-  --text-xl: 22px;
+  /* The one type scale. Weights are 400, 500 and 600 only. */
+  --text-page: 24px;      /* page titles */
+  --text-section: 18px;   /* section and dialog titles */
+  --text-card: 15px;      /* card titles and headings inside a section */
+  --text-body: 14px;
+  --text-label: 12px;     /* labels, small controls */
+  --text-caption: 12px;   /* help and meta lines */
 
   /* ---- Layout ---- */
   --sidebar-width: 18.125rem;       /* about 290px */
@@ -101,10 +85,17 @@ html {
 body {
   margin: 0;
   font-family: var(--font-ui);
-  font-size: var(--text-sm);
+  font-size: var(--text-body);
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+
+/* Browser defaults brought onto the scale, for the app only: never inside a drawn frame. */
+:where(h1, h2, h3, h4, h5, h6, strong, b, th):where(:not(.stage *, .still-area *)) { font-weight: 600; }
+:where(h1):where(:not(.stage *, .still-area *)) { font-size: var(--text-page); }
+:where(h2):where(:not(.stage *, .still-area *)) { font-size: var(--text-section); }
+:where(h3, h4):where(:not(.stage *, .still-area *)) { font-size: var(--text-card); }
+:where(small):where(:not(.stage *, .still-area *)) { font-size: var(--text-caption); }

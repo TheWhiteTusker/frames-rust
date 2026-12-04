@@ -29,6 +29,21 @@ pub struct MapView {
     pub line: String,
     /// A picture on the pin's card.
     pub photo: Option<MediaId>,
+    /// Further pins, numbered after the first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<MapPin>,
+}
+
+/// One pin and what its card says.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct MapPin {
+    pub lat: f64,
+    pub lon: f64,
+    pub label: String,
+    pub address: String,
+    pub line: String,
+    pub photo: Option<MediaId>,
 }
 
 /// Web Mercator: 0..1 across the world, west to east and north to south.
@@ -42,9 +57,29 @@ impl MapView {
     /// Where the pin is on the picture, in the view's pixels from its top left corner. It can lie
     /// outside the picture when the map was moved away after placing it.
     pub fn pin_position(&self) -> (f64, f64) {
+        self.position_of(self.pin_lat, self.pin_lon)
+    }
+
+    /// Every pin, the first one first.
+    pub fn pins(&self) -> Vec<MapPin> {
+        let first = MapPin {
+            lat: self.pin_lat,
+            lon: self.pin_lon,
+            label: self.pin_label.clone(),
+            address: self.address.clone(),
+            line: self.line.clone(),
+            photo: self.photo,
+        };
+        std::iter::once(first)
+            .chain(self.more.iter().cloned())
+            .collect()
+    }
+
+    /// Where a place is on the picture, as `pin_position`.
+    pub fn position_of(&self, lat: f64, lon: f64) -> (f64, f64) {
         let world = WORLD * 2f64.powf(self.zoom);
         let (cx, cy) = mercator(self.center_lat, self.center_lon);
-        let (px, py) = mercator(self.pin_lat, self.pin_lon);
+        let (px, py) = mercator(lat, lon);
         // The short way round, for views that cross the date line.
         let mut dx = px - cx;
         dx -= dx.round();
@@ -61,6 +96,10 @@ impl MapView {
         }
         for lon in [&mut self.center_lon, &mut self.pin_lon] {
             *lon = lon.clamp(-180.0, 180.0);
+        }
+        for pin in &mut self.more {
+            pin.lat = pin.lat.clamp(-90.0, 90.0);
+            pin.lon = pin.lon.clamp(-180.0, 180.0);
         }
         self.width = self.width.max(1);
         self.height = self.height.max(1);
@@ -88,6 +127,26 @@ mod tests {
     fn a_pin_at_the_centre_is_in_the_middle_of_the_picture() {
         let (x, y) = view().pin_position();
         assert!((x - 480.0).abs() < 1e-6 && (y - 270.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_map_saved_with_one_pin_still_has_it_and_more_follow_it() {
+        let old: MapView = serde_json::from_value(serde_json::json!({
+            "pin_lat": 13.1, "pin_lon": 77.6, "pin_label": "Here"
+        }))
+        .unwrap();
+        assert_eq!(old.pins().len(), 1);
+        assert_eq!(old.pins()[0].label, "Here");
+        let mut two = view();
+        two.more.push(MapPin {
+            lat: 13.2,
+            lon: 77.7,
+            label: "There".into(),
+            ..MapPin::default()
+        });
+        let pins = two.pins();
+        assert_eq!(pins.len(), 2);
+        assert!(two.position_of(pins[1].lat, pins[1].lon).0 > two.pin_position().0);
     }
 
     #[test]

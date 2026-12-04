@@ -1,6 +1,9 @@
 //! What an item opens into: a map, a video with chapters, or touchpoints on an image.
 
-use crate::media::{media_url, MediaView};
+use crate::{
+    media::{media_url, MediaView},
+    video::SlideVideo,
+};
 use frames_core::{Attachment, Chapter, MapMode, MediaId, Pin, Point, Region, Touchpoint};
 use leptos::prelude::*;
 use std::sync::Arc;
@@ -11,6 +14,19 @@ pub fn attachment_kind(a: &Attachment) -> &'static str {
         Attachment::Video { .. } => "Video",
         Attachment::Touchpoints { .. } => "Touchpoints",
     }
+}
+
+/// Leaves only what a screen can show: chapters that have their video, a video attachment with at
+/// least one such chapter, and touchpoints that have their image.
+pub(crate) fn screen_ready(attachments: &mut Vec<Attachment>) {
+    attachments.retain_mut(|a| match a {
+        Attachment::Video { chapters, .. } => {
+            chapters.retain(|c| !c.video.is_nil());
+            !chapters.is_empty()
+        }
+        Attachment::Touchpoints { image, .. } => image.is_some_and(|i| !i.is_nil()),
+        Attachment::Map { .. } => true,
+    });
 }
 
 #[component]
@@ -210,6 +226,10 @@ fn MapView(
 #[component]
 fn TouchpointsView(image: Option<MediaId>, points: Vec<Touchpoint>) -> impl IntoView {
     let selected = RwSignal::new(None::<usize>);
+    // Only the editor opens one without an image.
+    if image.is_none_or(|i| i.is_nil()) {
+        return view! { <p class="map-label">"Add an image to place touchpoints"</p> }.into_any();
+    }
     let points = Arc::new(points);
     let dots = points
         .iter()
@@ -244,6 +264,7 @@ fn TouchpointsView(image: Option<MediaId>, points: Vec<Touchpoint>) -> impl Into
             <div class="map-side touch-card">{card}</div>
         </div>
     }
+    .into_any()
 }
 
 #[component]
@@ -256,24 +277,42 @@ fn VideoView(chapters: Vec<Chapter>, auto_advance: bool) -> impl IntoView {
         let chapters = chapters.clone();
         move || {
             chapters.get(current.get()).cloned().map(|c| {
-                // With a voice-over the video's own sound is muted.
-                let muted = c.voice_over.is_some();
+                // Only the editor has a chapter without its video.
+                if c.video.is_nil() {
+                    return view! { <p class="map-label">"Choose a video first"</p> }.into_any();
+                }
+                let on_ended = Callback::new(move |()| {
+                    if auto_advance && current.get_untracked() + 1 < count {
+                        current.update(|i| *i += 1);
+                    }
+                });
+                // With a voice-over, our own controls: the browser's would work the video's
+                // sound, which is off, and leave the voice-over alone.
+                if let Some(voice_over) = c.voice_over {
+                    return view! {
+                        <SlideVideo
+                            id=c.video
+                            voice_over=Some(voice_over)
+                            swiped=StoredValue::new(false)
+                            covered=Signal::derive(|| false)
+                            autoplay=true
+                            on_ended
+                        />
+                        <p class="transcript">{c.transcript.clone()}</p>
+                    }
+                    .into_any();
+                }
                 view! {
                     <video
                         class="chapter-video"
                         src=media_url(c.video)
                         autoplay=true
                         controls=true
-                        prop:muted=muted
-                        on:ended=move |_| {
-                            if auto_advance && current.get_untracked() + 1 < count {
-                                current.update(|i| *i += 1);
-                            }
-                        }
+                        on:ended=move |_| on_ended.run(())
                     />
-                    {c.voice_over.map(|id| view! { <audio src=media_url(id) autoplay=true /> })}
                     <p class="transcript">{c.transcript.clone()}</p>
                 }
+                .into_any()
             })
         }
     };
@@ -299,5 +338,41 @@ fn VideoView(chapters: Vec<Chapter>, auto_advance: bool) -> impl IntoView {
             <div class="video-main">{player}</div>
             <div class="chips">{list}</div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frames_core::MediaId;
+
+    #[test]
+    fn screens_leave_out_unfinished_attachments() {
+        let chapter = |video| Chapter {
+            title: String::new(),
+            video,
+            voice_over: None,
+            transcript: String::new(),
+        };
+        let video = |chapters| Attachment::Video {
+            chapters,
+            auto_advance: false,
+        };
+        let touch = |image| Attachment::Touchpoints {
+            image,
+            points: vec![],
+        };
+        let (none, film) = (MediaId::default(), MediaId::from_u128(7));
+        let mut list = vec![
+            video(vec![]),
+            video(vec![chapter(none)]),
+            video(vec![chapter(none), chapter(film)]),
+            touch(None),
+            touch(Some(film)),
+        ];
+        screen_ready(&mut list);
+        assert_eq!(list.len(), 2);
+        assert!(matches!(&list[0], Attachment::Video { chapters, .. } if chapters.len() == 1));
+        assert!(matches!(&list[1], Attachment::Touchpoints { .. }));
     }
 }

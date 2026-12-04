@@ -14,8 +14,34 @@ pub type ColorId = Uuid;
 /// The theme the renderer and frames use: every colour a plain hex.
 pub type ResolvedTheme = Theme;
 
-/// The fonts bundled with the app (served from `/fonts`), plus the generic fallback.
-pub const BUNDLED_FONTS: [&str; 3] = ["Inter", "Archivo", "sans-serif"];
+/// The fonts bundled with the app (served from `/fonts`). Nothing else can be chosen.
+pub const BUNDLED_FONTS: [&str; 11] = [
+    "Archivo",
+    "Archivo Expanded",
+    "Arimo",
+    "Inter",
+    "Roboto",
+    "Open Sans",
+    "Montserrat",
+    "Poppins",
+    "Lato",
+    "DM Sans",
+    "Playfair Display",
+];
+
+/// The bundled font to draw with for a name saved in content. A name that is not bundled gets the
+/// nearest one: Arial-like sans-serifs get Arimo, serifs Playfair Display, anything else Inter.
+pub fn nearest_font(name: &str) -> &'static str {
+    let name = name.trim();
+    if let Some(f) = BUNDLED_FONTS.iter().find(|f| f.eq_ignore_ascii_case(name)) {
+        return f;
+    }
+    match name.to_ascii_lowercase().as_str() {
+        "sans-serif" | "system-ui" | "arial" | "helvetica" => "Arimo",
+        "serif" | "georgia" | "times" | "times new roman" => "Playfair Display",
+        _ => "Inter",
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PaletteColor {
@@ -253,7 +279,6 @@ impl ThemeDef {
             &self.text,
             &self.muted,
             &self.accent,
-            &self.accent_text,
         ]
         .into_iter()
         .chain(&self.sequence)
@@ -270,7 +295,8 @@ impl ThemeDef {
             text: self.text.resolve(brand, &d.text),
             muted: self.muted.resolve(brand, &d.muted),
             accent: self.accent.resolve(brand, &d.accent),
-            accent_text: self.accent_text.resolve(brand, &d.accent_text),
+            // Never a chosen colour: text on the accent is whatever can be read on it.
+            accent_text: crate::contrast_text(&self.accent.resolve(brand, &d.accent)),
             sequence: self
                 .sequence
                 .iter()

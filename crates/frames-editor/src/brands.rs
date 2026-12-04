@@ -1,13 +1,18 @@
-//! A brand's own page (/frames/brands/{id}). A brand page has Themes,
-//! Palette, Fonts, Logos and Templates; a theme opens in the theme editor.
+//! A brand's own page (/frames/brands/{id}): the brand's one look (colours, fonts, logo) and its
+//! templates. Themes are hidden for now (see `pickers::SHOW_THEMES`).
 
 use crate::{
     api::{self, BrandFrame, BrandItem, TemplateItem, ThemeItem},
+    autosave,
     dialogs::Modal,
     icons::Icon,
-    themes::ThemeEditor,
+    pickers::SHOW_THEMES,
+    themes::{ColorPick, ThemeEditor},
 };
-use frames_core::{BrandFonts, DesignFrame, InteractiveFrame, Logo, PaletteColor, BUNDLED_FONTS};
+use frames_core::{
+    contrast_ratio, BrandFonts, ColorRef, DesignFrame, InteractiveFrame, Logo, PaletteColor,
+    ThemeDef, BUNDLED_FONTS,
+};
 use frames_render::{DesignStill, MediaKinds, Still};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{
@@ -75,7 +80,8 @@ pub fn BrandPage() -> impl IntoView {
         Some(Ok(b)) => {
             let theme_param = query
                 .with(|q| q.get("theme"))
-                .and_then(|t| t.parse::<Uuid>().ok());
+                .and_then(|t| t.parse::<Uuid>().ok())
+                .filter(|_| SHOW_THEMES);
             match theme_param.and_then(|t| themes.with(|l| l.iter().find(|x| x.id == t).cloned())) {
                 Some(theme) => {
                     // Rebuild the editor only when another theme is opened.
@@ -104,6 +110,21 @@ fn ThemeEditorHost(
     view! { <ThemeEditor brand theme on_changed=refresh /> }
 }
 
+type Role = (
+    &'static str,
+    fn(&ThemeDef) -> &ColorRef,
+    fn(&mut ThemeDef, ColorRef),
+);
+
+/// The parts of a look that take a colour.
+const ROLES: [Role; 5] = [
+    ("Background", |d| &d.background, |d, c| d.background = c),
+    ("Surface", |d| &d.surface, |d, c| d.surface = c),
+    ("Text", |d| &d.text, |d, c| d.text = c),
+    ("Quiet text", |d| &d.muted, |d, c| d.muted = c),
+    ("Accent", |d| &d.accent, |d, c| d.accent = c),
+];
+
 fn new_id() -> Uuid {
     Uuid::new_v4()
 }
@@ -115,11 +136,26 @@ fn BrandSections(
     refresh: Callback<()>,
 ) -> impl IntoView {
     let id = brand.id;
-    let name = RwSignal::new(brand.name.clone());
-    let tagline = RwSignal::new(brand.tagline.clone());
-    let palette = RwSignal::new(brand.palette.clone());
-    let logos = RwSignal::new(brand.logos.clone());
-    let fonts = RwSignal::new(brand.fonts.clone());
+    // A page reopened before its last save arrived starts from what was typed.
+    let key = format!("brand:{id}");
+    let waiting = autosave::unsaved(&key)
+        .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+        .unwrap_or_default();
+    fn newer<T: serde::de::DeserializeOwned>(
+        waiting: &serde_json::Value,
+        field: &str,
+        saved: T,
+    ) -> T {
+        waiting
+            .get(field)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or(saved)
+    }
+    let name = RwSignal::new(newer(&waiting, "name", brand.name.clone()));
+    let tagline = RwSignal::new(newer(&waiting, "tagline", brand.tagline.clone()));
+    let palette = RwSignal::new(newer(&waiting, "palette", brand.palette.clone()));
+    let logos = RwSignal::new(newer(&waiting, "logos", brand.logos.clone()));
+    let fonts = RwSignal::new(newer(&waiting, "fonts", brand.fonts.clone()));
     let status = RwSignal::new("Saved".to_string());
     let error = RwSignal::new(None::<String>);
     let templates = RwSignal::new(Vec::<TemplateItem>::new());
@@ -141,9 +177,53 @@ fn BrandSections(
         templates.set(all);
     });
 
-    // Autosave the identity (name, tagline, palette, fonts, logos) shortly after a change.
-    let generation = StoredValue::new(0u32);
+    // The brand's one look: which colours play which part, and which logo frames show.
+    let default_look = themes.with_untracked(|l| {
+        l.iter()
+            .find(|t| t.is_default)
+            .map(|t| (t.id, t.tokens.clone()))
+    });
+    let look_id = default_look.as_ref().map(|(id, _)| *id);
+    let look_key = look_id.map(|t| format!("theme:{t}"));
+    let look = RwSignal::new(default_look.map(|(_, tokens)| {
+        let waiting = look_key
+            .as_deref()
+            .and_then(autosave::unsaved)
+            .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+            .unwrap_or_default();
+        newer(&waiting, "tokens", tokens)
+    }));
+
+    // Autosave, through the outbox, so leaving the page never loses a change.
+    let report = move |s: autosave::Status| {
+        let (text, said) = match s {
+            autosave::Status::Waiting | autosave::Status::Saving => ("Saving…", None),
+            autosave::Status::Saved => {
+                // So a "frames use the older look" note shows up.
+                refresh.try_run(());
+                ("Saved", None)
+            }
+            autosave::Status::Failed(e) => ("Could not save", Some(e)),
+        };
+        let _ = status.try_set(text.to_string());
+        let _ = error.try_set(said);
+    };
+    autosave::watch(&key, report);
+    autosave::send(&key);
+    if let Some(look_key) = &look_key {
+        autosave::watch(look_key, report);
+        autosave::send(look_key);
+    }
+    let leaving = (key.clone(), look_key.clone());
+    on_cleanup(move || {
+        autosave::leave(&leaving.0);
+        if let Some(look_key) = &leaving.1 {
+            autosave::leave(look_key);
+        }
+    });
+
     let first = StoredValue::new(true);
+    let identity_key = key.clone();
     Effect::new(move |_| {
         let body = json!({
             "name": name.get(),
@@ -157,31 +237,31 @@ fn BrandSections(
             return;
         }
         if name.with_untracked(|n| n.trim().is_empty()) {
+            autosave::cancel(&identity_key);
             return;
         }
-        status.set("Saving…".into());
-        generation.update_value(|g| *g += 1);
-        let mine = generation.get_value();
-        set_timeout(
-            move || {
-                if generation.get_value() != mine {
-                    return;
-                }
-                spawn_local(async move {
-                    match api::update_brand(id, &body).await {
-                        Ok(_) => {
-                            error.set(None);
-                            status.set("Saved".into());
-                            refresh.run(());
-                        }
-                        Err(e) => {
-                            error.set(Some(e));
-                            status.set("Could not save".into());
-                        }
-                    }
-                });
-            },
-            std::time::Duration::from_millis(800),
+        autosave::edit(
+            &identity_key,
+            &format!("/api/brands/{id}"),
+            body.to_string(),
+        );
+    });
+    let first_look = StoredValue::new(true);
+    Effect::new(move |_| {
+        let tokens = look.get();
+        if first_look.get_value() {
+            first_look.set_value(false);
+            return;
+        }
+        let (Some(tokens), Some(theme), Some(look_key)) = (tokens, look_id, &look_key) else {
+            return;
+        };
+        // A colour just added to the palette must reach the server before the look that uses it.
+        autosave::send(&key);
+        autosave::edit(
+            look_key,
+            &format!("/api/themes/{theme}"),
+            json!({ "tokens": tokens }).to_string(),
         );
     });
 
@@ -255,12 +335,18 @@ fn BrandSections(
 
     // ---- Palette
     let used_by = move |color: Uuid| -> Vec<String> {
-        themes.with(|l| {
-            l.iter()
-                .filter(|t| t.tokens.palette_ids().contains(&color))
-                .map(|t| t.name.clone())
-                .collect()
-        })
+        let mut users: Vec<String> = Vec::new();
+        look.with(|l| {
+            if let Some(d) = l {
+                users.extend(
+                    ROLES
+                        .iter()
+                        .filter(|(_, get, _)| get(d).palette_id() == Some(color))
+                        .map(|(label, _, _)| label.to_lowercase()),
+                );
+            }
+        });
+        users
     };
     let palette_rows = move || {
         palette
@@ -271,7 +357,7 @@ fn BrandSections(
                 let users = used_by(cid);
                 let blocked = !users.is_empty();
                 let title = if blocked {
-                    format!("Used by {}. Change those themes first.", users.join(", "))
+                    format!("Used for {}. Pick another colour there first.", users.join(", "))
                 } else {
                     "Delete this colour".to_string()
                 };
@@ -319,7 +405,7 @@ fn BrandSections(
                                 }
                             } {..} type="text" />
                         <span class="fx-hint">
-                            {if blocked { format!("In use: {}", users.join(", ")) } else { String::new() }}
+                            {if blocked { format!("Used for {}", users.join(", ")) } else { String::new() }}
                         </span>
                         <button
                             type="button"
@@ -337,6 +423,85 @@ fn BrandSections(
             .collect_view()
     };
 
+    // ---- The look
+    let brand_now = {
+        let brand = brand.clone();
+        Signal::derive(move || {
+            let mut b = brand.clone();
+            b.palette = palette.get();
+            b.logos = logos.get();
+            b.fonts = fonts.get();
+            b
+        })
+    };
+    let role_picks = ROLES
+        .iter()
+        .map(|&(label, get, put)| {
+            view! {
+                <ColorPick
+                    label
+                    brand=brand_now
+                    value=Signal::derive(move || {
+                        look.with(|d| d.as_ref().map(|d| get(d).clone()))
+                            .unwrap_or_else(|| ColorRef::Custom("#888888".into()))
+                    })
+                    on_change=Callback::new(move |c: ColorRef| {
+                        look.update(|d| d.iter_mut().for_each(|d| put(d, c.clone())))
+                    })
+                />
+            }
+        })
+        .collect_view();
+    let contrast = move || {
+        let r = look.get()?.resolve(&brand_now.get().core());
+        let pairs = [
+            ("Text on the background", &r.text, &r.background),
+            ("Text on the surface", &r.text, &r.surface),
+        ];
+        let notes = pairs
+            .into_iter()
+            .filter_map(|(what, a, b)| {
+                let c = contrast_ratio(a, b).filter(|c| *c < 4.5)?;
+                Some(view! {
+                    <p class="fx-error">{format!("{what} is hard to read ({c:.1}:1; aim for 4.5:1).")}</p>
+                })
+            })
+            .collect_view();
+        Some(notes)
+    };
+    let logo_pick = move || {
+        look.with(Option::is_some).then(|| {
+            view! {
+                <crate::ui::Field label="Logo shown on frames">
+                    <crate::ui::Select
+                        prop:value=move || {
+                            logos.track();
+                            look.with(|d| d.as_ref().map(|d| d.logo.clone()).unwrap_or_default())
+                        }
+                        on:change=move |e| {
+                            let v = event_target_value(&e);
+                            look.update(|d| d.iter_mut().for_each(|d| d.logo = v.clone()));
+                        }
+                    >
+                        <option value="">"No logo"</option>
+                        {move || {
+                            let now = look
+                                .with_untracked(|d| d.as_ref().map(|d| d.logo.clone()).unwrap_or_default());
+                            logos
+                                .get()
+                                .into_iter()
+                                .map(|l| {
+                                    let on = l.name == now;
+                                    view! { <option value=l.name.clone() selected=on>{l.name.clone()}</option> }
+                                })
+                                .collect_view()
+                        }}
+                    </crate::ui::Select>
+                </crate::ui::Field>
+            }
+        })
+    };
+
     // ---- Fonts
     let font_select = |label: &'static str,
                        get: fn(&BrandFonts) -> String,
@@ -344,10 +509,16 @@ fn BrandSections(
         view! {
             <crate::ui::Field label=label>
                 <crate::ui::Select
+                    attr:style=move || fonts.with(|f| crate::ui::typeface(&get(f)))
                     prop:value=move || fonts.with(get)
                     on:change=move |e| fonts.update(|f| put(f, event_target_value(&e)))
                 >
-                    {BUNDLED_FONTS.iter().map(|f| view! { <option value=*f>{*f}</option> }).collect_view()}
+                    {BUNDLED_FONTS
+                        .iter()
+                        .map(|f| {
+                            view! { <option value=*f style=crate::ui::typeface(f)>{*f}</option> }
+                        })
+                        .collect_view()}
                 </crate::ui::Select>
             </crate::ui::Field>
         }
@@ -373,6 +544,10 @@ fn BrandSections(
                         name = format!("{stem} {n}");
                         n += 1;
                     }
+                    // The first logo is the one frames show.
+                    if l.is_empty() {
+                        look.update(|d| d.iter_mut().for_each(|d| d.logo = name.clone()));
+                    }
                     l.push(Logo { name, media: m.id });
                 }),
                 Err(e) => error.set(Some(e)),
@@ -388,7 +563,7 @@ fn BrandSections(
             .map(|l| {
                 let old = l.name.clone();
                 let del = l.name.clone();
-                let used = themes.with(|t| t.iter().any(|x| x.tokens.logo == l.name));
+                let used = look.with(|d| d.as_ref().is_some_and(|d| d.logo == l.name));
                 view! {
                     <li class="fx-palette-row">
                         <img class="fx-logo-thumb" src=format!("/media/{}", l.media) alt="" />
@@ -398,6 +573,10 @@ fn BrandSections(
                             on:change=move |e| {
                                 let v = event_target_value(&e).trim().to_string();
                                 if !v.is_empty() && !logos.with(|l| l.iter().any(|x| x.name == v)) {
+                                    // The look names its logo, so it follows a rename.
+                                    if look.with_untracked(|d| d.as_ref().is_some_and(|d| d.logo == old)) {
+                                        look.update(|d| d.iter_mut().for_each(|d| d.logo = v.clone()));
+                                    }
                                     logos.update(|l| {
                                         if let Some(x) = l.iter_mut().find(|x| x.name == old) {
                                             x.name = v;
@@ -409,7 +588,7 @@ fn BrandSections(
                             type="button"
                             class="fx-icon-btn"
                             aria-label=format!("Delete logo {}", l.name)
-                            title=if used { "A theme uses this logo" } else { "Delete this logo" }
+                            title=if used { "Frames show this logo. Choose another one below first." } else { "Delete this logo" }
                             disabled=used
                             on:click=move |_| logos.update(|l| l.retain(|x| x.name != del))
                         >
@@ -440,17 +619,44 @@ fn BrandSections(
             </crate::ui::Field>
             {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
 
-            <h3 class="fx-group-title">"Themes"</h3>
-            <div class="fx-brand-grid">
-                {theme_cards}
-                <button type="button" class="fx-card fx-brand-card fx-brand-new" on:click=new_theme>
-                    <Icon name="plus" />
-                    <strong>"+ New theme"</strong>
-                    <span class="fx-hint">"Starts as a copy of the default theme"</span>
-                </button>
-            </div>
+            {move || {
+                themes
+                    .with(|l| l.iter().find(|t| t.is_default && t.outdated_in > 0).cloned())
+                    .filter(|_| !SHOW_THEMES)
+                    .map(|t| {
+                        let n = t.outdated_in;
+                        view! {
+                            <div class="fx-banner" role="status">
+                                <span>
+                                    {format!(
+                                        "{n} frame{} still {} the brand's older look",
+                                        if n == 1 { "" } else { "s" },
+                                        if n == 1 { "has" } else { "have" },
+                                    )}
+                                </span>
+                                <crate::ui::Button on:click=move |_| reviewing.set(Some(t.clone()))>
+                                    "Review"
+                                </crate::ui::Button>
+                            </div>
+                        }
+                    })
+            }}
 
-            <h3 class="fx-group-title">"Palette"</h3>
+            {SHOW_THEMES
+                .then(|| {
+                    view! {
+                        <h3 class="fx-group-title">"Themes"</h3>
+                        <div class="fx-brand-grid">
+                            {theme_cards}
+                            <button type="button" class="fx-card fx-brand-card fx-brand-new" on:click=new_theme>
+                                <strong>"+ New theme"</strong>
+                                <span class="fx-hint">"Starts as a copy of the default theme"</span>
+                            </button>
+                        </div>
+                    }
+                })}
+
+            <h3 class="fx-group-title">"Colours"</h3>
             <ul class="fx-palette-list">{palette_rows}</ul>
             <crate::ui::Button
                 on:click=move |_| {
@@ -467,6 +673,10 @@ fn BrandSections(
                 "Add colour"
             </crate::ui::Button>
 
+            <h3 class="fx-group-title">"Where the colours go"</h3>
+            <div class="fx-form fx-form-grid">{role_picks}</div>
+            {contrast}
+
             <h3 class="fx-group-title">"Fonts"</h3>
             <div class="fx-form fx-form-grid">
                 {font_select("Heading font", |f| f.heading.clone(), |f, v| f.heading = v)}
@@ -474,13 +684,14 @@ fn BrandSections(
             </div>
 
             <h3 class="fx-group-title">"Logos"</h3>
-            <p class="fx-hint">"Upload named versions, such as Full colour or White, and pick one per theme."</p>
+            <p class="fx-hint">"Upload named versions, such as Full colour or White, and choose the one frames show."</p>
             <ul class="fx-palette-list">{logo_rows}</ul>
             <label class="fx-btn">
                 <Icon name="plus" />
                 {move || if logo_busy.get() { "Uploading…" } else { "Upload logo" }}
                 <input class="fx-visually-hidden" type="file" accept="image/*" on:change=upload_logo />
             </label>
+            {logo_pick}
 
             <h3 class="fx-group-title">"Templates"</h3>
             {move || {
@@ -617,14 +828,14 @@ pub fn ReviewDialog(
         });
     };
     view! {
-        <Modal title=format!("Frames on an older version of {}", theme.name) on_close>
+        <Modal title="Frames with the older look" on_close>
             <p class="fx-hint">
-                "Updating copies this theme's current look into the frame. Their content stays as it is."
+                "Updating copies the brand's current look into the frame. Their content stays as it is."
             </p>
             <div class="fx-check-list">{rows}</div>
             {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
             <div class="fx-actions">
-                <crate::ui::Button on:click=move |_| on_close.run(())>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                     "Cancel"
                 </crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary

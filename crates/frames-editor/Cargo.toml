@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+send_wrapper.workspace = true
 frames-core.workspace = true
 frames-render.workspace = true
 leptos.workspace = true

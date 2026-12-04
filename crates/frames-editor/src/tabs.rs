@@ -31,9 +31,9 @@ pub fn FramesTabs(
     view! {
         <div class="fx-tabs-row">
             <nav class="fx-tabs" role="tablist" aria-label="Frames">
-                {tab("frames", "Your frames", "/frames")}
-                {tab("templates", "Templates", "/frames/templates")}
                 {tab("brands", "Brands", "/frames/brands")}
+                {tab("templates", "Templates", "/frames/templates")}
+                {tab("frames", "Your frames", "/frames")}
             </nav>
             {match (new_company, new_href) {
                 (Some(add), _) => {

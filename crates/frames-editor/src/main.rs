@@ -1,5 +1,6 @@
 mod api;
 mod app;
+mod autosave;
 mod brands;
 mod brands_tab;
 mod dialogs;
@@ -21,5 +22,6 @@ use leptos::prelude::*;
 
 fn main() {
     console_error_panic_hook::set_once();
+    autosave::install();
     mount_to_body(app::App);
 }

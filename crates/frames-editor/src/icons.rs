@@ -66,6 +66,24 @@ pub fn Icon(name: &'static str) -> impl IntoView {
             <circle cx="19" cy="12" r="1.6" fill="currentColor" />
         }
         .into_any(),
+        "shapes" => view! {
+            <path d="M4 4h7v7H4zM17.5 13.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM14 10l3.5-6 3.5 6z" />
+        }
+        .into_any(),
+        "text" => view! { <path d="M4 7V5h16v2M12 5v14M9 19h6" /> }.into_any(),
+        "pages" => view! { <path d="M8 3h11v14H8zM5 7v14h11" /> }.into_any(),
+        "layers" => view! { <path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5" /> }.into_any(),
+        "eye" => view! {
+            <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
+            <circle cx="12" cy="12" r="3" />
+        }
+        .into_any(),
+        "eye-off" => view! {
+            <path d="M3 3l18 18M10 6.2a11 11 0 0 1 2-.2c6.5 0 10 6 10 6a17 17 0 0 1-3 3.6M6 7.5A17 17 0 0 0 2 12s3.5 6 10 6a10 10 0 0 0 4-.8" />
+        }
+        .into_any(),
+        "lock" => view! { <path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3" /> }.into_any(),
+        "unlock" => view! { <path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 5.8-1" /> }.into_any(),
         "design" => view! { <path d="M12 20h9M16.5 3.5l4 4L8 20H4v-4z" /> }.into_any(),
         "interactive" => view! {
             <path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L4 15.5a1.5 1.5 0 0 1 2.4-1.8L9 16" />

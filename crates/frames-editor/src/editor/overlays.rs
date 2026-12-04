@@ -1,30 +1,15 @@
 //! The editor's "save as template" dialog and the right end of its top bar.
 
 use crate::{api, dialogs::Modal, pickers::BrandOptions};
-use leptos::{ev, prelude::*, task::spawn_local};
+use leptos::{
+    prelude::*,
+    task::spawn_local,
+    wasm_bindgen::{closure::Closure, JsCast},
+    web_sys,
+};
 use uuid::Uuid;
 
-/// The real player, full screen, exactly as a display would show it.
-#[component]
-pub fn PreviewOverlay(slug: String, on_close: Callback<()>) -> impl IntoView {
-    let keys = window_event_listener(ev::keydown, move |e| {
-        if e.key() == "Escape" {
-            on_close.run(());
-        }
-    });
-    on_cleanup(move || keys.remove());
-    let src = format!("/play/{slug}");
-    view! {
-        <div class="fx-fullscreen" role="dialog" aria-modal="true" aria-label="Preview as screen">
-            <iframe class="fx-fullscreen-frame" src=src title="Preview"></iframe>
-            <crate::ui::Button class="fx-fullscreen-close" on:click=move |_| on_close.run(())>
-                "Close preview (Esc)"
-            </crate::ui::Button>
-        </div>
-    }
-}
-
-/// "Save as template": a name, and the brand and theme the template belongs to.
+/// "Save as template": a name, and the brand the template belongs to.
 #[component]
 pub fn TemplateDialog(
     frame: Uuid,
@@ -88,7 +73,7 @@ pub fn TemplateDialog(
                     view! {
                         <p class="fx-ok" role="status">"Saved. It will be offered when creating a new frame."</p>
                         <div class="fx-actions">
-                            <crate::ui::Button on:click=move |_| on_close.run(())>
+                            <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                                 "Close"
                             </crate::ui::Button>
                         </div>
@@ -115,6 +100,9 @@ pub fn TemplateDialog(
                                     <BrandOptions groups selected=chosen />
                                 </crate::ui::Select>
                             </crate::ui::Field>
+                            {crate::pickers::SHOW_THEMES
+                                .then(|| {
+                                    view! {
                             <crate::ui::Field label="Theme">
                                 <crate::ui::Select
                                     attr:disabled=move || themes.with(Vec::is_empty)
@@ -132,13 +120,15 @@ pub fn TemplateDialog(
                                     }}
                                 </crate::ui::Select>
                             </crate::ui::Field>
+                                    }
+                                })}
                         </div>
                         <p class="fx-hint">
                             "The template keeps this frame's items and welcome loop as they are now."
                         </p>
                         {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
                         <div class="fx-actions">
-                            <crate::ui::Button on:click=move |_| on_close.run(())>
+                            <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                                 "Cancel"
                             </crate::ui::Button>
                             <crate::ui::Button kind=crate::ui::Kind::Primary
@@ -161,9 +151,6 @@ pub fn TemplateDialog(
 #[component]
 pub fn BarActions(
     template: bool,
-    /// The design editor previews from here; the interactive editor has an Edit | Preview switch.
-    #[prop(optional)]
-    on_preview: Option<Callback<()>>,
     on_save_template: Callback<()>,
     on_push: Callback<()>,
 ) -> impl IntoView {
@@ -172,14 +159,6 @@ pub fn BarActions(
         return view! { <span class="fx-badge fx-template-badge">"Template"</span> }.into_any();
     }
     view! {
-        {on_preview
-            .map(|preview| {
-                view! {
-                    <crate::ui::Button on:click=move |_| preview.run(())>
-                        "Preview as screen"
-                    </crate::ui::Button>
-                }
-            })}
         <div class="fx-menu-wrap">
             <button
                 type="button"
@@ -220,5 +199,40 @@ pub fn TemplateBanner() -> impl IntoView {
         <p class="fx-banner fx-template-banner" role="status">
             "You're editing a template, not a frame. Frames already made from it won't change."
         </p>
+    }
+}
+
+/// The frame as a screen plays it, over the editor. Esc closes it even after clicking inside, where
+/// the keys no longer reach the editor's own window.
+#[component]
+pub fn PreviewFrame(slug: String, on_close: Callback<()>) -> impl IntoView {
+    let node = NodeRef::<leptos::html::Iframe>::new();
+    let listen = move |_| {
+        let Some(inside) = node.get_untracked().and_then(|f| f.content_document()) else {
+            return;
+        };
+        let keys =
+            Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+                if e.key() == "Escape" {
+                    e.prevent_default();
+                    e.stop_immediate_propagation();
+                    // Not from inside the page that closing takes away.
+                    set_timeout(
+                        move || {
+                            on_close.try_run(());
+                        },
+                        std::time::Duration::ZERO,
+                    );
+                }
+            });
+        // Ahead of the player's own keys, which use Esc for "back".
+        let _ = inside.add_event_listener_with_callback_and_bool(
+            "keydown",
+            keys.into_js_value().unchecked_ref(),
+            true,
+        );
+    };
+    view! {
+        <iframe class="fx-preview-mode" node_ref=node src=format!("/play/{slug}") title="Preview" on:load=listen></iframe>
     }
 }

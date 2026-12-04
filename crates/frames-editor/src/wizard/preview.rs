@@ -71,26 +71,31 @@ pub fn themed(
 pub fn Preview(w: Wizard) -> impl IntoView {
     let stage = move || {
         let (width, height) = w.size.get();
-        let kind = w.kind.get();
-        let title = {
-            let name = w.name.get();
-            if name.trim().is_empty() {
-                "Your frame".to_string()
-            } else {
-                name
-            }
-        };
-        match (kind, w.main_type.get()) {
-            (Some(FrameKind::Interactive), Some(main)) => {
-                let content = w.template.get().and_then(|id| {
-                    w.templates.with(|t| match t {
-                        Some(Ok(list)) => {
-                            list.iter().find(|x| x.id == id).map(|x| x.content.clone())
-                        }
-                        _ => None,
-                    })
-                });
-                let frame = framed(w, main, content.as_ref());
+        // A frame is drawn only once there is a style to draw: a layout and one of its templates.
+        // Design pages start empty.
+        let chosen = w
+            .main_type
+            .get()
+            .filter(|_| w.kind.get() == Some(FrameKind::Interactive))
+            .zip(w.template.get());
+        let content = chosen.and_then(|(main, id)| {
+            w.templates.with(|t| match t {
+                Some(Ok(list)) => list
+                    .iter()
+                    .find(|x| x.id == id)
+                    .map(|x| (main, x.content.clone())),
+                _ => None,
+            })
+        });
+        match content {
+            Some((main, content)) => {
+                let name = w.name.get();
+                let title = if name.trim().is_empty() {
+                    "Your frame".to_string()
+                } else {
+                    name
+                };
+                let frame = framed(w, main, Some(&content));
                 view! {
                     <div class="fx-preview-fill">
                         <Still frame title kinds=MediaKinds::default() />
@@ -98,25 +103,13 @@ pub fn Preview(w: Wizard) -> impl IntoView {
                 }
                 .into_any()
             }
-            _ => {
-                // Nothing to draw yet: the screen's shape in the brand's colours.
-                let theme = w.theme();
-                let style = format!(
-                    "aspect-ratio:{width}/{height};background:{};color:{};border-radius:{}px",
-                    safe_css(&theme.background),
-                    safe_css(&theme.muted),
-                    theme.radius.min(48) / 4,
-                );
-                let label = match kind {
-                    Some(FrameKind::Design) => "Design page",
-                    _ => "",
-                };
-                view! {
-                    <div class="fx-preview-blank" style=style>
-                        {label}
-                    </div>
+            None => {
+                // The screen's shape in the brand's background; without a brand, a neutral one.
+                let mut style = format!("aspect-ratio:{width}/{height}");
+                if w.brand.get().is_some() {
+                    style.push_str(&format!(";background:{}", safe_css(&w.theme().background)));
                 }
-                .into_any()
+                view! { <div class="fx-preview-blank" style=style></div> }.into_any()
             }
         }
     };

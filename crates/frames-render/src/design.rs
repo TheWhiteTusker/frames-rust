@@ -1,11 +1,16 @@
-//! Drawing Design frames: pages of text, pictures, video and shapes. `DesignPage` is the one
-//! drawing routine; the thumbnail, the editor canvas and the player all use it.
+//! Drawing Design frames: pages of text, pictures, video and shapes. The thumbnail, the editor
+//! canvas and the player all draw elements with the same functions.
 
+use crate::MarkerIcon;
 use crate::{
     media::{media_url, MediaKinds},
     stage::{css_safe, theme_vars, Stage},
 };
-use frames_core::{Align, DesignFrame, Element, ElementKind, Interaction, Page, ShapeKind, Theme};
+use frames_core::{contrast_ratio, contrast_text, Borders, Cell, Table};
+use frames_core::{
+    Align, DesignFrame, Element, ElementKind, Interaction, Motion, Page, ShapeKind, Theme,
+    Transition,
+};
 use leptos::{
     html,
     prelude::*,
@@ -15,131 +20,363 @@ use send_wrapper::SendWrapper;
 use std::time::Duration;
 
 pub const CSS: &str = r#"
-.dz-page{position:absolute;inset:0;overflow:hidden;background:var(--bg);color:var(--text)}
+.dz-page{position:absolute;inset:0;overflow:hidden;background:var(--bg);color:var(--on-bg)}
 .dz-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .dz-bg-back{position:absolute;inset:0;overflow:hidden}
-.dz-bg-back img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.2);
+.dz-bg-back>*{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.2);
   filter:blur(48px) brightness(.8)}
-.dz-el{position:absolute;overflow:hidden}
-.dz-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.15;font-family:var(--font-body)}
+.dz-el{position:absolute;box-sizing:border-box}
+.dz-layers,.dz-layer{position:absolute;inset:0;overflow:hidden}
+.dz-layer-fade{animation:dz-fade .6s ease both}
+.dz-layer-slide{animation:dz-from-right .6s ease both}
+.dz-in{width:100%;height:100%;animation-duration:.7s;animation-timing-function:ease-out;animation-fill-mode:both}
+.dz-in-fade{animation-name:dz-fade}
+.dz-in-slide{animation-name:dz-rise}
+.dz-in-zoom{animation-name:dz-grow}
+.dz-layer-fade .dz-in,.dz-layer-slide .dz-in{animation-delay:.5s}
+@keyframes dz-fade{from{opacity:0}}
+@keyframes dz-from-right{from{transform:translateX(100%)}}
+@keyframes dz-rise{from{opacity:0;transform:translateY(60px)}}
+@keyframes dz-grow{from{opacity:0;transform:scale(.7)}}
+.dz-fill{width:100%;height:100%;box-sizing:border-box;display:block;overflow:hidden}
+.dz-text{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-body)}
 .dz-text.dz-heading{font-family:var(--font-heading)}
 .dz-media{width:100%;height:100%;display:block}
-.dz-nav{position:absolute;bottom:40px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:28px;pointer-events:none}
-.dz-nav>*{pointer-events:auto}
-.stage .dz-arrow{width:96px;height:96px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-text);font-size:44px;line-height:1}
-.dz-arrow[disabled]{opacity:.3}
-.dz-dots{display:flex;gap:16px}
-.stage .dz-dot{width:20px;height:20px;border-radius:50%;border:0;padding:0;background:var(--muted);opacity:.5}
-.dz-dot.on{background:var(--accent);opacity:1}
+.dz-table{width:100%;height:100%;box-sizing:border-box;display:grid;font-family:var(--font-body)}
+.dz-cell{min-width:0;min-height:0;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;justify-content:center;padding:0 .5em;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.2}
+.dz-icon,.dz-icon svg{width:100%;height:100%;display:block}
+.dz-line{width:100%;height:100%;display:flex;align-items:center}
+.dz-frame-empty{width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;
+  text-align:center;border:4px dashed var(--muted);background:var(--card);color:var(--on-card);font-size:28px}
+.dz-nav{position:absolute;inset:0;pointer-events:none;transition:opacity .4s}
+.dz-nav.dz-away{opacity:0}
+.stage .dz-arrow{position:absolute;width:56px;height:56px;padding:0 0 6px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.7);background:rgba(0,0,0,.45);color:#fff;font-size:34px;line-height:1;pointer-events:auto}
+.dz-arrow.dz-prev{left:16px}
+.dz-arrow.dz-next{right:16px}
+.dz-dots{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:10px;padding:8px 14px;
+  border-radius:999px;background:rgba(0,0,0,.45);pointer-events:auto}
+.stage .dz-dot{width:12px;height:12px;border-radius:50%;border:0;padding:0;background:#fff;opacity:.45}
+.stage .dz-dot.on{opacity:1}
+.dz-nav.dz-away>*{pointer-events:none}
 "#;
 
-fn font_weight(bold: bool) -> &'static str {
-    if bold {
-        "700"
-    } else {
-        "400"
+/// Where an element sits. Text is at least its box tall and grows with its words.
+pub fn design_box_style(e: &Element) -> String {
+    let tall = match e.kind {
+        ElementKind::Text { .. } => "min-height",
+        _ => "height",
+    };
+    format!(
+        "left:{}%;top:{}%;width:{}%;{tall}:{}%;transform:rotate({}deg);opacity:{}",
+        e.x, e.y, e.w, e.h, e.rotation, e.opacity
+    )
+}
+
+/// The look of a text element's words. `behind` is the colour under them, `None` over a picture.
+pub fn design_text_style(e: &Element, theme: &Theme, behind: Option<&str>) -> String {
+    let ElementKind::Text {
+        size,
+        bold,
+        align,
+        font,
+        italic,
+        line_spacing,
+        letter_spacing,
+        ..
+    } = &e.kind
+    else {
+        return String::new();
+    };
+    let align = match align {
+        Align::Left => "left",
+        Align::Center => "center",
+        Align::Right => "right",
+    };
+    let font = font
+        .as_deref()
+        .map(|f| {
+            format!(
+                "font-family:'{}',system-ui,sans-serif;",
+                frames_core::nearest_font(f)
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "font-size:{size}px;font-weight:{};font-style:{};line-height:{line_spacing};\
+         text-align:{align};letter-spacing:{letter_spacing}px;color:{};{font}",
+        if *bold { "700" } else { "400" },
+        if *italic { "italic" } else { "normal" },
+        css_safe(&e.text_colour(theme, behind)),
+    )
+}
+
+fn shape_view(e: &Element, theme: &Theme) -> AnyView {
+    let ElementKind::Shape {
+        shape,
+        radius,
+        weight,
+        border_ink,
+        border_color,
+        ..
+    } = &e.kind
+    else {
+        return ().into_any();
+    };
+    let fill = e.fill_colour(theme).map(|c| css_safe(&c));
+    match shape {
+        ShapeKind::Rect | ShapeKind::Ellipse => {
+            let radius = match shape {
+                ShapeKind::Ellipse => "50%".to_string(),
+                _ => format!("{radius}px"),
+            };
+            let border = if *weight == 0 {
+                String::new()
+            } else {
+                let loose = (!border_color.is_empty()).then_some(border_color.as_str());
+                let colour = border_ink
+                    .and_then(|i| theme.ink(i))
+                    .or(loose)
+                    .unwrap_or(&theme.text);
+                format!("border:{weight}px solid {};", css_safe(colour))
+            };
+            let style = format!(
+                "background:{};border-radius:{radius};{border}",
+                fill.unwrap_or_else(|| "transparent".into())
+            );
+            view! { <div class="dz-fill" style=style></div> }.into_any()
+        }
+        ShapeKind::Line | ShapeKind::Arrow => {
+            let fill = fill.unwrap_or_default();
+            let thick = if *weight == 0 { 8 } else { *weight };
+            let bar = format!("flex:1;height:{thick}px;background:{fill}");
+            let head = (*shape == ShapeKind::Arrow).then(|| {
+                let style = format!(
+                    "width:0;height:0;border-top:{h}px solid transparent;border-bottom:{h}px solid transparent;border-left:{w}px solid {fill}",
+                    h = thick * 2,
+                    w = thick * 3,
+                );
+                view! { <div style=style></div> }
+            });
+            view! { <div class="dz-line"><div style=bar></div>{head}</div> }.into_any()
+        }
     }
 }
 
-fn element_view(e: &Element, live: bool) -> impl IntoView {
-    let place = format!("left:{}%;top:{}%;width:{}%;height:{}%;", e.x, e.y, e.w, e.h);
-    let inner = match &e.kind {
-        ElementKind::Text {
-            text,
-            size,
-            bold,
-            align,
-            color,
-            heading,
-        } => {
-            let align = match align {
-                Align::Left => "left",
-                Align::Center => "center",
-                Align::Right => "right",
-            };
-            let color = color
-                .as_deref()
-                .map(|c| format!("color:{};", css_safe(c)))
-                .unwrap_or_default();
-            let style = format!(
-                "font-size:{size}px;font-weight:{};text-align:{align};{color}",
-                font_weight(*bold)
+/// A table cell's words colour: the cell's own when it reads on the fill, else one that does.
+/// A see-through or graded fill cannot be judged, so what is behind the table counts.
+pub fn cell_text_colour(cell: &Cell, theme: &Theme, behind: Option<&str>) -> String {
+    let fill = cell.fill_colour(theme);
+    let under = match fill.as_deref() {
+        Some(f) if f.len() == 7 => Some(f),
+        _ => behind,
+    };
+    match (cell.color.as_deref(), under) {
+        (Some(c), Some(b)) if contrast_ratio(c, b).is_none_or(|r| r >= 4.5) => c.to_string(),
+        (Some(c), None) => c.to_string(),
+        (_, Some(b)) => contrast_text(b),
+        (None, None) => theme.text.clone(),
+    }
+}
+
+fn table_view(table: &Table, theme: &Theme, behind: Option<&str>) -> AnyView {
+    let tracks = |all: &[f32]| {
+        let each: Vec<String> = all.iter().map(|t| format!("minmax(0,{t}fr)")).collect();
+        each.join(" ")
+    };
+    let loose = (!table.border_color.is_empty()).then_some(table.border_color.as_str());
+    let colour = table
+        .border_ink
+        .and_then(|i| theme.ink(i))
+        .or(loose)
+        .unwrap_or(&theme.text);
+    let line = format!("{}px solid {}", table.border_width, css_safe(colour));
+    let around = match table.borders {
+        Borders::All => format!("border-top:{line};border-left:{line}"),
+        Borders::Outer => format!("border:{line}"),
+        Borders::None => String::new(),
+    };
+    let cells = table
+        .shown()
+        .into_iter()
+        .filter_map(|(r, c)| table.cell(r, c).map(|cell| (r, c, cell)))
+        .map(|(r, c, cell)| {
+            let mut style = format!(
+                "grid-row:{} / span {};grid-column:{} / span {};font-size:{}px;font-weight:{};\
+                 text-align:{};color:{}",
+                r + 1,
+                cell.down,
+                c + 1,
+                cell.across,
+                cell.size.unwrap_or(table.size),
+                if cell.bold { 700 } else { 400 },
+                match cell.align {
+                    Align::Left => "left",
+                    Align::Center => "center",
+                    Align::Right => "right",
+                },
+                css_safe(&cell_text_colour(cell, theme, behind)),
             );
-            view! {
-                <div class="dz-text" class:dz-heading=*heading style=style>
-                    {text.clone()}
-                </div>
+            if let Some(fill) = cell.fill_colour(theme) {
+                style.push_str(&format!(";background:{}", css_safe(&fill)));
             }
+            if let Some(font) = &cell.font {
+                let font = frames_core::nearest_font(font);
+                style.push_str(&format!(";font-family:'{font}',system-ui,sans-serif"));
+            }
+            if table.borders == Borders::All {
+                style.push_str(&format!(";border-right:{line};border-bottom:{line}"));
+            }
+            view! { <div class="dz-cell" style=style>{cell.text.clone()}</div> }
+        })
+        .collect_view();
+    let style = format!(
+        "grid-template-columns:{};grid-template-rows:{};{around}",
+        tracks(&table.cols),
+        tracks(&table.rows)
+    );
+    view! { <div class="dz-table" style=style>{cells}</div> }.into_any()
+}
+
+/// What is inside an element's box. `behind` is the colour under it (for text); `live` lets videos
+/// play; `editing` shows empty frames, which a screen leaves out.
+pub fn design_content(
+    e: &Element,
+    theme: &Theme,
+    behind: Option<&str>,
+    live: bool,
+    editing: bool,
+) -> AnyView {
+    let empty = |words: &'static str| {
+        editing
+            .then(|| view! { <div class="dz-frame-empty">{words}</div> })
             .into_any()
+    };
+    match &e.kind {
+        ElementKind::Text { text, heading, .. } => view! {
+            <div class="dz-text" class:dz-heading=*heading style=design_text_style(e, theme, behind)>
+                {text.clone()}
+            </div>
         }
-        ElementKind::Image { media, radius } => {
-            let style = format!("object-fit:contain;border-radius:{radius}px");
+        .into_any(),
+        ElementKind::Image {
+            media,
+            radius,
+            round,
+            fill_frame,
+        } => {
+            let corner = if *round {
+                "50%".to_string()
+            } else {
+                format!("{radius}px")
+            };
+            let fit = if *fill_frame { "cover" } else { "contain" };
+            let style = format!("object-fit:{fit};border-radius:{corner}");
             match media {
                 Some(id) => view! {
                     <img class="dz-media" src=media_url(*id) alt="" draggable="false" style=style />
                 }
                 .into_any(),
-                None => ().into_any(),
+                None => empty("Drop a picture here"),
             }
         }
-        ElementKind::Video { media, looped } => {
-            let style = "object-fit:contain";
-            match media {
-                Some(id) => view! {
-                    <video
-                        class="dz-media"
-                        src=media_url(*id)
-                        style=style
-                        autoplay=live
-                        loop=*looped
-                        prop:muted=true
-                        playsinline=""
-                        preload="metadata"
-                    />
-                }
-                .into_any(),
-                None => ().into_any(),
+        ElementKind::Video { media, looped } => match media {
+            Some(id) => view! {
+                <video
+                    class="dz-media"
+                    src=media_url(*id)
+                    style="object-fit:contain"
+                    autoplay=live
+                    loop=*looped
+                    prop:muted=true
+                    playsinline=""
+                    preload="metadata"
+                />
             }
+            .into_any(),
+            None => empty("Choose a video"),
+        },
+        ElementKind::Shape { .. } => shape_view(e, theme),
+        ElementKind::Table { table } => table_view(table, theme, behind),
+        ElementKind::Icon { name, ink } => {
+            let colour = ink.and_then(|i| theme.ink(i)).unwrap_or(&theme.accent);
+            let style = format!("color:{}", css_safe(colour));
+            view! { <div class="dz-icon" style=style><MarkerIcon id=name.clone() /></div> }
+                .into_any()
         }
-        ElementKind::Shape {
-            shape,
-            fill,
-            radius,
-        } => {
-            let radius = match shape {
-                ShapeKind::Ellipse => "50%".to_string(),
-                ShapeKind::Rect => format!("{radius}px"),
-            };
-            let style = format!(
-                "width:100%;height:100%;background:{};border-radius:{radius}",
-                css_safe(fill)
-            );
-            view! { <div style=style></div> }.into_any()
-        }
-    };
-    view! { <div class="dz-el" style=place data-id=e.id.to_string()>{inner}</div> }
+        ElementKind::Logo => match theme.logo {
+            Some(id) => view! {
+                <img class="dz-media" src=media_url(id) alt="" draggable="false" style="object-fit:contain" />
+            }
+            .into_any(),
+            None => empty("This brand has no logo"),
+        },
+    }
 }
 
-/// One page, filling the stage it is placed in. `live` lets videos play.
-#[component]
-pub fn DesignPage(page: Page, #[prop(optional)] live: bool) -> impl IntoView {
-    let style = page
-        .background
-        .as_deref()
-        .map(|c| format!("background:{}", css_safe(c)))
-        .unwrap_or_default();
-    let background = page.background_media.map(|id| {
-        view! {
-            <div class="dz-bg-back" aria-hidden="true">
-                <img src=media_url(id) alt="" draggable="false" />
-            </div>
-            <img class="dz-bg" src=media_url(id) alt="" draggable="false" />
+/// A page's background: its colour, and its picture or video over a blurred copy of itself.
+pub fn design_background(page: &Page, kinds: &MediaKinds, live: bool) -> AnyView {
+    let Some(id) = page.background_media else {
+        return ().into_any();
+    };
+    let copy = move |class: &'static str| {
+        if kinds.is_video(id) {
+            view! {
+                <video class=class src=media_url(id) autoplay=live loop=true prop:muted=true playsinline="" preload="metadata" />
+            }
+            .into_any()
+        } else {
+            view! { <img class=class src=media_url(id) alt="" draggable="false" /> }.into_any()
         }
-    });
+    };
+    view! {
+        <div class="dz-bg-back" aria-hidden="true">{copy("dz-bg-copy")}</div>
+        {copy("dz-bg")}
+    }
+    .into_any()
+}
+
+/// The style of a page: its colour, and the words colour that goes with it.
+pub fn design_page_style(page: &Page, theme: &Theme) -> String {
+    let colour = page.colour(theme);
+    format!(
+        "background:{};color:{}",
+        css_safe(&colour),
+        frames_core::contrast_text(&colour)
+    )
+}
+
+/// The class that brings an element in, if it has an animation.
+fn entrance(motion: Motion) -> Option<&'static str> {
+    match motion {
+        Motion::None => None,
+        Motion::Fade => Some("dz-in dz-in-fade"),
+        Motion::Slide => Some("dz-in dz-in-slide"),
+        Motion::Zoom => Some("dz-in dz-in-zoom"),
+    }
+}
+
+/// One page, filling the stage it is placed in. `live` lets videos play and animations run.
+#[component]
+pub fn DesignPage(page: Page, theme: Theme, #[prop(optional)] live: bool) -> impl IntoView {
+    let kinds = use_context::<MediaKinds>().unwrap_or_default();
+    let style = design_page_style(&page, &theme);
+    let background = design_background(&page, &kinds, live);
     let elements = page
         .elements
         .iter()
-        .map(|e| element_view(e, live))
+        .enumerate()
+        .filter(|(_, e)| !e.hidden)
+        .map(|(i, e)| {
+            let behind = page.colour_behind(i, &theme);
+            let inner = design_content(e, &theme, behind.as_deref(), live, false);
+            // Inside the element's box, so that its turn and transparency are left alone.
+            let inner = match entrance(e.enter).filter(|_| live) {
+                Some(class) => view! { <div class=class>{inner}</div> }.into_any(),
+                None => inner,
+            };
+            view! { <div class="dz-el" style=design_box_style(e) data-id=e.id.to_string()>{inner}</div> }
+        })
         .collect_view();
     view! {
         <div class="dz-page" style=style>
@@ -226,10 +463,57 @@ pub fn DesignStill(
         let at = page.min(pages.len() - 1);
         pages.swap_remove(at)
     };
+    let look = theme.clone();
     view! {
         <Letterbox width height theme inert=true>
-            <DesignPage page />
+            <DesignPage page theme=look />
         </Letterbox>
+    }
+}
+
+/// An arrow's box and the gap to the edge, in the frame's pixels.
+const ARROW: f32 = 56.0;
+const EDGE: f32 = 16.0;
+/// How long the arrows stay up with nobody touching anything.
+const NAV_SECS: u64 = 3;
+
+/// Whether anything on the page lies in this box (percentages of the page).
+fn covers(page: &Page, x: (f32, f32), y: (f32, f32)) -> bool {
+    page.elements
+        .iter()
+        .filter(|e| !e.hidden)
+        .any(|e| e.x < x.1 && e.x + e.w > x.0 && e.y < y.1 && e.y + e.h > y.0)
+}
+
+/// How far down (a percentage) an arrow at the left or right edge covers nothing: as near the
+/// middle as there is room, and the middle itself when the whole edge is taken.
+fn arrow_top(page: &Page, left: bool, width: u32, height: u32) -> f32 {
+    let w = (EDGE + ARROW) / width as f32 * 100.0;
+    let h = ARROW / height as f32 * 100.0;
+    let x = if left { (0.0, w) } else { (100.0 - w, 100.0) };
+    let middle = 50.0 - h / 2.0;
+    (0..40)
+        .flat_map(|n| {
+            let by = n as f32 * h / 2.0;
+            [middle - by, middle + by]
+        })
+        .filter(|top| *top >= 0.0 && *top + h <= 100.0)
+        .find(|top| !covers(page, x, (*top, *top + h)))
+        .unwrap_or(middle)
+}
+
+/// Where the page dots go: along the bottom, else along the top, else nowhere.
+fn dots_place(page: &Page, count: usize, width: u32, height: u32) -> Option<&'static str> {
+    let w = (count as f32 * 22.0 + 20.0) / width as f32 * 100.0;
+    let h = 28.0 / height as f32 * 100.0;
+    let gap = EDGE / height as f32 * 100.0;
+    let x = (50.0 - w / 2.0, 50.0 + w / 2.0);
+    if !covers(page, x, (100.0 - gap - h, 100.0 - gap)) {
+        Some("bottom:16px")
+    } else if !covers(page, x, (gap, gap + h)) {
+        Some("top:16px")
+    } else {
+        None
     }
 }
 
@@ -246,6 +530,10 @@ pub fn DesignPlayer(frame: DesignFrame, #[prop(optional)] kinds: MediaKinds) -> 
         page_secs,
         ..
     } = frame;
+    let seconds: Vec<u64> = pages
+        .iter()
+        .map(|p| u64::from(p.secs.unwrap_or(page_secs)))
+        .collect();
     let pages = std::sync::Arc::new(pages);
     let count = pages.len().max(1);
     let at = RwSignal::new(0usize);
@@ -253,12 +541,19 @@ pub fn DesignPlayer(frame: DesignFrame, #[prop(optional)] kinds: MediaKinds) -> 
     let prev = move || at.update(|a| *a = (*a + count - 1) % count);
 
     if interaction == Interaction::AutoPlay && count > 1 {
-        let handle = set_interval_with_handle(next, Duration::from_secs(u64::from(page_secs))).ok();
-        on_cleanup(move || {
-            if let Some(h) = handle {
+        // Each page has its own time, counted from when it appears, however it was reached.
+        let timer = StoredValue::new(None::<TimeoutHandle>);
+        let stop = move || {
+            if let Some(h) = timer.try_get_value().flatten() {
                 h.clear();
             }
+        };
+        Effect::new(move |_| {
+            let secs = seconds.get(at.get()).copied().unwrap_or(8);
+            stop();
+            timer.set_value(set_timeout_with_handle(next, Duration::from_secs(secs)).ok());
         });
+        on_cleanup(stop);
     }
     window_event_listener(leptos::ev::keydown, move |e| match e.key().as_str() {
         "ArrowRight" | "PageDown" => {
@@ -275,42 +570,113 @@ pub fn DesignPlayer(frame: DesignFrame, #[prop(optional)] kinds: MediaKinds) -> 
     // Swipe left or right to change page.
     let start = RwSignal::new(None::<i32>);
     let show_nav = interaction != Interaction::AutoPlay && count > 1;
-    let page_view = {
-        let pages = pages.clone();
-        move || {
-            let page = pages
-                .get(at.get())
-                .cloned()
-                .unwrap_or_else(|| Page::new(""));
-            view! { <DesignPage page live=true /> }
+    let transitions: Vec<Transition> = pages.iter().map(|p| p.transition).collect();
+    // The pages on screen: the current one, over the last one while it comes in.
+    let layers = RwSignal::new(vec![(0u32, 0usize)]);
+    Effect::new(move |shown: Option<usize>| {
+        let to = at.get();
+        if shown.is_none_or(|from| from == to) {
+            return to;
         }
-    };
-    let nav = move || {
-        show_nav.then(|| {
-            let dots = (0..count)
-                .map(|i| {
-                    view! {
-                        <button
-                            class="dz-dot"
-                            class:on=move || at.get() == i
-                            aria-label=format!("Page {}", i + 1)
-                            on:click=move |_| at.set(i)
-                        ></button>
-                    }
-                })
-                .collect_view();
+        let animated = transitions.get(to).is_some_and(|t| *t != Transition::None);
+        let mut serial = 0;
+        layers.update(|l| {
+            serial = l.last().map_or(0, |last| last.0.wrapping_add(1));
+            // Without a transition nothing is kept; with one, only the page being left.
+            let keep = usize::from(animated);
+            l.drain(..l.len().saturating_sub(keep));
+            l.push((serial, to));
+        });
+        if animated {
+            set_timeout(
+                move || {
+                    layers.try_update(|l| {
+                        if l.last().is_some_and(|last| last.0 == serial) {
+                            l.drain(..l.len() - 1);
+                        }
+                    });
+                },
+                Duration::from_millis(700),
+            );
+        }
+        to
+    });
+    let look = theme.clone();
+    let drawn = {
+        let pages = pages.clone();
+        move |(_, i): (u32, usize)| {
+            let page = pages.get(i).cloned().unwrap_or_else(|| Page::new(""));
+            let class = match page.transition {
+                Transition::None => "dz-layer",
+                Transition::Fade => "dz-layer dz-layer-fade",
+                Transition::Slide => "dz-layer dz-layer-slide",
+            };
             view! {
-                <div class="dz-nav">
-                    <button class="dz-arrow" aria-label="Previous page" on:click=move |_| prev()>
-                        "‹"
-                    </button>
-                    <div class="dz-dots">{dots}</div>
-                    <button class="dz-arrow" aria-label="Next page" on:click=move |_| next()>
-                        "›"
-                    </button>
+                <div class=class>
+                    <DesignPage page theme=look.clone() live=true />
                 </div>
             }
-        })
+        }
+    };
+    // The arrows show while someone is using the screen, and for a moment after.
+    let shown = RwSignal::new(true);
+    let hide = StoredValue::new(None::<TimeoutHandle>);
+    let stop_hiding = move || {
+        if let Some(h) = hide.try_get_value().flatten() {
+            h.clear();
+        }
+    };
+    let wake = move || {
+        stop_hiding();
+        shown.try_set(true);
+        let later = set_timeout_with_handle(
+            move || {
+                shown.try_set(false);
+            },
+            Duration::from_secs(NAV_SECS),
+        );
+        hide.set_value(later.ok());
+    };
+    wake();
+    on_cleanup(stop_hiding);
+    window_event_listener(leptos::ev::keydown, move |_| wake());
+
+    let nav = {
+        let pages = pages.clone();
+        move || {
+            show_nav.then(|| {
+                let page = pages.get(at.get()).cloned().unwrap_or_else(|| Page::new(""));
+                let top = |left| {
+                    format!("top:{:.2}%", arrow_top(&page, left, width, height))
+                };
+                let dots = dots_place(&page, count, width, height).map(|place| {
+                    let list = (0..count)
+                        .map(|i| {
+                            view! {
+                                <button
+                                    class="dz-dot"
+                                    class:on=move || at.get() == i
+                                    aria-label=format!("Page {}", i + 1)
+                                    on:click=move |_| at.set(i)
+                                ></button>
+                            }
+                        })
+                        .collect_view();
+                    view! { <div class="dz-dots" style=place>{list}</div> }
+                });
+                view! {
+                    <div class="dz-nav" class:dz-away=move || !shown.get()>
+                        <button class="dz-arrow dz-prev" style=top(true) aria-label="Previous page" on:click=move |_| prev()>
+                            "‹"
+                        </button>
+                        <button class="dz-arrow dz-next" style=top(false) aria-label="Next page" on:click=move |_| next()>
+                            "›"
+                        </button>
+                        {dots}
+                    </div>
+                }
+            })
+        }
     };
 
     view! {
@@ -319,7 +685,11 @@ pub fn DesignPlayer(frame: DesignFrame, #[prop(optional)] kinds: MediaKinds) -> 
             <div
                 class="dz-root"
                 style="position:absolute;inset:0"
-                on:pointerdown=move |e| start.set(Some(e.client_x()))
+                on:pointerdown=move |e| {
+                    wake();
+                    start.set(Some(e.client_x()));
+                }
+                on:pointermove=move |_| wake()
                 on:pointerup=move |e| {
                     if let Some(x0) = start.get_untracked() {
                         let dx = e.client_x() - x0;
@@ -330,8 +700,50 @@ pub fn DesignPlayer(frame: DesignFrame, #[prop(optional)] kinds: MediaKinds) -> 
                     start.set(None);
                 }
             >
-                {page_view} {nav}
+                <div class="dz-layers">
+                    <For each=move || layers.get() key=|l| l.0 children=drawn.clone() />
+                </div>
+                {nav}
             </div>
         </Stage>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frames_core::Theme;
+
+    #[test]
+    fn animations_run_only_on_a_screen() {
+        let mut page = Page::new("p");
+        let mut e = Element::new(ElementKind::Logo);
+        e.enter = Motion::Zoom;
+        page.elements.push(e);
+        let draw = |live: bool| {
+            let page = page.clone();
+            Owner::new().with(move || {
+                view! { <DesignPage page theme=Theme::default() live=live /> }.to_html()
+            })
+        };
+        assert!(draw(true).contains("dz-in-zoom"));
+        assert!(!draw(false).contains("dz-in-zoom"));
+    }
+
+    #[test]
+    fn page_arrows_move_out_of_the_way_of_what_is_on_the_page() {
+        let mut page = Page::new("p");
+        let middle = arrow_top(&page, true, 1920, 1080);
+        assert!((middle - 47.4).abs() < 0.2, "{middle}");
+        assert_eq!(dots_place(&page, 3, 1920, 1080), Some("bottom:16px"));
+        // Something across the middle of the left edge and along the bottom.
+        let mut e = Element::new(ElementKind::Logo);
+        (e.x, e.y, e.w, e.h) = (0.0, 30.0, 20.0, 70.0);
+        page.elements.push(e);
+        let moved = arrow_top(&page, true, 1920, 1080);
+        assert!(moved + 56.0 / 1080.0 * 100.0 <= 30.0, "{moved}");
+        assert_eq!(arrow_top(&page, false, 1920, 1080), middle);
+        page.elements[0].w = 100.0;
+        assert_eq!(dots_place(&page, 3, 1920, 1080), Some("top:16px"));
     }
 }

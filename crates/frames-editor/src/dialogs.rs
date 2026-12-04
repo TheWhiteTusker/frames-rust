@@ -156,7 +156,7 @@ pub fn PushDialog(frame: FrameItem, on_close: Callback<()>) -> impl IntoView {
         <Modal title=format!("Push “{}” to a screen", frame.name) on_close>
             {list} {result}
             <div class="fx-actions">
-                <crate::ui::Button on:click=move |_| on_close.run(())>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                     "Close"
                 </crate::ui::Button>
             </div>
@@ -210,7 +210,7 @@ pub fn RenameDialog(
                     on:input=move |e| name.set(event_target_value(&e)) {..} type="text" node_ref=input />
                 {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
                 <div class="fx-actions">
-                    <crate::ui::Button on:click=move |_| on_close.run(())>
+                    <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                         "Cancel"
                     </crate::ui::Button>
                     <crate::ui::Button kind=crate::ui::Kind::Primary submit=true attr:disabled=move || saving.get()>
@@ -259,7 +259,7 @@ pub fn DeleteDialog(
             </p>
             {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
             <div class="fx-actions">
-                <crate::ui::Button on:click=move |_| on_close.run(())>
+                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                     "Cancel"
                 </crate::ui::Button>
                 <crate::ui::Button danger=true attr:disabled=move || deleting.get() on:click=confirm>
