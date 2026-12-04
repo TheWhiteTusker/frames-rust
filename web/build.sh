@@ -10,10 +10,20 @@ if ! command -v cargo >/dev/null 2>&1; then
   [ -f "$HOME/.cargo/env" ] || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
   . "$HOME/.cargo/env"
 fi
-rustup target add wasm32-unknown-unknown
+# Vercel builds the editor and player at the same time, and both install the toolchain named in
+# rust-toolchain.toml into the same folder; if they collide, wait and try again.
+for try in 1 2 3 4 5; do
+  rustup target add wasm32-unknown-unknown && break
+  [ "$try" = 5 ] && exit 1
+  sleep 15
+done
+
 if ! command -v trunk >/dev/null 2>&1; then
+  bin="$HOME/.local/bin"
+  mkdir -p "$bin"
   curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz \
-    | tar -xz -C "$HOME/.cargo/bin"
+    | tar -xz -C "$bin"
+  export PATH="$bin:$PATH"
 fi
 
 cd "$(dirname "$0")/../crates/$crate"

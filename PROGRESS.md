@@ -492,3 +492,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   don't say the format). `main.rs` now runs the same router through `vercel_runtime` (axum layer) when `VERCEL` is set, and
   skips the hourly media sweep there; sqlx gained `tls-rustls` for hosted Postgres. Local server unchanged. 37 api tests,
   fmt, clippy pass. Not committed or pushed yet. Still needed on Vercel: a hosted `DATABASE_URL`; uploads over 4.5 MB fail.
+- **2026-12-04:** Vercel web apps: services now point at `web/editor` and `web/player` (no Cargo.toml there, so Vercel
+  doesn't treat them as Rust functions); `web/build.sh` builds the crate with trunk into that folder. Fixed for Vercel's
+  image: trunk goes in `~/.local/bin`, and the toolchain install retries when the two builds collide. Player build checked
+  locally; the user pushes.
