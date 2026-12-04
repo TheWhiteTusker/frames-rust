@@ -10,7 +10,7 @@ use crate::{
     wizard::WizardPage,
 };
 use frames_render::Styles;
-use leptos::prelude::*;
+use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
 use leptos_router::{
     components::{Redirect, Route, Router, Routes},
     path,
@@ -42,6 +42,19 @@ pub fn FramesRoutes() -> impl IntoView {
 
 #[component]
 pub fn App() -> impl IntoView {
+    // Enter in a text field never submits a form or confirms a dialog. The map's address search is
+    // the one box where Enter does something: it searches.
+    let enter = window_event_listener(leptos::ev::keydown, |e| {
+        let in_form = e.key() == "Enter"
+            && e.target()
+                .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+                .and_then(|i| i.form())
+                .is_some_and(|f| !f.class_list().contains("fx-map-search"));
+        if in_form {
+            e.prevent_default();
+        }
+    });
+    on_cleanup(move || enter.remove());
     view! {
         // The renderer's stylesheet, once, for the thumbnails.
         <Styles />

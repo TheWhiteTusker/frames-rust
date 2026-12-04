@@ -170,6 +170,28 @@ impl Accept {
     }
 }
 
+/// A saved map picture; the map dialog uploads them under this name.
+fn is_map(filename: &str, mime: &str) -> bool {
+    filename == "map.png" && mime == "image/png"
+}
+
+/// The library's filter chips: what each shows.
+const CHIPS: [(&str, &str); 4] = [
+    ("all", "All"),
+    ("pictures", "Pictures"),
+    ("videos", "Videos"),
+    ("maps", "Maps"),
+];
+
+fn chip_allows(chip: &str, filename: &str, mime: &str) -> bool {
+    match chip {
+        "pictures" => mime.starts_with("image/") && !is_map(filename, mime),
+        "videos" => mime.starts_with("video/"),
+        "maps" => is_map(filename, mime),
+        _ => true,
+    }
+}
+
 /// A file chosen from the media library (with upload).
 #[component]
 pub fn MediaField(
@@ -274,6 +296,22 @@ pub fn MediaLibrary(
     reload();
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
+    // Where more than one type can be chosen, chips narrow the list.
+    let chip = RwSignal::new("all");
+    let chips = matches!(accept, Accept::Any).then(|| {
+        let all = CHIPS
+            .into_iter()
+            .map(|(id, words)| {
+                view! {
+                    <button type="button" class="fx-zoom-btn" class:on=move || chip.get() == id
+                        on:click=move |_| chip.set(id)>
+                        {words}
+                    </button>
+                }
+            })
+            .collect_view();
+        view! { <span class="fx-seg fx-zoom fx-media-chips" role="group" aria-label="Show">{all}</span> }
+    });
 
     let upload = move |e: leptos::ev::Event| {
         let input = event_target::<leptos::web_sys::HtmlInputElement>(&e);
@@ -306,10 +344,17 @@ pub fn MediaLibrary(
             let list: Vec<_> = list
                 .into_iter()
                 .filter(|m| !m.template_asset && accept.allows(&m.mime))
+                // A picture picker offers pictures only: maps are added with Map.
+                .filter(|m| !matches!(accept, Accept::Image) || !is_map(&m.filename, &m.mime))
+                .filter(|m| chip_allows(chip.get(), &m.filename, &m.mime))
                 .collect();
             if list.is_empty() {
-                return view! { <p class="fx-hint">"Nothing in the library yet. Upload a file."</p> }
-                    .into_any();
+                let words = if chip.get() == "all" {
+                    "Nothing in the library yet. Upload a file."
+                } else {
+                    "None of these in the library."
+                };
+                return view! { <p class="fx-hint">{words}</p> }.into_any();
             }
             let tiles = list
                 .into_iter()
@@ -351,6 +396,7 @@ pub fn MediaLibrary(
 
     view! {
         <div class="fx-library">
+            {chips}
             <label class="fx-btn fx-upload-btn">
                 <Icon name="plus" />
                 {move || if busy.get() { "Uploading…" } else { "Upload from computer" }}

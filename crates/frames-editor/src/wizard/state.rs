@@ -189,6 +189,7 @@ pub fn watch_templates(w: Wizard) {
     let latest = StoredValue::new(0u32);
     Effect::new(move |_| {
         let (kind, main, brand) = (w.kind.get(), w.main_type.get(), w.brand.get());
+        let show = w.show.get();
         let Some(main) = main.filter(|_| kind == Some(FrameKind::Interactive)) else {
             w.templates.set(None);
             return;
@@ -202,12 +203,22 @@ pub fn watch_templates(w: Wizard) {
                 return;
             }
             if let Ok(list) = &result {
+                // Only templates of the chosen kind: Case studies, Feedback and Welcome screens
+                // are showcases too.
+                let fits =
+                    |t: &&api::TemplateItem| main != MainType::Showcase || t.show_kind() == show;
                 // Keep the pick if it is still on offer; otherwise the plain starting point.
                 let keep = w
                     .template
                     .get_untracked()
-                    .filter(|id| list.iter().any(|t| t.id == *id));
-                let fallback = list.iter().find(|t| t.plain).or(list.first()).map(|t| t.id);
+                    .filter(|id| list.iter().filter(fits).any(|t| t.id == *id));
+                let fallback = list
+                    .iter()
+                    .filter(fits)
+                    .find(|t| t.plain)
+                    .or_else(|| list.iter().filter(fits).find(|t| t.builtin))
+                    .or_else(|| list.iter().find(fits))
+                    .map(|t| t.id);
                 w.template.set(keep.or(fallback));
             }
             w.templates.set(Some(result));

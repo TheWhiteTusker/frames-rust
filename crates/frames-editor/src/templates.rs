@@ -685,7 +685,7 @@ pub fn TemplatesTab() -> impl IntoView {
                                         <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| dialog.set(None)>
                                             "Cancel"
                                         </crate::ui::Button>
-                                        <crate::ui::Button danger=true
+                                        <crate::ui::Button danger=true attr:data-confirm=""
                                             on:click=move |_| {
                                                 spawn_local(async move {
                                                     match api::delete_template(id).await {

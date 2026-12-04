@@ -220,7 +220,32 @@ pub fn WizardPage() -> impl IntoView {
     };
 
     view! {
-        <section class="fx-wizard">
+        <section class="fx-wizard"
+            on:keydown=move |e: leptos::ev::KeyboardEvent| {
+                use leptos::wasm_bindgen::JsCast;
+                if e.key() != "Enter" {
+                    return;
+                }
+                let field = e
+                    .target()
+                    .and_then(|t| t.dyn_into::<leptos::web_sys::HtmlInputElement>().ok())
+                    .filter(|i| matches!(i.type_().as_str(), "text" | "number" | "search"))
+                    .filter(|i| i.closest(".fx-modal").ok().flatten().is_none());
+                if field.is_none() {
+                    return;
+                }
+                e.prevent_default();
+                // The Next button itself, so a step that is not ready stays put.
+                let next = document()
+                    .query_selector(".fx-wiz-footer .fx-btn-primary")
+                    .ok()
+                    .flatten()
+                    .and_then(|b| b.dyn_into::<leptos::web_sys::HtmlElement>().ok());
+                if let Some(button) = next {
+                    button.click();
+                }
+            }
+        >
             <div
                 class="fx-progress"
                 role="progressbar"

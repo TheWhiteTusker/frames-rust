@@ -929,3 +929,10 @@
 .fx-slide-thumb>.fx-media-audio svg{width:2rem;height:2rem}
 /* Headings and groups take a line of their own. */
 .fx-layer-settings>:is(h3,.fx-props-title,.fx-props-sub,.fx-props-group,.fx-field,.fx-list-row){flex:1 0 100%}
+.fx-tabs-actions{display:flex;gap:var(--space-2);margin-bottom:var(--space-2)}
+.fx-tabs-actions .fx-new{margin-bottom:0}
+/* The four chips share one line, whatever the panel's width. */
+.fx-seg.fx-media-chips{display:flex;align-self:stretch;flex:none;flex-wrap:nowrap}
+.fx-seg.fx-zoom.fx-media-chips button{flex:1 1 auto;min-width:0;padding:0 var(--space-1);white-space:nowrap}
+/* A confirmation's own button shows that Enter will press it. */
+.fx-modal [data-confirm]:focus{outline:3px solid var(--text);outline-offset:3px}

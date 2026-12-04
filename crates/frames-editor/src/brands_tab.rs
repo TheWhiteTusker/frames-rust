@@ -477,7 +477,7 @@ pub fn BrandsTab() -> impl IntoView {
                                     <p>{format!("“{}” and its saved templates will be deleted.{warn}", b.name)}</p>
                                     <div class="fx-actions">
                                         <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
-                                        <crate::ui::Button danger=true
+                                        <crate::ui::Button danger=true attr:data-confirm=""
                                             on:click=move |_| run(Box::pin(async move { api::delete_brand(id).await }))
                                         >
                                             "Delete brand"
@@ -494,7 +494,7 @@ pub fn BrandsTab() -> impl IntoView {
                             <Modal title=title on_close=close>
                                 <p>{text}</p>
                                 <div class="fx-actions">
-                                    <crate::ui::Button kind=crate::ui::Kind::Primary on:click=move |_| close.run(())>"OK"</crate::ui::Button>
+                                    <crate::ui::Button kind=crate::ui::Kind::Primary attr:data-confirm="" on:click=move |_| close.run(())>"OK"</crate::ui::Button>
                                 </div>
                             </Modal>
                         }
@@ -619,7 +619,7 @@ fn DeleteCompany(company: CompanyItem, close: Callback<()>, run: Callback<Job>) 
             <Modal title="Can't delete this company" on_close=close>
                 <p>{text}</p>
                 <div class="fx-actions">
-                    <crate::ui::Button kind=crate::ui::Kind::Primary on:click=move |_| close.run(())>"OK"</crate::ui::Button>
+                    <crate::ui::Button kind=crate::ui::Kind::Primary attr:data-confirm="" on:click=move |_| close.run(())>"OK"</crate::ui::Button>
                 </div>
             </Modal>
         }
@@ -629,7 +629,7 @@ fn DeleteCompany(company: CompanyItem, close: Callback<()>, run: Callback<Job>) 
                 <p>"Its brand and the brand's templates are deleted with it."</p>
                 <div class="fx-actions">
                     <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
-                    <crate::ui::Button danger=true
+                    <crate::ui::Button danger=true attr:data-confirm=""
                         on:click=move |_| run.run(Box::pin(async move { api::delete_company(id).await }))
                     >
                         "Delete company"
@@ -669,7 +669,7 @@ fn MoveDefault(
             </crate::ui::Field>
             <div class="fx-actions">
                 <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| close.run(())>"Cancel"</crate::ui::Button>
-                <crate::ui::Button kind=crate::ui::Kind::Primary
+                <crate::ui::Button kind=crate::ui::Kind::Primary attr:data-confirm=""
                     attr:disabled=move || chosen.get().is_none()
                     on:click=move |_| {
                         let next = chosen.get_untracked();

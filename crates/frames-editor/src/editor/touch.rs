@@ -111,6 +111,7 @@ pub fn TouchSettings(
         ("XS", TouchSize::Xs),
         ("S", TouchSize::S),
         ("M", TouchSize::M),
+        ("L", TouchSize::L),
     ]
     .into_iter()
     .map(|(words, size)| {

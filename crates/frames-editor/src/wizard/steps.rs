@@ -152,15 +152,13 @@ pub fn TypeStep(w: Wizard) -> impl IntoView {
                 <span class="fx-choice-text">
                     <strong>"Interactive"</strong>
                     <span>"People explore it by touch, remote or auto-play."</span>
-                    <small>"For heritage walls, product showcases and kiosks."</small>
                 </span>
             </Choice>
             <Choice selected=move || w.kind.get() == Some(FrameKind::Design) on_select=pick(FrameKind::Design)>
                 <Icon name="design" />
                 <span class="fx-choice-text">
-                    <strong>"DIY"</strong>
+                    <strong>"DIY (Design It Yourself)"</strong>
                     <span>"Free-form pages of text, images, shapes and video, one or many."</span>
-                    <small>"For presentations, brochures, posters, welcome screens and menus. Shown on screens only."</small>
                 </span>
             </Choice>
         </div>

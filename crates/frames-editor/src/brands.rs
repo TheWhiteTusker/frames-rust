@@ -838,7 +838,7 @@ pub fn ReviewDialog(
                 <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                     "Cancel"
                 </crate::ui::Button>
-                <crate::ui::Button kind=crate::ui::Kind::Primary
+                <crate::ui::Button kind=crate::ui::Kind::Primary attr:data-confirm=""
                     attr:disabled=move || busy.get() || chosen.with(Vec::is_empty)
                     on:click=update
                 >

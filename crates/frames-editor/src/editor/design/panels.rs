@@ -249,12 +249,6 @@ fn Elements(ed: DEd) -> impl IntoView {
         <crate::ui::Button on:click=move |_| ed.add_touch()>"Touchpoint"</crate::ui::Button>
         <h3 class="fx-props-sub">"Table"</h3>
         <super::table::Picker ed />
-        <h3 class="fx-props-sub">"Picture frames"</h3>
-        <div class="dc-tiles">
-            {tile(ed, Preset::Frame, "dc-s-frame")}
-            {tile(ed, Preset::RoundFrame, "dc-s-frame dc-s-circle")}
-        </div>
-        <p class="fx-hint">"Drag a photo onto a frame to fill it."</p>
         <Icons ed />
         <TemplateAssets ed />
     }

@@ -4,7 +4,7 @@ use crate::{
     api::{self, FrameItem, Screen},
     dom::{focus_first_in, trap_tab},
 };
-use leptos::{ev, html, prelude::*, task::spawn_local};
+use leptos::{ev, html, prelude::*, task::spawn_local, wasm_bindgen::JsCast};
 
 thread_local! {
     /// The open dialogs, oldest first: one opened over another takes the keys.
@@ -39,7 +39,18 @@ pub fn Modal(
     on_cleanup(move || keys.remove());
     Effect::new(move |_| {
         if let Some(panel) = panel.get() {
-            focus_first_in(&panel);
+            // A confirmation starts on its confirm button, so Enter confirms and Esc cancels.
+            let confirm = panel
+                .query_selector("[data-confirm]:not([disabled])")
+                .ok()
+                .flatten()
+                .and_then(|el| el.dyn_into::<leptos::web_sys::HtmlElement>().ok());
+            match confirm {
+                Some(button) => {
+                    let _ = button.focus();
+                }
+                None => focus_first_in(&panel),
+            }
         }
     });
     view! {
@@ -262,7 +273,7 @@ pub fn DeleteDialog(
                 <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
                     "Cancel"
                 </crate::ui::Button>
-                <crate::ui::Button danger=true attr:disabled=move || deleting.get() on:click=confirm>
+                <crate::ui::Button danger=true attr:data-confirm="" attr:disabled=move || deleting.get() on:click=confirm>
                     "Delete"
                 </crate::ui::Button>
             </div>

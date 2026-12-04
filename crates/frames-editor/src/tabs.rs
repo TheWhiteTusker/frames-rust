@@ -1,4 +1,4 @@
-//! The tab row at the top of Templates, Brands and Your frames. The tab is the address, so a
+//! The tab row at the top of Templates, Brands and Your frames. Brands is reached by its button. The tab is the address, so a
 //! refresh or a shared link lands on the same tab. "+ New" always starts the wizard.
 
 use crate::icons::Icon;
@@ -32,7 +32,6 @@ pub fn FramesTabs(
         <div class="fx-tabs-row">
             <nav class="fx-tabs" role="tablist" aria-label="Frames">
                 {tab("templates", "Templates", "/frames/templates")}
-                {tab("brands", "Brands", "/frames/brands")}
                 {tab("frames", "Your frames", "/frames")}
             </nav>
             {match (new_company, new_href) {
@@ -47,10 +46,13 @@ pub fn FramesTabs(
                 }
                 (None, href) => {
                     view! {
-                        <a class="fx-btn fx-btn-primary fx-new" href=move || href.map(|h| h.get()).unwrap_or_default()>
-                            <Icon name="plus" />
-                            "New"
-                        </a>
+                        <span class="fx-tabs-actions">
+                            <a class="fx-btn fx-btn-primary" href="/frames/brands">"Brands"</a>
+                            <a class="fx-btn fx-btn-primary fx-new" href=move || href.map(|h| h.get()).unwrap_or_default()>
+                                <Icon name="plus" />
+                                "New"
+                            </a>
+                        </span>
                     }
                         .into_any()
                 }

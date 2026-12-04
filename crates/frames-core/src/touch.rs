@@ -28,6 +28,7 @@ pub enum TouchSize {
     #[default]
     S,
     M,
+    L,
 }
 
 /// One slide of the popup: a picture or video, or a map (whose saved picture `id` then is).
@@ -80,6 +81,7 @@ impl Touch {
             TouchSize::Xs => 20.0,
             TouchSize::S => 28.0,
             TouchSize::M => 36.0,
+            TouchSize::L => 48.0,
         }
     }
 
