@@ -12,9 +12,7 @@ mod toolbar;
 
 use super::{
     fields::{Accept, MediaPicker},
-    overlays,
-    rail::Peek,
-    save_label,
+    overlays, save_label,
     state::{follow_name, leave_doc, queue_name, send_name, Save},
 };
 use crate::{
@@ -197,9 +195,13 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
     };
 
     let panel = RwSignal::new(Some(panels::Panel::Elements));
-    let peek = Peek::new();
+    let widths = super::edges::widths();
     let context = RwSignal::new(None::<(f64, f64)>);
     let picking = RwSignal::new(None::<Target>);
+    let touch = Memo::new(move |_| match ed.selected().as_slice() {
+        [e] if matches!(e.kind, frames_core::ElementKind::Touch(_)) => Some(e.id),
+        _ => None,
+    });
 
     let keys = window_event_listener(ev::keydown, move |e| {
         let typing = e
@@ -344,6 +346,7 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
                     >
                         <Icon name="back" />
                     </a>
+                    <crate::shell::EditorCrumbs template=ed.template />
                     <crate::ui::Input class="fx-editor-name"
                         attr:aria-label="Frame name"
                         attr:placeholder="Untitled"
@@ -405,19 +408,9 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
                     <span
                         class="fx-save-icon"
                         class:fx-error=move || ed.save.get() == Save::Failed
-                        class:spinning=move || ed.save.get() == Save::Saving
                         role="status"
-                        title=move || save_label(ed.save.get())
-                        aria-label=move || save_label(ed.save.get())
                     >
-                        {move || {
-                            let icon = match ed.save.get() {
-                                Save::Saved => "saved",
-                                Save::Failed => "warning",
-                                Save::Waiting | Save::Saving => "saving",
-                            };
-                            view! { <Icon name=icon /> }
-                        }}
+                        {move || save_label(ed.save.get())}
                     </span>
                     {move || {
                         (ed.save.get() == Save::Failed)
@@ -439,15 +432,29 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
                 ed.save_error.get().or(name_error.get()).map(|e| view! { <p class="fx-error fx-bar-error" role="alert">{e}</p> })
             }}
             <div class="fx-editor-body">
-                <div class="fx-editor-panes fx-v2 dc-panes" class:fx-no-panel=move || panel.get().is_none()>
-                    <panels::Rail open=panel peek />
+                <div class="fx-editor-panes fx-v2 dc-panes" class:fx-no-panel=move || panel.get().is_none()
+                    class:dc-with-touch=move || touch.get().is_some()
+                    style=move || widths.get().style()>
+                    <panels::Rail open=panel />
                     {move || panel.get().map(|p| view! { <panels::RailPanel ed panel=p /> })}
-                    <panels::PeekPanel ed open=panel peek />
                     <section class="fx-pane fx-pane-preview" aria-label="Canvas">
                         <toolbar::Toolbar ed picking />
                         <canvas::Canvas ed context picking />
                         <pages::PagesBar ed />
                     </section>
+                    // Only a touchpoint has a panel here; everything else is set above the canvas.
+                    {move || {
+                        touch.get().map(|id| view! {
+                            <aside class="fx-pane dc-touch-pane" aria-label="Touchpoint settings">
+                                <panels::TouchPane ed id />
+                            </aside>
+                        })
+                    }}
+                    <super::edges::Edges
+                        widths
+                        left=Signal::derive(move || panel.get().is_some())
+                        right=Signal::derive(move || touch.get().is_some())
+                    />
                 </div>
                 {move || {
                     previewing

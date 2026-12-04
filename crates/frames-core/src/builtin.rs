@@ -9,8 +9,9 @@
 //! template.
 
 use crate::{
-    Attachment, Detail, Filter, InteractiveFrame, MainType, MainView, Marker, MediaId, MediaRef,
-    ShowcaseItem, Theme, TimelineEvent, TimelineLayout,
+    Attachment, CaseStudy, Detail, Fact, Feedback, Filter, InteractiveFrame, ItemColors, MainType,
+    MainView, Marker, MediaId, MediaRef, ShowKind, ShowcaseItem, ShowcaseStyle, Theme,
+    TimelineEvent, TimelineLayout, WelcomeDesign,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -74,6 +75,8 @@ fn picture(id: MediaId) -> MediaRef {
         headline: String::new(),
         caption: String::new(),
         voice_over: None,
+        title: String::new(),
+        rotate: 0,
         map: None,
     }
 }
@@ -116,6 +119,8 @@ fn welcome(all: &Value, frame: &mut InteractiveFrame, media: MediaLookup) {
                 headline: text(s, "headline"),
                 caption: text(s, "body"),
                 voice_over: None,
+                title: String::new(),
+                rotate: 0,
                 map: None,
             })
         })
@@ -195,9 +200,15 @@ fn showcase(
                 vec![Attachment::Video {
                     chapters: Vec::new(),
                     auto_advance: false,
+                    title: String::new(),
+                    description: String::new(),
                 }]
             };
             ShowcaseItem {
+                text: String::new(),
+                picture_focus: Default::default(),
+                cover_rotate: 0,
+                more_filters: Vec::new(),
                 id: part_id(n, ix),
                 cover: cover.and_then(media),
                 filter: i["filter"]
@@ -210,7 +221,15 @@ fn showcase(
                     body: text(i, "body"),
                     media: gallery,
                     attachments,
-                    layer: Vec::new(),
+                    facts: list(i, "facts")
+                        .iter()
+                        .map(|f| Fact {
+                            label: text(f, "label"),
+                            value: text(f, "value"),
+                        })
+                        .filter(|f| !f.value.is_empty())
+                        .collect(),
+                    ..Detail::default()
                 },
             }
         })
@@ -259,20 +278,194 @@ fn build(all: &Value, theme: &Theme, media: MediaLookup) -> Vec<BuiltinTemplate>
         true,
         blank(MainType::Showcase),
     ));
-    let wanted = list(&all["template_mapping"], "showcase");
-    for (n, key) in (102u128..).zip(wanted.iter().filter_map(Value::as_str)) {
+    // The ids of the first three are the ones their templates have always had.
+    use ShowcaseStyle::{Carousel, Folders, Grid, Strips};
+    for (n, key, style, kind) in [
+        (102, "what-we-do", Folders, "Folders"),
+        (103, "selected-work", Grid, "Grid"),
+        (105, "selected-work", Strips, "Strips"),
+        (107, "selected-work", Carousel, "Carousel"),
+        (104, "our-clients", Grid, "Showcase"),
+    ] {
         let source = by_id(all, "showcases", key);
         let mut frame = blank(MainType::Showcase);
         frame.heading = text(source, "title");
         frame.subtitle = text(source, "subtitle");
         welcome(all, &mut frame, media);
-        let (filters, items) = showcase(n, source, theme, media);
+        let (filters, mut items) = showcase(n, source, theme, media);
+        frame.showcase.style = style;
+        if style == Folders {
+            // Coloured folders, as folders are; each section becomes its discipline.
+            frame.item_colors = ItemColors::Palette;
+            for (item, raw) in items.iter_mut().zip(list(source, "items")) {
+                let points: Vec<String> = text(raw, "subtitle")
+                    .split(", ")
+                    .map(|p| format!("• {p}"))
+                    .collect();
+                item.text = std::mem::replace(&mut item.detail.title, text(raw, "tab"));
+                item.detail.subtitle = String::new();
+                item.detail.body = format!("{}\n\n{}", points.join("\n"), item.detail.body);
+            }
+        } else {
+            for item in &mut items {
+                item.text = item.detail.subtitle.clone();
+            }
+        }
         frame.extras.video = items.iter().any(|i| !i.detail.attachments.is_empty());
         frame.main = MainView::Showcase { filters, items };
-        let name = format!("Showcase · {}", text(source, "title"));
+        let name = format!("{kind} · {}", text(source, "title"));
         out.push(template(n, name, false, frame));
     }
+    out.push(template(
+        108,
+        "White Tusker · Case studies".into(),
+        false,
+        case_studies(theme, media),
+    ));
+    out.push(template(
+        109,
+        "White Tusker · Feedback".into(),
+        false,
+        feedback_wall(theme, media),
+    ));
+    for (n, design, name) in [
+        (110, WelcomeDesign::Spotlight, "Spotlight"),
+        (111, WelcomeDesign::Split, "Split"),
+        (112, WelcomeDesign::Together, "Together"),
+    ] {
+        out.push(template(
+            n,
+            format!("White Tusker · Welcome – {name}"),
+            false,
+            welcome_screen(n, design, theme, media),
+        ));
+    }
     out
+}
+
+/// The three case studies, from the selected work: what the content already says, nothing made up.
+fn case_studies(theme: &Theme, media: MediaLookup) -> InteractiveFrame {
+    let all = content();
+    let source = by_id(&all, "showcases", "selected-work");
+    let (_, items) = showcase(108, source, theme, media);
+    // Title, client, location, approach and the start of the solution in the source text.
+    let wanted = [
+        (
+            "Collins Aerospace Experience Centre",
+            "Collins Aerospace",
+            "BSF Campus, Yelahanka, Bengaluru",
+            "Designed from concept to execution.",
+        ),
+        (
+            "Digital twin, Jamshedpur plant",
+            "Tata Steel",
+            "Jamshedpur",
+            "",
+        ),
+        (
+            "Immersive real estate platform",
+            "White Tusker product",
+            "",
+            "",
+        ),
+    ];
+    let items = wanted
+        .iter()
+        .filter_map(|(title, client, location, approach)| {
+            let mut item = items.iter().find(|i| i.detail.title == *title)?.clone();
+            let body = std::mem::take(&mut item.detail.body);
+            let mut case = CaseStudy {
+                client: (*client).into(),
+                location: (*location).into(),
+                approach: (*approach).into(),
+                solution: body.strip_prefix(approach).unwrap_or(&body).trim().into(),
+                ..CaseStudy::default()
+            };
+            case.clamp();
+            item.filter = None;
+            item.text = String::new();
+            item.detail.subtitle = String::new();
+            item.detail.facts = Vec::new();
+            item.detail.attachments = Vec::new();
+            item.detail.case = case;
+            Some(item)
+        })
+        .collect();
+    let mut frame = InteractiveFrame::new(MainType::Showcase, 1920, 1080, theme.clone());
+    frame.showcase.kind = ShowKind::CaseStudies;
+    frame.heading = "Case studies".into();
+    frame.subtitle = text(source, "subtitle");
+    welcome(&all, &mut frame, media);
+    frame.main = MainView::Showcase {
+        filters: Vec::new(),
+        items,
+    };
+    frame
+}
+
+/// Six cards that are plainly placeholders, for real words to replace.
+fn feedback_wall(theme: &Theme, media: MediaLookup) -> InteractiveFrame {
+    let mut frame = InteractiveFrame::new(MainType::Showcase, 1920, 1080, theme.clone());
+    frame.showcase.kind = ShowKind::Feedback;
+    frame.heading = "What our clients say".into();
+    welcome(&content(), &mut frame, media);
+    let items = (0..6)
+        .map(|ix| ShowcaseItem {
+            id: part_id(109, ix),
+            cover: None,
+            filter: None,
+            more_filters: Vec::new(),
+            text: String::new(),
+            picture_focus: Default::default(),
+            cover_rotate: 0,
+            detail: Detail {
+                title: "Client name".into(),
+                said: Feedback {
+                    designation: "Designation".into(),
+                    company: "Company".into(),
+                    words: "Your client's words appear here.".into(),
+                },
+                ..Detail::default()
+            },
+        })
+        .collect();
+    frame.main = MainView::Showcase {
+        filters: Vec::new(),
+        items,
+    };
+    frame
+}
+
+/// A welcome screen with one guest still to be named.
+fn welcome_screen(
+    n: u128,
+    design: WelcomeDesign,
+    theme: &Theme,
+    media: MediaLookup,
+) -> InteractiveFrame {
+    let mut frame = InteractiveFrame::new(MainType::Showcase, 1920, 1080, theme.clone());
+    frame.showcase.kind = ShowKind::Welcome;
+    frame.idle.off = true;
+    frame.welcome.design = design;
+    if design != WelcomeDesign::Together {
+        // The first picture of the welcome loop.
+        frame.welcome.background =
+            url(&content()["welcome_loop"]["slides"][0]["media"]).and_then(media);
+    }
+    frame.main = MainView::Showcase {
+        filters: Vec::new(),
+        items: vec![ShowcaseItem {
+            id: part_id(n, 0),
+            cover: None,
+            filter: None,
+            more_filters: Vec::new(),
+            text: String::new(),
+            picture_focus: Default::default(),
+            cover_rotate: 0,
+            detail: Detail::default(),
+        }],
+    };
+    frame
 }
 
 /// Every built-in template in the given look, in the order they are listed.
@@ -332,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn two_plain_nine_timelines_and_three_showcases_with_stable_ids() {
+    fn every_built_in_template_with_stable_ids() {
         let (a, b) = (all(), all());
         let names: Vec<&str> = a.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(
@@ -349,9 +542,16 @@ mod tests {
                 "Branches · How we work",
                 "Wave · How we work",
                 "Plain showcase",
-                "Showcase · What we do",
-                "Showcase · Selected work",
+                "Folders · What we do",
+                "Grid · Selected work",
+                "Strips · Selected work",
+                "Carousel · Selected work",
                 "Showcase · Our clients",
+                "White Tusker · Case studies",
+                "White Tusker · Feedback",
+                "White Tusker · Welcome – Spotlight",
+                "White Tusker · Welcome – Split",
+                "White Tusker · Welcome – Together",
             ]
         );
         assert!(a.iter().zip(&b).all(|(x, y)| x.id == y.id));
@@ -434,7 +634,7 @@ mod tests {
     #[test]
     fn showcases_have_filters_galleries_logos_and_an_empty_video_slot() {
         let built = all();
-        let MainView::Showcase { filters, items } = &named(&built, "Showcase · Selected work").main
+        let MainView::Showcase { filters, items } = &named(&built, "Grid · Selected work").main
         else {
             panic!("not a showcase")
         };
@@ -457,6 +657,29 @@ mod tests {
         };
         assert_eq!(items.len(), 22);
         assert!(items.iter().all(|i| i.cover.is_some()));
+    }
+
+    #[test]
+    fn case_studies_and_feedback_invent_nothing() {
+        let built = all();
+        let frame = named(&built, "White Tusker · Case studies");
+        assert_eq!(frame.showcase.kind, ShowKind::CaseStudies);
+        let MainView::Showcase { items, .. } = &frame.main else {
+            panic!("not a showcase")
+        };
+        assert_eq!(items.len(), 3);
+        for i in items {
+            let case = &i.detail.case;
+            assert!(!case.client.is_empty() && !case.solution.is_empty());
+            assert!(case.results.is_empty() && case.quote.is_empty() && case.challenge.is_empty());
+            assert!(i.cover.is_some() && !i.detail.media.is_empty());
+        }
+        let MainView::Showcase { items, .. } = &named(&built, "White Tusker · Feedback").main
+        else {
+            panic!("not a showcase")
+        };
+        assert_eq!(items.len(), 6);
+        assert!(items.iter().all(|i| i.detail.title == "Client name"));
     }
 
     #[test]

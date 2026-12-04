@@ -26,6 +26,8 @@ enum Showing {
     Logo(Uuid),
     Icon(Uuid),
     Table(Uuid),
+    /// Its settings are all in the panel on the right.
+    Touch,
     Several,
 }
 
@@ -866,6 +868,7 @@ pub fn Toolbar(ed: DEd, picking: RwSignal<Option<Target>>) -> impl IntoView {
                 ElementKind::Logo => Showing::Logo(e.id),
                 ElementKind::Icon { .. } => Showing::Icon(e.id),
                 ElementKind::Table { .. } => Showing::Table(e.id),
+                ElementKind::Touch(_) => Showing::Touch,
             },
             _ => Showing::Several,
         }
@@ -879,12 +882,13 @@ pub fn Toolbar(ed: DEd, picking: RwSignal<Option<Target>>) -> impl IntoView {
         Showing::Logo(id) => transparency(ed, Memo::new(move |_| ed.element(id))).into_any(),
         Showing::Icon(id) => icon_tools(ed, id),
         Showing::Table(id) => table_tools(ed, id),
+        Showing::Touch => ().into_any(),
         Showing::Several => several_tools(ed),
     };
     view! {
         <div class="fx-toolbar dc-toolbar" role="toolbar" aria-label="Settings for what is selected">
             {tools}
-            <Show when=move || { showing.get() != Showing::Page }>{move || animation(ed)}</Show>
+            <Show when=move || { !matches!(showing.get(), Showing::Page | Showing::Touch) }>{move || animation(ed)}</Show>
         </div>
     }
 }

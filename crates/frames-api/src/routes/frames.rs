@@ -273,6 +273,13 @@ pub async fn create(
     .bind(content)
     .fetch_one(&s.pool)
     .await?;
+    // Built-in templates are not rows, so this notes only saved ones.
+    if let Some(template) = req.template_id {
+        sqlx::query("UPDATE templates SET used_at = now() WHERE id = $1")
+            .bind(template)
+            .execute(&s.pool)
+            .await?;
+    }
     Ok((StatusCode::CREATED, Json(row)))
 }
 

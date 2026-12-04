@@ -35,6 +35,7 @@ pub fn AttachmentView(
     #[prop(into)] heading: String,
     on_close: Callback<()>,
 ) -> impl IntoView {
+    let description = attachment.words().1.to_string();
     let body = match attachment {
         Attachment::Map {
             image,
@@ -45,8 +46,9 @@ pub fn AttachmentView(
         Attachment::Video {
             chapters,
             auto_advance,
+            ..
         } => view! { <VideoView chapters auto_advance /> }.into_any(),
-        Attachment::Touchpoints { image, points } => {
+        Attachment::Touchpoints { image, points, .. } => {
             view! { <TouchpointsView image points /> }.into_any()
         }
     };
@@ -58,6 +60,7 @@ pub fn AttachmentView(
                 </button>
                 <h2>{heading}</h2>
             </div>
+            {(!description.is_empty()).then(|| view! { <p class="attach-desc">{description}</p> })}
             <div class="attach-body">{body}</div>
         </div>
     }
@@ -357,10 +360,14 @@ mod tests {
         let video = |chapters| Attachment::Video {
             chapters,
             auto_advance: false,
+            title: String::new(),
+            description: String::new(),
         };
         let touch = |image| Attachment::Touchpoints {
             image,
             points: vec![],
+            title: String::new(),
+            description: String::new(),
         };
         let (none, film) = (MediaId::default(), MediaId::from_u128(7));
         let mut list = vec![

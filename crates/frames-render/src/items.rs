@@ -1,4 +1,6 @@
-use frames_core::{Detail, Filter, FilterId, ItemId, MainView, Marker, MediaId, TimelineLayout};
+use frames_core::{
+    Detail, Filter, FilterId, ItemId, MainView, Marker, MediaId, PictureFocus, TimelineLayout,
+};
 
 /// A timeline event or showcase item, reduced to what the views need.
 #[derive(Clone)]
@@ -8,12 +10,33 @@ pub struct Item {
     pub tag: String,
     pub cover: Option<MediaId>,
     pub filter: Option<FilterId>,
+    /// Showcase only: the filters it is in besides `filter`, and what a filled picture keeps.
+    pub more_filters: Vec<FilterId>,
+    pub focus: PictureFocus,
+    /// The turn of a card picture that is not among the detail pictures.
+    pub turn: u16,
     pub detail: Detail,
     /// Timeline only: what the marker shows and the short text under the title.
     pub marker: Marker,
     pub text: String,
     /// Which item colour this item has (see `Theme::sequence`).
     pub colour: u32,
+}
+
+impl Item {
+    /// Whether a filter shows it; no filter shows everything.
+    pub(crate) fn is_in(&self, wanted: Option<FilterId>) -> bool {
+        wanted.is_none_or(|w| self.filter == Some(w) || self.more_filters.contains(&w))
+    }
+
+    /// How far the card's picture is turned.
+    pub(crate) fn cover_turn(&self) -> u16 {
+        self.detail
+            .media
+            .iter()
+            .find(|m| Some(m.id) == self.cover)
+            .map_or(self.turn, |m| m.rotate)
+    }
 }
 
 /// The timeline style of a main view (Cards for a showcase).
@@ -43,6 +66,9 @@ pub fn items_of(main: &MainView) -> (bool, Vec<Filter>, Vec<Item>) {
                     },
                     cover: e.detail.media.first().map(|m| m.id),
                     filter: e.filter,
+                    more_filters: Vec::new(),
+                    focus: PictureFocus::default(),
+                    turn: 0,
                     detail: e.detail.clone(),
                     marker: e.marker.clone(),
                     text: e.text.clone(),
@@ -58,9 +84,12 @@ pub fn items_of(main: &MainView) -> (bool, Vec<Filter>, Vec<Item>) {
                     tag: String::new(),
                     cover: i.cover.or_else(|| i.detail.media.first().map(|m| m.id)),
                     filter: i.filter,
+                    more_filters: i.more_filters.clone(),
+                    focus: i.picture_focus,
+                    turn: i.cover_rotate,
                     detail: i.detail.clone(),
                     marker: Marker::default(),
-                    text: String::new(),
+                    text: i.text.clone(),
                     colour: 0,
                 })
                 .collect();

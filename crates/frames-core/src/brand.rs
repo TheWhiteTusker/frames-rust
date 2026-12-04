@@ -290,6 +290,8 @@ impl ThemeDef {
         let d = Theme::default();
         let font = |own: &str, brands: &str| if own.is_empty() { brands } else { own }.to_string();
         ResolvedTheme {
+            // The server fills in the name: a core brand has none.
+            brand_name: String::new(),
             background: self.background.resolve(brand, &d.background),
             surface: self.surface.resolve(brand, &d.surface),
             text: self.text.resolve(brand, &d.text),

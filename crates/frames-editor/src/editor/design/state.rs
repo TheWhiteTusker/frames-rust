@@ -9,9 +9,11 @@ use crate::{
     api,
     editor::state::{doc_url, follow, queue_content, send_content, Save, TemplateMode},
 };
-use frames_core::{DesignFrame, Element, ElementKind, Page, ShapeKind, LINE_SPACING};
+use frames_core::{DesignFrame, Element, ElementKind, Page, ShapeKind, Touch, LINE_SPACING};
+use frames_render::PageTouches;
 use frames_render::{MediaKinds, Press};
 use leptos::{prelude::*, task::spawn_local, wasm_bindgen::JsCast};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 const GROUP_MS: f64 = 1000.0;
@@ -132,6 +134,50 @@ impl Preset {
             Rect::new((w - bw) / 2.0, (h - bh) / 2.0, bw, bh),
         );
         e
+    }
+}
+
+/// Where every touchpoint is, to tell which ones a change moved.
+fn touch_places(f: &DesignFrame) -> HashMap<Uuid, (f32, f32)> {
+    f.pages
+        .iter()
+        .flat_map(|p| &p.elements)
+        .filter(|e| matches!(e.kind, ElementKind::Touch(_)))
+        .map(|e| (e.id, (e.x, e.y)))
+        .collect()
+}
+
+/// A touchpoint that was moved or added pins to what is under it now; the rest stay on their
+/// elements, wherever those have gone.
+fn settle_touches(f: &mut DesignFrame, before: &HashMap<Uuid, (f32, f32)>) {
+    let size = (f.width, f.height);
+    for page in &mut f.pages {
+        let moved: Vec<Uuid> = page
+            .elements
+            .iter()
+            .filter(|e| matches!(e.kind, ElementKind::Touch(_)))
+            .filter(|e| before.get(&e.id) != Some(&(e.x, e.y)))
+            .map(|e| e.id)
+            .collect();
+        for id in moved {
+            // A copy is the newest on its page.
+            if !before.contains_key(&id) {
+                let touches = PageTouches::of(page);
+                let next = touches.iter().map(|t| t.order).max().unwrap_or(0) + 1;
+                if let Some(ElementKind::Touch(t)) = page
+                    .elements
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                    .map(|e| &mut e.kind)
+                {
+                    if touches.iter().filter(|o| o.order == t.order).count() > 1 {
+                        t.order = next;
+                    }
+                }
+            }
+            page.pin_touch(id, size);
+        }
+        page.follow_pins(size);
     }
 }
 
@@ -288,7 +334,11 @@ impl DEd {
 
     /// A change that is saved but is not an Undo step of its own (while dragging or typing).
     pub fn live(&self, change: impl FnOnce(&mut DesignFrame)) {
-        self.frame.update(change);
+        self.frame.update(|f| {
+            let before = touch_places(f);
+            change(f);
+            settle_touches(f, &before);
+        });
         self.touch();
     }
 
@@ -461,6 +511,27 @@ impl DEd {
         if text {
             self.fit_text(vec![id]);
         }
+    }
+
+    /// A new touchpoint in the middle of the page; it pins to whatever is under it.
+    pub fn add_touch(&self) {
+        let (w, h) = self.frame.with_untracked(|f| (f.width, f.height));
+        let touch = Touch {
+            order: self.page_now(|_, p| {
+                PageTouches::of(p)
+                    .iter()
+                    .map(|t| t.order)
+                    .max()
+                    .unwrap_or(0)
+                    + 1
+            }),
+            ..Touch::default()
+        };
+        let side = touch.px() as f32 * w.min(h) as f32 / 1080.0;
+        let mut e = Element::new(ElementKind::Touch(Box::new(touch)));
+        (e.w, e.h) = (side / w as f32 * 100.0, side / h as f32 * 100.0);
+        (e.x, e.y) = (50.0 - e.w / 2.0, 50.0 - e.h / 2.0);
+        self.put(e);
     }
 
     /// Add from a panel: in the middle, or centred on a point in the frame's pixels.

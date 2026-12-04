@@ -5,14 +5,16 @@
 use crate::caret::{double_press, set_press, Press};
 use crate::{
     edit::{edit_ctx, EditCtx, EditText, NodePath},
-    media::MediaView,
+    media::Turned,
     stage::css_safe,
+    touch::{pin_at, spot, TouchMark, TouchPopup},
 };
 use frames_core::{
-    Align, ContentScale, LayerItem, LayerKind, LayerShape, TextSize, TextStyle, Theme,
+    number_among, touches, Align, ContentScale, LayerItem, LayerKind, LayerShape, TextSize,
+    TextStyle, Theme, TouchPin,
 };
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use uuid::Uuid;
 
 /// What the drawn screens share: the brand's look, the type scale and the styles of typed text.
@@ -197,26 +199,41 @@ fn content(
             view! { <div class="ly-text" style=css>{words}</div> }.into_any()
         }
         LayerKind::Image { media } => match media {
-            Some(id) => view! { <MediaView id=*id class="ly-img" /> }.into_any(),
+            Some(id) => view! { <Turned id=*id rotate=item.rotate class="ly-img" /> }.into_any(),
             None => edit
                 .map(|_| view! { <div class="ly-empty">"Choose a picture"</div> })
                 .into_any(),
         },
+        // Drawn by the layer itself: it is placed by its middle and opens a popup.
+        LayerKind::Touch(_) => ().into_any(),
         LayerKind::Logo => match theme.logo {
-            Some(id) => view! { <MediaView id class="ly-img" /> }.into_any(),
+            Some(id) => view! { <Turned id rotate=item.rotate class="ly-img" /> }.into_any(),
             None => edit
                 .map(|_| view! { <div class="ly-empty">"This brand has no logo"</div> })
                 .into_any(),
         },
         LayerKind::Shape { shape, ink } => {
             let fill = css_safe(theme.ink(*ink).unwrap_or(&theme.accent));
+            let unit = look.scale.unit;
+            let border = match item.border {
+                0 => String::new(),
+                n => format!(
+                    ";border:{:.1}px solid {}",
+                    f64::from(3u32 << (n.min(3) - 1)) * unit,
+                    css_safe(theme.ink(item.border_ink).unwrap_or(&theme.accent)),
+                ),
+            };
+            let radius = item.radius.map_or_else(
+                || "var(--radius)".to_string(),
+                |r| format!("{:.1}px", f64::from(r) * unit),
+            );
             match shape {
                 LayerShape::Rect => view! {
-                    <div class="ly-shape" style=format!("background:{fill};border-radius:var(--radius)")></div>
+                    <div class="ly-shape" style=format!("background:{fill};border-radius:{radius}{border}")></div>
                 }
                 .into_any(),
                 LayerShape::Circle => view! {
-                    <div class="ly-shape" style=format!("background:{fill};border-radius:50%")></div>
+                    <div class="ly-shape" style=format!("background:{fill};border-radius:50%{border}")></div>
                 }
                 .into_any(),
                 LayerShape::Line => {
@@ -273,6 +290,54 @@ pub(crate) fn Layer(
     // Where the dragged item is now; the content only changes when it is let go.
     let live = RwSignal::new(None::<(Uuid, Box4)>);
     let guides = RwSignal::new((None::<f32>, None::<f32>));
+    // The touchpoint whose popup is open: one at a time.
+    let open = RwSignal::new(None::<Uuid>);
+    // Where pinned touchpoints are now; `None` while their element is not on the screen.
+    let spots = RwSignal::new(BTreeMap::<Uuid, Option<(f32, f32, f32)>>::new());
+    let pinned: Vec<(Uuid, TouchPin)> = items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            LayerKind::Touch(t) => t.pin.clone().map(|p| (i.id, p)),
+            _ => None,
+        })
+        .collect();
+    let touch_ids = StoredValue::new(
+        items
+            .iter()
+            .filter(|i| matches!(i.kind, LayerKind::Touch(_)))
+            .map(|i| i.id)
+            .collect::<Vec<_>>(),
+    );
+    // What a touchpoint is on can move at any time (a track, a turning card), so it is followed.
+    if cfg!(target_arch = "wasm32") && !pinned.is_empty() {
+        let follow_pins = move || {
+            let Some(el) = area.try_get_untracked().flatten() else {
+                return;
+            };
+            let now: BTreeMap<_, _> = pinned
+                .iter()
+                .filter_map(|(id, pin)| {
+                    let found = spot(&el, pin);
+                    // A free item that was deleted leaves its touchpoint where it was.
+                    (found.is_some() || !pin.to.starts_with("layer:")).then_some((*id, found))
+                })
+                .collect();
+            if spots.try_with_untracked(|s| *s != now) == Some(true) {
+                spots.set(now);
+            }
+        };
+        // Once as soon as it is drawn, so a redraw does not show them out of place.
+        let first = follow_pins.clone();
+        Effect::new(move |_| {
+            if area.get().is_some() {
+                let first = first.clone();
+                request_animation_frame(first);
+            }
+        });
+        if let Ok(handle) = set_interval_with_handle(follow_pins, Duration::from_millis(33)) {
+            on_cleanup(move || handle.clear());
+        }
+    }
 
     let begin =
         move |e: &web_sys::PointerEvent, id: Uuid, at: Box4, corner: Option<(bool, bool)>| {
@@ -338,7 +403,14 @@ pub(crate) fn Layer(
         let Some(ctx) = edit else { return };
         if d.moved {
             if let Some((id, to)) = live.get_untracked() {
-                ctx.on_layer_rect.run((id, to));
+                if touch_ids.with_value(|t| t.contains(&id)) {
+                    let pin = area
+                        .get_untracked()
+                        .and_then(|el| pin_at(&el, to[0], to[1], id));
+                    ctx.on_touch_moved.run((id, to, pin));
+                } else {
+                    ctx.on_layer_rect.run((id, to));
+                }
             }
         } else if d.corner.is_none() {
             let word = double_press(d.id.as_u128());
@@ -359,23 +431,78 @@ pub(crate) fn Layer(
     let views = items
         .iter()
         .enumerate()
+        // A touchpoint with nothing to open yet is left off screens.
+        .filter(|(_, item)| {
+            edit.is_some() || !matches!(&item.kind, LayerKind::Touch(t) if t.is_empty())
+        })
         .map(|(i, item)| {
             let id = item.id;
             let at = [item.x, item.y, item.w, item.h];
             let under = behind(&items, i, &look.theme, &screen);
-            let inner = content(item, &under, &look, width, height, edit);
+            let touch = match &item.kind {
+                LayerKind::Touch(t) => Some(t.as_ref().clone()),
+                _ => None,
+            };
+            let is_touch = touch.is_some();
+            let inner = match touch {
+                None => content(item, &under, &look, width, height, edit),
+                Some(t) => {
+                    let number = number_among(touches(&items), &t);
+                    let name = if t.label.trim().is_empty() {
+                        "Open touchpoint".to_string()
+                    } else {
+                        t.label.clone()
+                    };
+                    let mark = view! {
+                        <TouchMark touch=t number theme=look.theme.as_ref().clone() unit=look.scale.unit />
+                    };
+                    match edit {
+                        Some(_) => mark.into_any(),
+                        None => view! {
+                            <button type="button" class="tp-btn" aria-label=name
+                                on:click=move |e| { e.stop_propagation(); open.set(Some(id)) }>
+                                {mark}
+                            </button>
+                        }
+                        .into_any(),
+                    }
+                }
+            };
+            // Only the content fades: the outline and corners stay clear.
+            let inner = match item.transparency.min(90) {
+                0 => inner,
+                t => view! {
+                    <div class="ly-fade" style=format!("opacity:{:.2}", 1.0 - f32::from(t) / 100.0)>
+                        {inner}
+                    </div>
+                }
+                .into_any(),
+            };
             let place = move || {
-                let [x, y, w, h] = live.get().filter(|(l, _)| *l == id).map_or(at, |(_, b)| b);
-                format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
+                let dragged = live.get().filter(|(l, _)| *l == id).map(|(_, b)| b);
+                if !is_touch {
+                    let [x, y, w, h] = dragged.unwrap_or(at);
+                    return format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%");
+                }
+                let (x, y, k) = match (dragged, spots.with(|s| s.get(&id).copied())) {
+                    (Some(b), _) => (b[0], b[1], 1.0),
+                    (None, Some(Some(found))) => found,
+                    (None, Some(None)) => return "display:none".to_string(),
+                    (None, None) => (at[0], at[1], 1.0),
+                };
+                format!("left:{x}%;top:{y}%;transform:translate(-50%,-50%) scale({k:.3})")
             };
             // Where it is now, so a second drag before a redraw starts from the right place.
             let now = move || {
+                let followed = spots.with_untracked(|s| s.get(&id).copied().flatten());
                 live.get_untracked()
                     .filter(|(l, _)| *l == id)
-                    .map_or(at, |(_, b)| b)
+                    .map(|(_, b)| b)
+                    .or_else(|| followed.map(|(x, y, _)| [x, y, 0.0, 0.0]))
+                    .unwrap_or(at)
             };
             let selected = move || edit.is_some_and(|c| c.layer.get() == Some(id));
-            let handles = edit.map(|_| {
+            let handles = edit.filter(|_| !is_touch).map(|_| {
                 move || {
                     selected().then(|| {
                         [
@@ -397,9 +524,41 @@ pub(crate) fn Layer(
                     })
                 }
             });
+            // The small bar beside the selected item.
+            let tools = edit.map(|ctx| {
+                move || {
+                    (selected() && ctx.editing.get() != Some(NodePath::Layer(id))).then(|| {
+                        view! {
+                            <div
+                                class="tl2-toolbar ly-bar"
+                                class:ly-below=move || { now()[1] < 14.0 }
+                                role="toolbar"
+                                aria-label="Item"
+                                on:pointerdown=|e| e.stop_propagation()
+                                on:click=|e| e.stop_propagation()
+                            >
+                                <button type="button" title="Duplicate (Ctrl+D)" aria-label="Duplicate"
+                                    on:click=move |_| ctx.on_duplicate.run(NodePath::Layer(id))>
+                                    "⧉"
+                                </button>
+                                <button type="button" title="Delete (Del)" aria-label="Delete"
+                                    on:click=move |_| ctx.on_delete.run(NodePath::Layer(id))>
+                                    "🗑"
+                                </button>
+                                <button type="button" title="More" aria-label="More" aria-haspopup="menu"
+                                    on:click=move |e| ctx.on_layer_menu.run((id, e.client_x().into(), e.client_y().into()))>
+                                    "⋯"
+                                </button>
+                            </div>
+                        }
+                    })
+                }
+            });
             view! {
                 <div
                     class="ly-item"
+                    class:ly-touch=is_touch
+                    data-pin=(!is_touch).then(|| format!("layer:{id}"))
                     class:ly-editable=edit.is_some()
                     class:ly-selected=selected
                     data-layer=edit.map(|_| id.to_string())
@@ -414,6 +573,7 @@ pub(crate) fn Layer(
                 >
                     {inner}
                     {handles}
+                    {tools}
                 </div>
             }
         })
@@ -429,10 +589,27 @@ pub(crate) fn Layer(
         }
     });
 
+    let popup = {
+        let items = items.clone();
+        let look = look.clone();
+        move || {
+            let item = items.iter().find(|i| Some(i.id) == open.get())?;
+            let LayerKind::Touch(t) = &item.kind else {
+                return None;
+            };
+            Some(view! {
+                <TouchPopup touch=t.as_ref().clone() theme=look.theme.as_ref().clone() unit=look.scale.unit
+                    tall={height > width}
+                    on_close=Callback::new(move |()| open.set(None)) />
+            })
+        }
+    };
+
     view! {
         <div class="ly" node_ref=area on:pointermove=follow on:pointerup=finish on:pointercancel=finish>
             {views}
             {lines}
+            {popup}
         </div>
     }
     .into_any()
@@ -456,6 +633,15 @@ pub const CSS: &str = r#"
 .ly-ne{right:-12px;top:-12px;cursor:nesw-resize}
 .ly-sw{left:-12px;bottom:-12px;cursor:nesw-resize}
 .ly-se{right:-12px;bottom:-12px;cursor:nwse-resize}
+/* In the editor the items take the pointer before anything underneath; elsewhere it passes through. */
+.ly:has(.ly-editable){z-index:300}
+.ly-fade{width:100%;height:100%}
+/* Touchpoints sit over everything, and are pressed wherever the layer itself is passed through. */
+.ly:has(.ly-touch){z-index:300}
+.ly-touch{pointer-events:auto;border-radius:50%}
+.stage .tp-btn{display:flex;padding:0;border:0;background:none;min-width:0;min-height:0;cursor:pointer;border-radius:50%}
+.ly-bar.tl2-toolbar{top:auto;bottom:calc(100% + 18px);width:max-content}
+.ly-bar.tl2-toolbar.ly-below{bottom:auto;top:calc(100% + 18px)}
 .ly-guide{position:absolute;background:var(--accent);pointer-events:none}
 .ly-guide-x{top:0;bottom:0;width:3px;margin-left:-1.5px}
 .ly-guide-y{left:0;right:0;height:3px;margin-top:-1.5px}

@@ -15,6 +15,8 @@ pub enum Sel {
     Item(Uuid),
     /// An item's attachment, by its position in the item's list.
     Attach(Uuid, usize),
+    /// A photo, video or map, by its position in the item's pictures.
+    Media(Uuid, usize),
 }
 
 /// Provided when the editor is open on a template instead of a frame: it saves to the template.
@@ -270,12 +272,18 @@ impl Editor {
         self.sel.set(sel);
     }
 
+    /// The selection, without following it.
+    pub fn sel_now(&self) -> Sel {
+        self.sel.get_untracked()
+    }
+
     /// The selection as it stands now, falling back to the main view if its target is gone.
     pub fn valid_sel(&self) -> Sel {
         let sel = self.sel.get();
         let ok = self.frame.with(|f| match sel {
             Sel::Item(id) => model::items(f).iter().any(|(i, _)| *i == id),
             Sel::Attach(id, n) => model::detail(f, id).is_some_and(|d| n < d.attachments.len()),
+            Sel::Media(id, i) => model::detail(f, id).is_some_and(|d| i < d.media.len()),
             _ => true,
         });
         if ok {

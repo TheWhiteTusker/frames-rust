@@ -1,12 +1,13 @@
 //! Drawing Design frames: pages of text, pictures, video and shapes. The thumbnail, the editor
 //! canvas and the player all draw elements with the same functions.
 
+use crate::touch::{TouchMark, TouchPopup};
 use crate::MarkerIcon;
 use crate::{
     media::{media_url, MediaKinds},
     stage::{css_safe, theme_vars, Stage},
 };
-use frames_core::{contrast_ratio, contrast_text, Borders, Cell, Table};
+use frames_core::{contrast_ratio, contrast_text, number_among, Borders, Cell, Table, Touch};
 use frames_core::{
     Align, DesignFrame, Element, ElementKind, Interaction, Motion, Page, ShapeKind, Theme,
     Transition,
@@ -18,6 +19,7 @@ use leptos::{
 };
 use send_wrapper::SendWrapper;
 use std::time::Duration;
+use uuid::Uuid;
 
 pub const CSS: &str = r#"
 .dz-page{position:absolute;inset:0;overflow:hidden;background:var(--bg);color:var(--on-bg)}
@@ -304,6 +306,13 @@ pub fn design_content(
             view! { <div class="dz-icon" style=style><MarkerIcon id=name.clone() /></div> }
                 .into_any()
         }
+        ElementKind::Touch(t) => {
+            let (number, unit) = use_context::<PageTouches>().map_or((1, 1.0), |page| {
+                (page.0.with(|all| number_among(all.iter(), t)), page.1)
+            });
+            view! { <TouchMark touch=t.as_ref().clone() number theme=theme.clone() unit /> }
+                .into_any()
+        }
         ElementKind::Logo => match theme.logo {
             Some(id) => view! {
                 <img class="dz-media" src=media_url(id) alt="" draggable="false" style="object-fit:contain" />
@@ -356,17 +365,82 @@ fn entrance(motion: Motion) -> Option<&'static str> {
     }
 }
 
+/// A page's touchpoints, for their numbers, and the frame's pixels per 1080 of its short side.
+#[derive(Clone, Copy)]
+pub struct PageTouches(pub Signal<Vec<Touch>>, pub f64);
+
+impl PageTouches {
+    pub fn of(page: &Page) -> Vec<Touch> {
+        page.elements
+            .iter()
+            .filter_map(|e| match &e.kind {
+                ElementKind::Touch(t) => Some(t.as_ref().clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// The frame's pixels per 1080 of its short side, for whatever draws its pages.
+#[derive(Clone, Copy)]
+struct DesignUnit {
+    unit: f64,
+    /// Taller than wide.
+    tall: bool,
+}
+
+fn unit_of(width: u32, height: u32) -> DesignUnit {
+    DesignUnit {
+        unit: f64::from(width.min(height)) / 1080.0,
+        tall: height > width,
+    }
+}
+
+/// Provided by the player: a popup is open, so the page stays.
+#[derive(Clone, Copy)]
+struct Held(RwSignal<bool>);
+
 /// One page, filling the stage it is placed in. `live` lets videos play and animations run.
 #[component]
 pub fn DesignPage(page: Page, theme: Theme, #[prop(optional)] live: bool) -> impl IntoView {
     let kinds = use_context::<MediaKinds>().unwrap_or_default();
     let style = design_page_style(&page, &theme);
     let background = design_background(&page, &kinds, live);
+    let (unit, tall) = use_context::<DesignUnit>().map_or((1.0, false), |u| (u.unit, u.tall));
+    provide_context(PageTouches(Signal::stored(PageTouches::of(&page)), unit));
+    // The touchpoint whose popup is open: one at a time.
+    let open = RwSignal::new(None::<Uuid>);
+    let held = use_context::<Held>().filter(|_| live);
+    if let Some(held) = held {
+        Effect::new(move |_| held.0.set(open.get().is_some()));
+        on_cleanup(move || {
+            held.0.try_set(false);
+        });
+    }
+    let popup = {
+        let elements = page.elements.clone();
+        let theme = theme.clone();
+        move || {
+            let e = elements.iter().find(|e| Some(e.id) == open.get())?;
+            let ElementKind::Touch(t) = &e.kind else {
+                return None;
+            };
+            Some(view! {
+                // A swipe in the popup does not turn the page.
+                <div on:pointerdown=|e| e.stop_propagation() on:pointerup=|e| e.stop_propagation()>
+                    <TouchPopup touch=t.as_ref().clone() theme=theme.clone() unit tall
+                        on_close=Callback::new(move |()| open.set(None)) />
+                </div>
+            })
+        }
+    };
     let elements = page
         .elements
         .iter()
         .enumerate()
         .filter(|(_, e)| !e.hidden)
+        // A touchpoint with nothing to open yet is left off screens.
+        .filter(|(_, e)| !live || !matches!(&e.kind, ElementKind::Touch(t) if t.is_empty()))
         .map(|(i, e)| {
             let behind = page.colour_behind(i, &theme);
             let inner = design_content(e, &theme, behind.as_deref(), live, false);
@@ -375,12 +449,31 @@ pub fn DesignPage(page: Page, theme: Theme, #[prop(optional)] live: bool) -> imp
                 Some(class) => view! { <div class=class>{inner}</div> }.into_any(),
                 None => inner,
             };
+            let id = e.id;
+            let inner = match &e.kind {
+                ElementKind::Touch(t) if live => {
+                    let name = if t.label.trim().is_empty() {
+                        "Open touchpoint".to_string()
+                    } else {
+                        t.label.clone()
+                    };
+                    view! {
+                        <button type="button" class="tp-btn" aria-label=name
+                            on:pointerdown=|e| e.stop_propagation()
+                            on:click=move |e| { e.stop_propagation(); open.set(Some(id)) }>
+                            {inner}
+                        </button>
+                    }
+                    .into_any()
+                }
+                _ => inner,
+            };
             view! { <div class="dz-el" style=design_box_style(e) data-id=e.id.to_string()>{inner}</div> }
         })
         .collect_view();
     view! {
         <div class="dz-page" style=style>
-            {background} {elements}
+            {background} {elements} {popup}
         </div>
     }
 }
@@ -395,6 +488,7 @@ pub fn Letterbox(
     #[prop(optional)] inert: bool,
     children: Children,
 ) -> impl IntoView {
+    provide_context(unit_of(width, height));
     let vars = theme_vars(&theme);
     let area = NodeRef::<html::Div>::new();
     let size = RwSignal::new((0.0f64, 0.0f64));
@@ -530,6 +624,9 @@ pub fn DesignPlayer(frame: DesignFrame, #[prop(optional)] kinds: MediaKinds) -> 
         page_secs,
         ..
     } = frame;
+    provide_context(unit_of(width, height));
+    let held = RwSignal::new(false);
+    provide_context(Held(held));
     let seconds: Vec<u64> = pages
         .iter()
         .map(|p| u64::from(p.secs.unwrap_or(page_secs)))
@@ -551,20 +648,31 @@ pub fn DesignPlayer(frame: DesignFrame, #[prop(optional)] kinds: MediaKinds) -> 
         Effect::new(move |_| {
             let secs = seconds.get(at.get()).copied().unwrap_or(8);
             stop();
+            if held.get() {
+                return;
+            }
             timer.set_value(set_timeout_with_handle(next, Duration::from_secs(secs)).ok());
         });
         on_cleanup(stop);
     }
-    window_event_listener(leptos::ev::keydown, move |e| match e.key().as_str() {
-        "ArrowRight" | "PageDown" => {
+    let remote = interaction == Interaction::Remote;
+    window_event_listener(leptos::ev::keydown, move |e| {
+        // A popup takes the keys; on a remote, the arrows reach the page's touchpoints first.
+        if crate::remote::touch_key(&e, remote) {
             e.prevent_default();
-            next();
+            return;
         }
-        "ArrowLeft" | "PageUp" => {
-            e.prevent_default();
-            prev();
+        match e.key().as_str() {
+            "ArrowRight" | "PageDown" => {
+                e.prevent_default();
+                next();
+            }
+            "ArrowLeft" | "PageUp" => {
+                e.prevent_default();
+                prev();
+            }
+            _ => {}
         }
-        _ => {}
     });
 
     // Swipe left or right to change page.

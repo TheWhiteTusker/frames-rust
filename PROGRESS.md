@@ -419,3 +419,58 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   apps built. Not checked on screen; the user must restart the server.
 - **2026-12-04:** brand cards smaller (320 px wide, 170 px preview, logo up to 44 px). CSS only; editor built.
 - **2026-12-04:** fixed: mouse-dragging in Design still stopped at the page edges (reported done earlier, was not). Editor tests, fmt, clippy pass; editor built. Not checked on screen.
+- **2026-12-04:** editor tweaks: Edit | Preview above the canvas; "Body", no "When tapped"; attachment
+  titles, descriptions, preview popup and rotation (`MediaRef.title/rotate`; no migration); "+ Add" stays;
+  Cards and Tab cards text no longer cut (line counts are estimated). Tests, fmt, clippy pass; both web
+  apps built. Not checked on screen; the user must restart the server. "Budget mode" renamed and permanent.
+- **2026-12-04:** "Design" shown as "DIY", items as "sections"; hover label; bigger section toolbar and
+  "+"; one Attachments row (Photo, Video, Map, Touchpoints; video chapters can no longer be added); left
+  panel click brings the section into view. Tests, fmt, clippy pass; both web apps built. Not checked on
+  screen. J: was full: removed the temporary build caches `target/verify` and `target/chk` (56 GB).
+- **2026-12-04:** showcase styles Grid, Carousel, Strips, Wheel, Folders (`frames-render/src/showcase.rs`), switched in the
+  toolbar; Key facts, QR code (`qrcode` crate), Related, short line, several filters; Strips fill exception in CLAUDE.md.
+  Built-in showcase templates are now Folders, Strips, Wheel, Carousel, Grid, Our clients. No migration, dev data not touched.
+  Tests (core, render, editor, api), fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen; the user
+  must restart the server.
+- **2026-12-04:** Folders fixes: clicking a card picture on the canvas opens Change / Rotate / Remove (new `cover_rotate`);
+  Folders has two body boxes (bullet lines = left, the rest = right; same stored `body`, no migration); empty-space click closes
+  a folder; section bar sits beside its tab. Wheel removed from the showcase picker and templates (saved "wheel" loads as
+  Carousel; none on dev, read only). Tests, fmt, clippy pass; both web apps built. Not checked on screen; restart needed.
+- **2026-12-04:** free-hand items (Interactive): drawn over content and take the pointer first; toolbar and right panel show
+  controls per kind (new `LayerItem` rotate, transparency, border, radius; no migration); small bar beside the selected item;
+  Paste only on Ctrl+V and right-click. Tests, fmt, clippy pass; both web apps built. Not checked on screen; restart needed.
+- **2026-12-04:** Interactive editor: one place per control (rule added to CLAUDE.md). Toolbar: text formatting and style
+  controls only; picture, logo, shape, section settings (incl. Marker, card picture) in the right panel; one Rotate button.
+  Editor tests, fmt, clippy pass; editor built. Not checked on screen.
+- **2026-12-04:** Sections sidebar is an accordion listing each section's attachments (thumbnail or icon, title; drag to reorder
+  pictures); new `Sel::Media` keeps sidebar, right panel and screens bar in step; right panel shows only the selected
+  attachment's settings. Tests, fmt, clippy pass; both web apps built. Not checked on screen.
+- **2026-12-04:** four batches: Delete section only on floating bar / right-click (bar also on the details screen); Strips are a
+  draggable row (fifth-width, open 60%, one back arrow, no filters); save status as text; peek panels close at once; your
+  templates first by last use (**migration 0017**, applies at next start; backup `backups/before-template-used.sql`); wizard
+  preview popup, note, portrait shape; carousel chevrons. Tests, fmt, clippy pass; both web apps built. Not checked on screen.
+- **2026-12-04:** fixes from testing: no hover panels; no floating bar on sections (Duplicate/Delete under the thumbnails);
+  empty click deselects; zoomed canvas scrolls to the track with the bar; Strips back button, no fades, hint above the bar;
+  one chevron button for pictures (carousel side arrows hidden); QR code and Related removed (fields kept, `qrcode` dropped);
+  portrait wizard preview and `?size` kept current. Core, editor, render tests, fmt, clippy (native, wasm) pass; both web
+  apps built. Not checked on screen.
+- **2026-12-04:** open strip too zoomed in: smaller type (heading 40, sub 22, body 21 at 1080), smaller numbers (48), no empty
+  top row, wider pictures column. Render tests, fmt, clippy pass; both web apps built. Not checked on screen.
+- **2026-12-04:** touchpoints, part 1 of 2 (`frames-core/src/touch.rs`, `frames-render/src/touch.rs`, `editor/touch.rs`): markers in
+  Interactive (+ Add) and DIY (Elements), pinning, right-panel settings, Text and Pictures popup, old attachments converted on
+  load (dev has one, empty; read only). No migration. **Part 2 left:** Video, Magnify, Map, remote/keyboard. Tests, fmt, clippy
+  pass; both web apps built. Not checked on screen; restart needed.
+- **2026-12-04:** touchpoints part 2: popup holds optional text and/or picture, video and map slides; Magnify gone; sizes
+  XS/S/M (existing markers now S); remote/keyboard; markers pin to round timeline markers. Resizable side panels in both
+  editors (`editor/edges.rs`, localStorage). **Case studies batch not done: its text never arrived.** No migration, no data
+  change. Tests (core, render, editor, api), fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen;
+  restart needed.
+- **2026-12-04:** fixed: touchpoints were invisible in Preview and on screens (`stage.rs` did not load the touch styles). Render tests,
+  fmt, clippy pass; player built. Not checked on screen; Ctrl+F5 is enough.
+- **2026-12-04:** popup auto-close waits while its video plays. Case studies (wheel) and Feedback (wall, local QR via `qrcode`) added as
+  kinds of showcase (`ShowcaseLook.kind`; DB main_type stays showcase, no migration): `frames-core/src/cases.rs`,
+  `frames-render/src/cases.rs`, grouped in +New and Templates, two built-in templates (Challenge, Results, Quote left empty).
+  Tests (core, render, editor, api), fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen; restart needed.
+- **2026-12-04:** case studies: split view (wheel 45% left, or along the bottom; the case opens beside it, × or 60 s returns), no
+  separate screen; no arrows on screen, upright cards, few cards repeated, band for the progress bar. Feedback cards got a floating
+  bar (Duplicate, Delete, ⋯). Render and editor tests, fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen.

@@ -98,6 +98,12 @@ fn scale_of(el: &web_sys::Element) -> f64 {
     }
 }
 
+/// Where a drag puts the track, in design pixels. The pointer moves in screen pixels, and `scale`
+/// is the size of one design pixel on screen (Fit, 50% and 100% each have their own).
+fn dragged_to(start: f64, from: f64, at: f64, scale: f64) -> f64 {
+    start + (from - at) / scale
+}
+
 fn wanted(playing: Option<Playing>) -> Option<ItemId> {
     playing.and_then(|p| p.target.try_get_untracked().flatten())
 }
@@ -114,6 +120,9 @@ pub(crate) fn Panner(
     marks: Vec<(ItemId, f64)>,
     class: &'static str,
     style: String,
+    /// Extra length the track has just now, such as an opened strip.
+    #[prop(optional)]
+    grow: Option<Signal<f64>>,
     children: Children,
 ) -> impl IntoView {
     let edit = edit_ctx();
@@ -122,14 +131,22 @@ pub(crate) fn Panner(
     } else {
         None
     };
-    let max = (track_len - view_len).max(0.0);
+    // How far the track can be moved.
+    let limit = move || (track_len + grow.map_or(0.0, |g| g.get_untracked()) - view_len).max(0.0);
+    // The same, for what has to be redrawn when the track grows.
+    let shown_limit = move || {
+        if let Some(g) = grow {
+            g.track();
+        }
+        limit()
+    };
     let pos = match (edit, playing) {
         (Some(ctx), _) => ctx.scroll,
         (None, Some(p)) => p.pos,
         _ => RwSignal::new(0.0),
     };
-    if pos.get_untracked() > max {
-        pos.set(max);
+    if pos.get_untracked() > limit() {
+        pos.set(limit());
     }
     let dragged = playing.map_or_else(|| RwSignal::new(false), |p| p.dragged);
 
@@ -141,7 +158,7 @@ pub(crate) fn Panner(
     let centres: Vec<f64> = marks.iter().map(|m| m.1).collect();
 
     if let Some(ctx) = edit {
-        ctx.extent.set((max, view_len));
+        ctx.extent.set((limit(), view_len));
         // Bring an item chosen elsewhere (the tree, a new item) into view, once per choice.
         let marks = marks.clone();
         Effect::new(move |_| {
@@ -156,14 +173,14 @@ pub(crate) fn Panner(
             let now = pos.get_untracked();
             let margin = 180.0 * unit;
             if c < now + margin || c > now + view_len - margin {
-                pos.set((c - view_len / 2.0).clamp(0.0, max));
+                pos.set((c - view_len / 2.0).clamp(0.0, limit()));
             }
         });
     }
 
     // The clock behind momentum, gliding to a focused item, and Auto-play.
     if edit.is_some() || playing.is_some() {
-        let stops = auto_stops(&centres, view_len, max);
+        let stops = auto_stops(&centres, view_len, limit());
         let short_wait = (centres.len() as f64 * 2.0).max(8.0);
         // Which stop Auto-play is heading for or resting on, and the rest left there.
         let tour = StoredValue::new((0usize, AUTO_DWELL));
@@ -181,11 +198,11 @@ pub(crate) fn Panner(
                 let auto = playing.is_some_and(|p| p.auto.try_get_untracked() == Some(true));
                 match state {
                     Motion::Fling(vel) => {
-                        let (next, vel) = fling_step(now, vel, max, FRAME_SECS);
+                        let (next, vel) = fling_step(now, vel, limit(), FRAME_SECS);
                         pos.set(next);
-                        let inside = next >= -0.5 && next <= max + 0.5;
+                        let inside = next >= -0.5 && next <= limit() + 0.5;
                         if inside && vel.abs() < 8.0 {
-                            pos.set(next.clamp(0.0, max));
+                            pos.set(next.clamp(0.0, limit()));
                             motion.set_value(Motion::Rest);
                         } else {
                             motion.set_value(Motion::Fling(vel));
@@ -205,7 +222,7 @@ pub(crate) fn Panner(
                         let to = marks_for_clock
                             .iter()
                             .find(|m| m.0 == id)
-                            .map_or(0.0, |m| (m.1 - view_len / 2.0).clamp(0.0, max));
+                            .map_or(0.0, |m| (m.1 - view_len / 2.0).clamp(0.0, limit()));
                         if (to - now).abs() > 0.5 {
                             let step = AUTO_SPEED * unit * FRAME_SECS;
                             pos.set(if to > now {
@@ -231,7 +248,7 @@ pub(crate) fn Panner(
                                 (now - step).max(to)
                             });
                         } else if rest > 0.0 {
-                            let rest = if max <= 0.0 && rest == AUTO_DWELL {
+                            let rest = if limit() <= 0.0 && rest == AUTO_DWELL {
                                 short_wait
                             } else {
                                 rest
@@ -279,39 +296,40 @@ pub(crate) fn Panner(
             format!("transform:translate3d({:.1}px,0,0)", -at)
         }
     };
-    let hints = playing.is_some() && max > 0.0;
-    let before = move || hints && pos.get() > 2.0;
-    let after = move || hints && pos.get() < max - 2.0;
-    let share = (view_len / track_len.max(1.0)).clamp(0.08, 1.0);
+    let hints = playing.is_some() && (limit() > 0.0 || grow.is_some());
+    let before = move || hints && shown_limit() > 0.0 && pos.get() > 2.0;
+    let after = move || hints && pos.get() < shown_limit() - 2.0;
     let thumb = move || {
+        let max = shown_limit();
+        let share = (view_len / (view_len + max).max(1.0)).clamp(0.08, 1.0);
         let at = (pos.get() / max.max(1.0)).clamp(0.0, 1.0);
         format!(
-            "width:{:.2}%;left:{:.2}%",
+            "width:{:.2}%;left:{:.2}%;opacity:{}",
             share * 100.0,
-            at * (1.0 - share) * 100.0
+            at * (1.0 - share) * 100.0,
+            u8::from(max > 0.0)
         )
     };
 
-    let can = max > 0.0;
     view! {
         <div
             node_ref=el
             class=format!("pan {class}")
             class:pan-vertical=vertical
-            class:pan-can=can
+            class:pan-can=move || { shown_limit() > 0.0 }
             class:pan-grabbing=move || grabbing.get()
             style=style
             on:pointerdown=move |e| {
                 swallow_click.set_value(false);
                 motion.set_value(Motion::Rest);
-                if max <= 0.0 || (e.pointer_type() == "mouse" && e.button() != 0) {
+                if limit() <= 0.0 || (e.pointer_type() == "mouse" && e.button() != 0) {
                     return;
                 }
                 let on_control = e
                     .target()
                     .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
                     .is_some_and(|t| {
-                        t.closest(".tl2-typing, .tl2-toolbar, .tlx-tb, .tl2-plus, .tlx-add, input")
+                        t.closest(".tl2-typing, .tl2-toolbar, .tlx-tb, .tl2-plus, .tlx-add, .strip-detail, input")
                             .ok()
                             .flatten()
                             .is_some()
@@ -358,7 +376,7 @@ pub(crate) fn Panner(
                 p.last = at;
                 p.last_ms = now;
                 press.set_value(Some(p));
-                pos.set(rubber(p.start + (p.from - at) / scale, max));
+                pos.set(rubber(dragged_to(p.start, p.from, at, scale), limit()));
             }
             on:pointerup=move |e| end_press(e.time_stamp())
             on:pointercancel=move |e| end_press(e.time_stamp())
@@ -378,7 +396,15 @@ pub(crate) fn Panner(
             }
             on:wheel=move |e| {
                 let Some(view) = el.get_untracked() else { return };
-                if max <= 0.0 || (edit.is_none() && playing.is_none()) {
+                if limit() <= 0.0 || (edit.is_none() && playing.is_none()) {
+                    return;
+                }
+                // An opened strip scrolls its own words.
+                if e
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|t| t.closest(".strip-detail").ok().flatten().is_some())
+                {
                     return;
                 }
                 let (dx, dy) = (e.delta_x(), e.delta_y());
@@ -386,10 +412,10 @@ pub(crate) fn Panner(
                 e.prevent_default();
                 motion.set_value(Motion::Rest);
                 dragged.set(true);
-                pos.set((pos.get_untracked() + delta / scale_of(&view)).clamp(0.0, max));
+                pos.set((pos.get_untracked() + delta / scale_of(&view)).clamp(0.0, limit()));
             }
             on:focusin=move |e| {
-                if !playing.is_some_and(|p| p.remote) || max <= 0.0 {
+                if !playing.is_some_and(|p| p.remote) || limit() <= 0.0 {
                     return;
                 }
                 let (Some(view), Some(target)) = (
@@ -405,7 +431,7 @@ pub(crate) fn Panner(
                     (t.x() + t.width() / 2.0) - (v.x() + v.width() / 2.0)
                 };
                 let to = pos.get_untracked() + off / scale_of(&view);
-                motion.set_value(Motion::Glide(to.clamp(0.0, max)));
+                motion.set_value(Motion::Glide(to.clamp(0.0, limit())));
             }
         >
             <div class="pan-track" style=track_style>
@@ -454,6 +480,17 @@ pub const CSS: &str = r#"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drag_moves_the_track_with_the_pointer_at_every_zoom() {
+        // A 3840 px wide frame shown at Fit (a quarter), 50% and 100%.
+        for scale in [0.25, 0.5, 1.0] {
+            // The pointer crosses a tenth of the picture: the track moves a tenth of the frame.
+            let across = 3840.0 * scale / 10.0;
+            let to = dragged_to(100.0, 900.0, 900.0 - across, scale);
+            assert!((to - 484.0).abs() < 1e-9, "{scale}: {to}");
+        }
+    }
 
     #[test]
     fn dragging_past_an_end_gives_way_only_a_little() {

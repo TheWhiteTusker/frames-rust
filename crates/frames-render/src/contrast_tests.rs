@@ -7,19 +7,21 @@
 //! another that does not contain it. `every_text_colour_comes_from_its_background` covers the
 //! style sheets of the parts not drawn here.
 
+use crate::showcase::ShowState;
 use crate::{
     items::{items_of, layout_of},
     stage::theme_vars,
     views::{Browse, Idle, ItemDetail},
 };
 use frames_core::{
-    contrast_ratio, InteractiveFrame, ItemColors, MainType, MainView, Theme, TimelineLayout,
+    contrast_ratio, InteractiveFrame, ItemColors, MainType, MainView, ShowKind, ShowcaseStyle,
+    Theme, TimelineLayout, WelcomeDesign,
 };
 use leptos::{prelude::*, tachys::view::RenderHtml};
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc};
 
-const SHEETS: [&str; 7] = [
+const SHEETS: [&str; 11] = [
     crate::views::CSS,
     crate::timeline::CSS,
     crate::styled::CSS,
@@ -27,6 +29,10 @@ const SHEETS: [&str; 7] = [
     crate::mapview::CSS,
     crate::video::CSS,
     crate::layer::CSS,
+    crate::showcase::CSS,
+    crate::touch::CSS,
+    crate::cases::CSS,
+    crate::welcome::CSS,
 ];
 
 // ---- The brands, as they are set up today -------------------------------------------------------
@@ -93,7 +99,11 @@ fn frame(theme: &Theme, layout: Option<TimelineLayout>, colours: ItemColors) -> 
         .collect();
     let detail = |i: u32| {
         json!({"title": format!("Title {i}"), "subtitle": format!("Subtitle {i}"),
-               "body": "A longer text.\n\nAnd a second paragraph."})
+               "body": "A longer text.\n\nAnd a second paragraph.",
+               "said": {"words": "What they said", "designation": "Role", "company": "Firm"},
+               "case": {"client": "Client", "challenge": "Hard", "approach": "Careful",
+                        "solution": "Done", "results": [{"value": "4", "label": "things"}],
+                        "quote": "Good", "quote_by": "Someone"}})
     };
     let main_type = match layout {
         Some(_) => MainType::Timeline,
@@ -136,30 +146,44 @@ fn screens(frame: &InteractiveFrame) -> [(&'static str, String); 3] {
         (&frame.main, is_timeline),
         (MainView::Timeline { .. }, true) | (MainView::Showcase { .. }, false)
     ));
+    provide_context(frame.showcase.kind);
+    provide_context(frame.welcome.clone());
     let vars = theme_vars(&frame.theme);
     let wrap = |inner: String| format!("<div class=\"stage\" style=\"{vars}\">{inner}</div>");
+    let (filters, items) = (Arc::new(filters), Arc::new(items));
     let first = items[0].clone();
     let count = items.len();
-    let main = view! {
-        <Browse
-            is_timeline
-            title="The heading".to_string()
-            subtitle="The line under it".to_string()
-            filters=Arc::new(filters)
-            items=Arc::new(items)
-            filter=RwSignal::new(None)
-            on_open=Callback::new(|_: usize| {})
-            width=frame.width
-            height=frame.height
-            style=layout_of(&frame.main)
-            theme=frame.item_theme()
-        />
-    }
-    .to_html();
+    provide_context(ShowState::new());
+    let browse = || {
+        view! {
+            <Browse
+                is_timeline
+                title="The heading".to_string()
+                subtitle="The line under it".to_string()
+                filters=filters.clone()
+                items=items.clone()
+                filter=RwSignal::new(None)
+                on_open=Callback::new(|_: usize| {})
+                width=frame.width
+                height=frame.height
+                style=layout_of(&frame.main)
+                theme=frame.item_theme()
+                look=frame.showcase
+            />
+        }
+        .to_html()
+    };
+    let main = browse();
     let welcome = view! {
         <Idle slides=Vec::new() prompt="Touch here".to_string() logo=None tick=RwSignal::new(0) on_start=Callback::new(|()| {}) />
     }
     .to_html();
+    let case = (frame.showcase.kind == ShowKind::CaseStudies).then(|| {
+        let shows = ShowState::new();
+        shows.open.set(Some(0));
+        provide_context(shows);
+        browse()
+    });
     let detail = view! {
         <ItemDetail
             item=first
@@ -173,7 +197,7 @@ fn screens(frame: &InteractiveFrame) -> [(&'static str, String); 3] {
     [
         ("main", wrap(main)),
         ("welcome", wrap(welcome)),
-        ("detail", wrap(detail)),
+        ("detail", wrap(case.unwrap_or(detail))),
     ]
 }
 
@@ -596,16 +620,40 @@ fn every_text_on_every_screen_can_be_read() {
     let mut failed = Vec::new();
     let mut checked = 0;
     for (brand, theme) in brands() {
-        for layout in layouts.iter().copied().chain([None]) {
+        // Every timeline style, then the showcase in every one of its styles.
+        let showcases = ShowcaseStyle::ALL
+            .into_iter()
+            .chain([ShowcaseStyle::Wheel])
+            .map(|s| (None, s));
+        let timelines = layouts.iter().map(|l| (*l, ShowcaseStyle::Grid));
+        let kinds = [ShowKind::CaseStudies, ShowKind::Feedback, ShowKind::Welcome]
+            .map(|k| (None, ShowcaseStyle::Grid, k));
+        let all = timelines
+            .chain(showcases)
+            .map(|(l, s)| (l, s, ShowKind::Products));
+        for (layout, style, kind) in all.chain(kinds) {
             for colours in [
                 ItemColors::Single,
                 ItemColors::Palette,
                 ItemColors::Accent,
                 ItemColors::Tints,
             ] {
-                let frame = frame(&theme, layout, colours);
+                let mut frame = frame(&theme, layout, colours);
+                frame.showcase.style = style;
+                frame.showcase.kind = kind;
+                // The three welcome designs, spread over the colour settings.
+                frame.welcome.design = match colours {
+                    ItemColors::Single => WelcomeDesign::Spotlight,
+                    ItemColors::Palette => WelcomeDesign::Split,
+                    _ => WelcomeDesign::Together,
+                };
                 for (screen, html) in screens(&frame) {
                     let found = contrasts(&html, &rules);
+                    // The wall has no details screen.
+                    if matches!(kind, ShowKind::Feedback | ShowKind::Welcome) && screen == "detail"
+                    {
+                        continue;
+                    }
                     let title = if screen == "welcome" {
                         "Touch here"
                     } else {
@@ -617,9 +665,10 @@ fn every_text_on_every_screen_can_be_read() {
                     );
                     checked += found.len();
                     for (element, words, ratio) in found {
-                        if ratio < 4.5 {
+                        // The editor's grey hints for what is still empty; screens leave them out.
+                        if ratio < 4.5 && !element.contains("wl-hint") {
                             failed.push(format!(
-                                "{brand} · {layout:?} · {colours:?} · {screen}: \"{words}\" {element} = {ratio:.2}"
+                                "{brand} · {layout:?} {style:?} · {colours:?} · {screen}: \"{words}\" {element} = {ratio:.2}"
                             ));
                         }
                     }
@@ -669,12 +718,13 @@ fn the_accent_marks_labels_only_where_it_reads() {
 /// name a text colour of its own: it inherits, or takes the one that goes with a background.
 #[test]
 fn every_text_colour_comes_from_its_background() {
-    // Fixed pairs: white on the dark of the welcome pictures, picture arrows, video controls,
+    // Fixed pairs: white on the dark of the welcome pictures, video controls,
     // the swipe hint and the editor's toolbar.
     const ON_DARK: [&str; 7] = [
+        // Over its own 62% black shade.
+        ".stage .wl-spot",
         ".idle-words",
         ".idle.pictures .idle-prompt",
-        ".car-arrow",
         ".pan-hint",
         ".tl2-toolbar button",
         ".vid-",

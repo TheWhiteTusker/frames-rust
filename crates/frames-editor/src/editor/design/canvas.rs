@@ -748,7 +748,10 @@ fn Handles(v: Board) -> impl IntoView {
                     .filter(|e| {
                         let typing = ed.editing.get() == Some(id)
                             && !matches!(e.kind, ElementKind::Table { .. });
-                        !e.hidden && !e.locked && !typing
+                        !e.hidden
+                            && !e.locked
+                            && !typing
+                            && !matches!(e.kind, ElementKind::Touch(_))
                     })
                     .map(|e| handles_of(&e.kind))
             });
@@ -925,6 +928,14 @@ pub fn Canvas(
     };
     let overlay = v.overlay;
 
+    // Touchpoints are numbered among those of their page, and sized for the frame.
+    let unit = ed
+        .frame
+        .with_untracked(|f| f64::from(f.width.min(f.height)) / 1080.0);
+    provide_context(frames_render::PageTouches(
+        Signal::derive(move || ed.page_with(|_, p| frames_render::PageTouches::of(p))),
+        unit,
+    ));
     let ids = Memo::new(move |_| {
         ed.page_with(|_, p| p.elements.iter().map(|e| e.id).collect::<Vec<_>>())
     });

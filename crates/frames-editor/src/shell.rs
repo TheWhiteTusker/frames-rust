@@ -13,6 +13,10 @@ fn breadcrumb(path: &str) -> Vec<(String, Option<&'static str>)> {
     let first = parts.next().unwrap_or("");
     let second = parts.next().unwrap_or("");
     match (first, second) {
+        ("frames", "") => {
+            crumbs.push(("Frames".into(), Some("/frames")));
+            crumbs.push(("Your frames".into(), None));
+        }
         ("frames", "templates") => {
             crumbs.push(("Frames".into(), Some("/frames")));
             crumbs.push(("Templates".into(), None));
@@ -40,31 +44,76 @@ fn breadcrumb(path: &str) -> Vec<(String, Option<&'static str>)> {
     crumbs
 }
 
+/// "Frames" and the three pages under it. Open by default; the chevron closes it.
 #[component]
-fn NavItem(
-    href: &'static str,
-    icon: &'static str,
-    label: &'static str,
-    /// Paths that count as being in this section.
-    prefixes: &'static [&'static str],
-) -> impl IntoView {
+fn FramesGroup() -> impl IntoView {
+    let open = RwSignal::new(true);
     let location = use_location();
-    let active = move || {
+    let at = move |prefix: &str| {
         let path = location.pathname.get();
-        prefixes
-            .iter()
-            .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+        path == prefix || path.starts_with(&format!("{prefix}/"))
+    };
+    let sub =
+        move |href: &'static str, icon: &'static str, label: &'static str, active: Signal<bool>| {
+            view! {
+                <a
+                    class="fx-nav-item fx-nav-sub"
+                    href=href
+                    aria-current=move || active.get().then_some("page")
+                    title=label
+                >
+                    <Icon name=icon />
+                    <span class="fx-label">{label}</span>
+                </a>
+            }
+        };
+    view! {
+        <div class="fx-nav-group">
+            <a class="fx-nav-item" href="/frames" title="Frames">
+                <Icon name="frames" />
+                <span class="fx-label">"Frames"</span>
+            </a>
+            <button
+                type="button"
+                class="fx-icon-btn fx-nav-toggle"
+                class:closed=move || !open.get()
+                aria-label=move || if open.get() { "Close Frames" } else { "Open Frames" }
+                aria-expanded=move || open.get().to_string()
+                on:click=move |_| open.update(|o| *o = !*o)
+            >
+                <Icon name="chevron-right" />
+            </button>
+        </div>
+        <Show when=move || open.get()>
+            {sub("/frames/templates", "pages", "Templates", Signal::derive(move || at("/frames/templates")))}
+            {sub("/frames/brands", "brands", "Brands", Signal::derive(move || at("/frames/brands")))}
+            {sub(
+                "/frames",
+                "frames",
+                "Your frames",
+                Signal::derive(move || location.pathname.get() == "/frames" || at("/new") || at("/edit")),
+            )}
+        </Show>
+    }
+}
+
+/// The way back from the editor, in its own top bar: the frame's name follows it.
+#[component]
+pub fn EditorCrumbs(template: bool) -> impl IntoView {
+    let (href, label) = if template {
+        ("/frames/templates", "Templates")
+    } else {
+        ("/frames", "Your frames")
     };
     view! {
-        <a
-            class="fx-nav-item"
-            href=href
-            aria-current=move || active().then_some("page")
-            title=label
-        >
-            <Icon name=icon />
-            <span class="fx-label">{label}</span>
-        </a>
+        <nav class="fx-crumbs fx-crumbs-editor" aria-label="Breadcrumb">
+            <span>"Dashboard"</span>
+            <Icon name="chevron-right" />
+            <a href="/frames">"Frames"</a>
+            <Icon name="chevron-right" />
+            <a href=href>{label}</a>
+            <Icon name="chevron-right" />
+        </nav>
     }
 }
 
@@ -112,7 +161,7 @@ pub fn Shell(children: Children) -> impl IntoView {
                 </a>
                 <div class="fx-nav-label">"Navigation"</div>
                 <nav class="fx-nav" aria-label="Main">
-                    <NavItem href="/frames" icon="frames" label="Frames" prefixes=&["/frames", "/new", "/edit"] />
+                    <FramesGroup />
                 </nav>
                 <div class="fx-spacer"></div>
                 // TODO: real account details arrive with Nex sign-in.

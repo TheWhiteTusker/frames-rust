@@ -34,6 +34,7 @@ pub fn FramesRoutes() -> impl IntoView {
             <Route path=path!("/c/:company/*any") view=OldCompanyAddress />
             <Route path=path!("/companies") view=|| view! { <Redirect path="/frames/brands" /> } />
             <Route path=path!("/brands") view=|| view! { <Redirect path="/frames/brands" /> } />
+            <Route path=path!("/templates") view=|| view! { <Redirect path="/frames/templates" /> } />
             <Route path=path!("/media") view=|| view! { <Redirect path="/frames/media" /> } />
         </Routes>
     }

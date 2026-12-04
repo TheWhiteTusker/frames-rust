@@ -73,6 +73,9 @@ pub(crate) fn SlideVideo(
     #[prop(optional)]
     autoplay: bool,
     #[prop(optional)] on_ended: Option<Callback<()>>,
+    /// Degrees the picture is turned; the controls stay as they are.
+    #[prop(optional)]
+    rotate: u16,
 ) -> impl IntoView {
     // Videos wait to be asked. Only a running Auto-play, with nobody there to ask, starts one.
     let once = use_context::<PlayOnce>().filter(|p| p.running.get_untracked());
@@ -127,7 +130,10 @@ pub(crate) fn SlideVideo(
 
     view! {
         <div class="vid" node_ref=area>
-            <div class="vid-picture">
+            <div
+                class=format!("vid-picture {}", crate::media::turn_class(rotate))
+                style=format!("--turn:{rotate}deg")
+            >
                 <video
                     node_ref=video
                     src=first_frame(id)

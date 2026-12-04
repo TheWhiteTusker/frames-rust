@@ -5,6 +5,7 @@ use crate::{
     media::{MediaKinds, PlayOnce},
     pan::Playing,
     remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
+    showcase::ShowState,
     stage::Stage,
     views::{Browse, Idle, ItemDetail, SLIDE_SECS},
 };
@@ -107,8 +108,12 @@ pub fn Player(
         frame.height,
         frame.text_styles.clone(),
     ));
+    provide_context(frame.showcase.kind);
+    provide_context(frame.wall.clone());
+    provide_context(frame.welcome.clone());
     let background = frame.theme.background.clone();
     let browse_theme = frame.item_theme();
+    let look = frame.showcase;
 
     let InteractiveFrame {
         width,
@@ -150,7 +155,12 @@ pub fn Player(
     let plan = Arc::new(tour(
         &items,
         is_timeline,
-        autoplay_show_details,
+        // A feedback wall has no details screens to tour.
+        autoplay_show_details
+            && !matches!(
+                look.kind,
+                frames_core::ShowKind::Feedback | frames_core::ShowKind::Welcome
+            ),
         (idle.slides.len() as u32 * SLIDE_SECS as u32).max(8),
         &videos,
         !idle.off,
@@ -160,6 +170,33 @@ pub fn Player(
     let screen = RwSignal::new(plan[0].screen);
     let plan_ix = RwSignal::new(0usize);
     let left = RwSignal::new(plan[0].secs);
+
+    // Strips and folders open a section where it is.
+    let shows = ShowState::new();
+    provide_context(shows);
+
+    // A case study has no screen of its own: it opens beside the wheel.
+    let cases = look.kind == frames_core::ShowKind::CaseStudies;
+    let go = move |to: Screen| {
+        if !cases {
+            screen.set(to);
+            return;
+        }
+        let to = match to {
+            Screen::Detail(ix) => {
+                shows.at.set(ix as f64);
+                shows.open.set(Some(ix));
+                Screen::Main
+            }
+            other => {
+                shows.open.set(None);
+                other
+            }
+        };
+        if screen.get_untracked() != to {
+            screen.set(to);
+        }
+    };
 
     // A touch stops Auto-play until nobody has touched it for the idle timeout.
     let touched = RwSignal::new(false);
@@ -189,7 +226,8 @@ pub fn Player(
     });
     if auto {
         let ended = Callback::new(move |()| {
-            let on_item = matches!(screen.get_untracked(), Screen::Detail(_))
+            let on_item = (matches!(screen.get_untracked(), Screen::Detail(_))
+                || (cases && shows.open.get_untracked().is_some()))
                 && attach.get_untracked().is_none();
             if running.get_untracked() && on_item {
                 left.set(1);
@@ -214,7 +252,7 @@ pub fn Player(
                         plan_ix.set(next);
                         left.set(plan[next].secs);
                         attach.set(plan[next].attach);
-                        screen.set(plan[next].screen);
+                        go(plan[next].screen);
                     } else {
                         left.update(|l| *l -= 1);
                     }
@@ -223,6 +261,9 @@ pub fn Player(
                     if quiet_secs.get_untracked() >= timeout {
                         attach.set(None);
                         filter.set(None);
+                        shows.open.set(None);
+                        shows.attach.set(None);
+                        shows.at.set(0.0);
                         screen.set(rest);
                         // The next visitor starts at the beginning, with the hint.
                         pos.set(0.0);
@@ -259,6 +300,10 @@ pub fn Player(
     let back = move || {
         if attach.get_untracked().is_some() {
             attach.set(None);
+        } else if shows.attach.get_untracked().is_some() {
+            shows.attach.set(None);
+        } else if screen.get_untracked() == Screen::Main && shows.open.get_untracked().is_some() {
+            shows.open.set(None);
         } else {
             match screen.get_untracked() {
                 Screen::Detail(_) => screen.set(Screen::Main),
@@ -274,6 +319,11 @@ pub fn Player(
         quiet_secs.set(0);
         if auto {
             touched.set(true);
+        }
+        // An open popup takes the keys: Back closes it, left and right move its slides.
+        if crate::remote::popup_key(&e) {
+            e.prevent_default();
+            return;
         }
         if !remote {
             return;
@@ -308,6 +358,10 @@ pub fn Player(
         Effect::new(move |_| {
             screen.track();
             attach.track();
+            // Turning the wheel changes the open case study: the ring stays where it is.
+            if !cases {
+                shows.open.track();
+            }
             set_timeout(focus_first, Duration::from_millis(60));
         });
     }
@@ -324,7 +378,15 @@ pub fn Player(
         move || {
             let (own, under) = match screen.get() {
                 Screen::Idle => (welcome.clone(), over_welcome.clone()),
-                Screen::Main => (frame_layer.clone(), background.clone()),
+                // An open case study brings its own free-hand items.
+                Screen::Main => (
+                    cases
+                        .then(|| shows.open.get())
+                        .flatten()
+                        .and_then(|ix| items.get(ix))
+                        .map_or_else(|| frame_layer.clone(), |i| i.detail.layer.clone()),
+                    background.clone(),
+                ),
                 Screen::Detail(ix) => (
                     items
                         .get(ix)
@@ -382,6 +444,7 @@ pub fn Player(
                                 height
                                 style
                                 theme=browse_theme.clone()
+                                look
                                 animate=true
                             />
                         }
@@ -393,7 +456,7 @@ pub fn Player(
                                 // Previous and next move through the items the filter shows.
                                 let wanted = filter.get_untracked();
                                 let shown: Vec<usize> = (0..items.len())
-                                    .filter(|&i| wanted.is_none() || items[i].filter == wanted)
+                                    .filter(|&i| items[i].is_in(wanted))
                                     .collect();
                                 let place = shown
                                     .iter()

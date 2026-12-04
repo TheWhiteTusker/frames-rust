@@ -1,12 +1,10 @@
 //! The map dialog: search for a place, name it, and save the view as a picture in the item's media.
 //! The map itself is MapLibre, driven by `vendor/frames-map.js`.
 
-use super::{
-    fields::{Accept, MediaField},
-    state::Editor,
-};
+use super::fields::{Accept, MediaField};
 use crate::{api, dialogs::Modal};
-use frames_core::{MapPin, MapView, MediaRef};
+use frames_core::{MapPin, MapView, Theme};
+use frames_render::MediaKinds;
 use leptos::{
     html,
     prelude::*,
@@ -82,19 +80,18 @@ fn with_pins(mut view: MapView, words: &[MapPin], at: &[(f64, f64)]) -> MapView 
     view
 }
 
-/// A new map for an item, or (with `at`) the one at that place in its media.
+/// A new map, or (with `was`) a change to one. It is drawn in the frame's shape and colours.
 #[component]
 pub fn MapDialog(
-    ed: Editor,
-    item: Uuid,
-    at: Option<usize>,
+    was: Option<MapView>,
+    /// The frame's width, height and look.
+    frame: (u32, u32, Theme),
+    kinds: RwSignal<MediaKinds>,
+    /// The saved picture of the map, and the map itself.
+    on_save: Callback<(Uuid, MapView)>,
+    on_remove: Callback<()>,
     on_close: Callback<()>,
 ) -> impl IntoView {
-    let was: Option<MapView> = at.and_then(|i| {
-        ed.frame.with_untracked(|f| {
-            super::model::detail(f, item).and_then(|d| d.media.get(i)?.map.clone())
-        })
-    });
     let editing = was.is_some();
     let start = was.clone().unwrap_or_default();
 
@@ -113,9 +110,7 @@ pub fn MapDialog(
     let saving = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
 
-    let (width, height, theme) = ed
-        .frame
-        .with_untracked(|f| (f.width, f.height, f.theme.clone()));
+    let (width, height, theme) = frame;
     let options = json!({
         "frameWidth": width,
         "frameHeight": height,
@@ -254,26 +249,7 @@ pub fn MapDialog(
                     };
                     let at_now: Vec<_> = at_now.iter().map(|p| (p.lat, p.lon)).collect();
                     let view = with_pins(view, &pins.get_untracked(), &at_now);
-                    let old = at.and_then(|i| {
-                        ed.read_detail(item, |d| d.media.get(i).map(|m| m.id))
-                            .flatten()
-                    });
-                    if let Some(old) = old {
-                        ed.replaced_map(old, id);
-                    }
-                    ed.edit_detail("", item, |d| match at.and_then(|i| d.media.get_mut(i)) {
-                        Some(m) => {
-                            m.id = id;
-                            m.map = Some(view);
-                        }
-                        None => d.media.push(MediaRef {
-                            id,
-                            headline: String::new(),
-                            caption: String::new(),
-                            voice_over: None,
-                            map: Some(view),
-                        }),
-                    });
+                    on_save.run((id, view));
                     on_close.run(());
                 }
                 Err(e) => error.set(Some(e)),
@@ -281,11 +257,7 @@ pub fn MapDialog(
         });
     };
     let remove = move |_| {
-        ed.edit_detail("", item, |d| {
-            if let Some(i) = at.filter(|i| *i < d.media.len()) {
-                d.media.remove(i);
-            }
-        });
+        on_remove.run(());
         on_close.run(());
     };
 
@@ -396,7 +368,7 @@ pub fn MapDialog(
             {pin_text("Address", |p| &p.address, |p, v| p.address = v)}
             {pin_text("One line of text", |p| &p.line, |p, v| p.line = v)}
             <MediaField
-                kinds=ed.kinds
+                kinds
                 label="Photo (optional)"
                 accept=Accept::Image
                 value=Signal::derive(move || {
@@ -464,7 +436,7 @@ pub fn MapDialog(
                     {move || match (saving.get(), editing) {
                         (true, _) => "Saving…",
                         (false, true) => "Save map",
-                        (false, false) => "Add to item",
+                        (false, false) => "Add to section",
                     }}
                 </crate::ui::Button>
             </div>

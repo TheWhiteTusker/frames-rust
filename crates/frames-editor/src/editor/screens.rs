@@ -1,7 +1,11 @@
 //! The screens bar under the canvas: a picture of the welcome screen, the main view and each item's
 //! details. A click shows that screen for editing.
 
-use super::{model, state::Editor};
+use super::{
+    model,
+    state::{Editor, Sel},
+};
+use crate::icons::Icon;
 use frames_core::InteractiveFrame;
 use frames_render::{EditOff, MediaKinds, Still, StillScreen};
 use leptos::{html, prelude::*, wasm_bindgen::JsCast};
@@ -29,7 +33,14 @@ fn signature(f: &InteractiveFrame, screen: StillScreen) -> String {
             .unwrap_or_default();
     let own = match screen {
         StillScreen::Welcome => serde_json::to_string(&f.idle),
-        StillScreen::Main => serde_json::to_string(&(&f.main, &f.layer, &f.heading, &f.subtitle)),
+        StillScreen::Main => serde_json::to_string(&(
+            &f.main,
+            &f.layer,
+            &f.heading,
+            &f.subtitle,
+            &f.showcase,
+            &f.wall,
+        )),
         StillScreen::Detail(ix) => {
             let id = model::items(f).get(ix).map(|i| i.0);
             let detail = id.and_then(|id| model::detail(f, id));
@@ -48,6 +59,8 @@ pub fn ScreensBar(
     name: RwSignal<String>,
     #[prop(into)] current: Signal<StillScreen>,
     on_pick: Callback<StillScreen>,
+    on_duplicate: Callback<uuid::Uuid>,
+    on_delete: Callback<uuid::Uuid>,
 ) -> impl IntoView {
     let shot = RwSignal::new(ed.frame.get_untracked());
     let turn = StoredValue::new(0u32);
@@ -65,11 +78,23 @@ pub fn ScreensBar(
         );
     });
 
-    let count = Memo::new(move |_| ed.frame.with(|f| model::items(f).len()));
-    let main_name = ed.frame.with_untracked(|f| match f.main_type() {
-        frames_core::MainType::Timeline => "Timeline",
-        frames_core::MainType::Showcase => "Showcase",
+    let kind = ed.frame.with_untracked(|f| f.showcase.kind);
+    let count = Memo::new(move |_| {
+        if kind == frames_core::ShowKind::Feedback {
+            0
+        } else {
+            ed.frame.with(|f| model::items(f).len())
+        }
     });
+    let main_name = ed
+        .frame
+        .with_untracked(|f| match (f.main_type(), f.showcase.kind) {
+            (frames_core::MainType::Timeline, _) => "Timeline",
+            (_, frames_core::ShowKind::Products) => "Showcase",
+            (_, frames_core::ShowKind::CaseStudies) => "Wheel",
+            (_, frames_core::ShowKind::Feedback) => "Wall",
+            (_, frames_core::ShowKind::Welcome) => "Welcome screen",
+        });
     let bar = NodeRef::<html::Div>::new();
     // The current screen's picture is kept in view.
     Effect::new(move |_| {
@@ -106,23 +131,78 @@ pub fn ScreensBar(
             let kinds = ed.kinds.get();
             view! { <Thumb frame title kinds screen /> }
         };
-        view! {
+        // The selected section's screen is marked also while the canvas shows another.
+        let chosen = move || match (screen, ed.valid_sel()) {
+            (StillScreen::Detail(ix), Sel::Item(id) | Sel::Attach(id, _) | Sel::Media(id, _)) => {
+                ed.frame.with(|f| model::items(f).get(ix).map(|x| x.0)) == Some(id)
+            }
+            _ => false,
+        };
+        // A section's own buttons, under its thumbnail. Welcome and the main view have none.
+        let actions = match screen {
+            StillScreen::Detail(ix) => {
+                let id = move || {
+                    ed.frame
+                        .with_untracked(|f| model::items(f).get(ix).map(|x| x.0))
+                };
+                let act =
+                    move |icon: &'static str, label: &'static str, run: Callback<uuid::Uuid>| {
+                        view! {
+                            <button
+                                type="button"
+                                class="fx-strip-act"
+                                title=label
+                                aria-label=label
+                                on:click=move |_| {
+                                    if let Some(id) = id() {
+                                        run.run(id);
+                                    }
+                                }
+                            >
+                                <Icon name=icon />
+                            </button>
+                        }
+                    };
+                Some(view! {
+                    <span class="fx-strip-acts">
+                        {act("copy", "Duplicate section", on_duplicate)}
+                        {act("trash", "Delete section", on_delete)}
+                    </span>
+                })
+            }
+            _ => None,
+        };
+        let button = view! {
             <button
                 type="button"
                 role="tab"
                 class="fx-strip-item"
+                title=match screen {
+                    StillScreen::Detail(ix) => Some(format!("Section {}", ix + 1)),
+                    _ => None,
+                }
                 aria-selected=move || (current.get() == screen).to_string()
+                class:fx-strip-chosen=chosen
                 on:click=move |_| on_pick.run(screen)
             >
                 <span class="fx-strip-thumb" inert="">{picture}</span>
                 <span class="fx-strip-name">{label}</span>
             </button>
+        };
+        view! {
+            <div
+                class="fx-strip-cell"
+                class:on=move || current.get() == screen || chosen()
+            >
+                {button}
+                {actions}
+            </div>
         }
     };
 
     let tabs = move || {
         let details = (0..count.get())
-            .map(|ix| thumb(StillScreen::Detail(ix), format!("Details {}", ix + 1)))
+            .map(|ix| thumb(StillScreen::Detail(ix), format!("Section {}", ix + 1)))
             .collect_view();
         view! {
             {thumb(StillScreen::Welcome, "Welcome".to_string())}

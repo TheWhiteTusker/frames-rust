@@ -1,40 +1,20 @@
-//! The tab row at the top of Your frames, Templates and Brands. The tab is the address, so a
-//! refresh or a shared link lands on the same tab. "+ New" always starts the wizard.
+//! The button row at the top of Your frames, Templates and Brands. The pages themselves are in the
+//! left navigation. "+ New" always starts the wizard.
 
 use crate::icons::Icon;
 use leptos::prelude::*;
 
 #[component]
-pub fn FramesTabs(
-    /// `frames`, `templates` or `brands`.
-    active: &'static str,
+pub fn FramesActions(
     /// Where "+ New" goes: the wizard, with whatever the tab's filters can prefill.
     #[prop(optional, into)]
     new_href: Option<Signal<String>>,
-    /// On the Brands tab the button adds a company instead.
+    /// On the Brands page the button adds a company instead.
     #[prop(optional, into)]
     new_company: Option<Callback<()>>,
 ) -> impl IntoView {
-    let tab = move |id: &'static str, label: &'static str, href: &'static str| {
-        view! {
-            <a
-                class="fx-tab"
-                href=href
-                role="tab"
-                aria-selected=(active == id).to_string()
-                aria-current=(active == id).then_some("page")
-            >
-                {label}
-            </a>
-        }
-    };
     view! {
         <div class="fx-tabs-row">
-            <nav class="fx-tabs" role="tablist" aria-label="Frames">
-                {tab("brands", "Brands", "/frames/brands")}
-                {tab("templates", "Templates", "/frames/templates")}
-                {tab("frames", "Your frames", "/frames")}
-            </nav>
             {match (new_company, new_href) {
                 (Some(add), _) => {
                     view! {

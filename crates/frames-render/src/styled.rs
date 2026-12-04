@@ -3,17 +3,16 @@
 //! images work normally. All items are on one track; `pan` drags it.
 
 use crate::{
-    edit::{edit_ctx, EditCtx, EditText, Field, NodePath},
+    edit::{edit_ctx, EditText, Field, NodePath},
     icons::MarkerIcon,
     items::Item,
-    layouts::{group_shift, layout, PathKind, Rect, Shape, Side},
-    media::{MediaKinds, MediaView},
+    layouts::{group_shift, layout, LayoutPlan, PathKind, Rect, Shape, Side},
+    media::{MediaKinds, MediaView, Turned},
     pan::Panner,
     stage::accent_on,
-    timeline::ItemButtons,
 };
-use frames_core::{contrast_text, mix, FilterId, ItemId, Marker, Theme, TimelineLayout};
-use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
+use frames_core::{contrast_text, mix, text_lines, FilterId, Marker, Theme, TimelineLayout};
+use leptos::prelude::*;
 use std::sync::Arc;
 
 fn pos(r: &Rect) -> String {
@@ -98,24 +97,6 @@ fn marker_face(item: &Item, shape: Shape, m: &Rect) -> AnyView {
         .into_any()
 }
 
-/// The bar above a selected item: reorder, marker, gallery, duplicate, delete.
-#[component]
-fn StyledToolbar(
-    ctx: EditCtx,
-    id: ItemId,
-    ix: usize,
-    count: usize,
-    style: String,
-) -> impl IntoView {
-    view! {
-        <div class="tlx-tb" style=style on:click=|e| e.stop_propagation()>
-            <div class="tl2-toolbar" role="toolbar" aria-label="Item">
-                <ItemButtons ctx id index=ix count />
-            </div>
-        </div>
-    }
-}
-
 #[component]
 pub fn StyledTimeline(
     kind: TimelineLayout,
@@ -148,7 +129,6 @@ pub fn StyledTimeline(
     };
     let open = move |ix: usize| on_open.run(ix);
 
-    let total = items.len();
     let colours_for = colours.clone();
     let body = move || {
         let list = shown.get();
@@ -156,8 +136,13 @@ pub fn StyledTimeline(
         let mut plan = layout(kind, width, height, slice.len());
         // Where the whole line has no picture, a screen's tab cards are only as tall as text.
         let text_only = edit.is_none() && slice.iter().all(|(_, i)| i.cover.is_none());
-        if kind == TimelineLayout::TabCards && text_only {
-            plan.without_pictures();
+        // The card text is a step smaller where the cards cannot grow enough for it.
+        let mut smaller = false;
+        if kind == TimelineLayout::TabCards {
+            if text_only {
+                plan.without_pictures();
+            }
+            smaller = fit_tab_cards(&mut plan, items.iter());
         }
         let u = plan.unit;
         let colour_of = |slot: u32| colours_for[slot as usize % colours_for.len()].clone();
@@ -185,7 +170,6 @@ pub fn StyledTimeline(
         let (_, drop) = group_shift(kind, &plan, text_only);
         let mut markers = Vec::new();
         let mut texts = Vec::new();
-        let mut toolbars = Vec::new();
         let mut adds = Vec::new();
         for (i, ((ix, item), slot)) in slice.iter().zip(&plan.slots).enumerate() {
             let (ix, id) = (*ix, item.id);
@@ -227,6 +211,7 @@ pub fn StyledTimeline(
                     <button
                         class=shape_class
                         style=mstyle
+                        data-pin=format!("mark:{id}")
                         tabindex="-1"
                         data-nostop=""
                         aria-label=item.detail.title.clone()
@@ -239,6 +224,8 @@ pub fn StyledTimeline(
                 Some(ctx) => view! {
                     <div
                         class=shape_class
+                        data-pin=format!("mark:{id}")
+                        title=format!("Section {}", ix + 1)
                         class:tlx-selected=selected
                         class:tlx-hover=hovered
                         style=mstyle
@@ -285,7 +272,7 @@ pub fn StyledTimeline(
                 (tab_card && !(text_only && !plan.vertical)).then(|| match (cover, edit) {
                     (Some(id), _) => view! {
                         <div class="tlx-pic" style=pic_style.clone()>
-                            <MediaView id class="tlx-img" />
+                            <Turned id rotate=item.cover_turn() class="tlx-img" />
                         </div>
                     }
                     .into_any(),
@@ -351,7 +338,7 @@ pub fn StyledTimeline(
                     "tlx-text tlx-tabcard".to_string(),
                     format!(
                         "left:{:.1}px;top:{:.1}px;width:{:.1}px;{}:{:.1}px;padding-top:{:.1}px;\
-                         --i:{i}{}",
+                         --i:{i}{}{}",
                         card.x,
                         card.y,
                         card.w,
@@ -362,6 +349,15 @@ pub fn StyledTimeline(
                         },
                         card.h,
                         slot.text.y - card.y,
+                        if smaller {
+                            format!(
+                                ";--fs-card:{:.1}px;--fs-text:{:.1}px",
+                                32.0 * u * SMALLER,
+                                24.0 * u * SMALLER
+                            )
+                        } else {
+                            String::new()
+                        },
                         if plain {
                             String::new()
                         } else {
@@ -378,7 +374,7 @@ pub fn StyledTimeline(
             };
             texts.push(match edit {
                 None => view! {
-                    <button class=tclass style=tstyle data-stop=i.to_string() on:click=move |_| open(ix)>
+                    <button class=tclass style=tstyle data-stop=i.to_string() data-pin=format!("item:{id}") on:click=move |_| open(ix)>
                         {content}
                     </button>
                 }
@@ -386,9 +382,11 @@ pub fn StyledTimeline(
                 Some(ctx) => view! {
                     <div
                         class=tclass
+                        title=format!("Section {}", ix + 1)
                         class:tlx-selected=selected
                         style=tstyle
                         data-item=id.to_string()
+                        data-pin=format!("item:{id}")
                         on:click=move |e| {
                             e.stop_propagation();
                             ctx.on_select.run(Some(NodePath::Item(id)));
@@ -402,28 +400,13 @@ pub fn StyledTimeline(
             });
 
             if let Some(ctx) = edit {
-                let m = slot.marker;
-                let left = m
-                    .cx()
-                    .clamp(190.0 * u, (plan.width - 190.0 * u).max(190.0 * u));
-                let top = toolbar_top(slot, u, 110.0 * u - drop);
-                let style = format!("left:{left:.1}px;top:{top:.1}px");
-                toolbars.push(view! {
-                    {move || {
-                        selected()
-                            .then(|| {
-                                view! {
-                                    <StyledToolbar ctx id ix count=total style=style.clone() />
-                                }
-                            })
-                    }}
-                });
                 let (ax, ay) = plan.adds[i];
                 adds.push(view! {
                     <button
                         type="button"
                         class="tlx-add"
-                        aria-label="Add an item here"
+                        aria-label="Add section here"
+                        title="Add section here"
                         style=format!("left:{ax:.1}px;top:{ay:.1}px")
                         on:click=move |e| {
                             e.stop_propagation();
@@ -440,7 +423,7 @@ pub fn StyledTimeline(
             edit.map(|ctx| {
                 view! {
                     <button type="button" class="tlx-first" on:click=move |_| ctx.on_insert_item.run(0)>
-                        "+ Add the first item"
+                        "+ Add the first section"
                     </button>
                 }
             })
@@ -487,7 +470,7 @@ pub fn StyledTimeline(
                     >
                         {paths}
                     </svg>
-                    {markers} {texts} {adds} {toolbars}
+                    {markers} {texts} {adds}
                 </div>
             </Panner>
             {empty}
@@ -495,39 +478,8 @@ pub fn StyledTimeline(
     };
 
     let u = f64::from(width.min(height)) / 1080.0;
-    // Only the "+" nearest the pointer is shown.
-    let root = NodeRef::<leptos::html::Div>::new();
-    let near = move |e: leptos::ev::PointerEvent| {
-        if edit.is_none() {
-            return;
-        }
-        let Some(el) = root.get_untracked() else {
-            return;
-        };
-        let Ok(adds) = el.query_selector_all(".tlx-add") else {
-            return;
-        };
-        let (x, y) = (f64::from(e.client_x()), f64::from(e.client_y()));
-        let adds: Vec<web_sys::Element> = (0..adds.length())
-            .filter_map(|i| adds.get(i).and_then(|n| n.dyn_into().ok()))
-            .collect();
-        let far = |b: &web_sys::Element| {
-            let r = b.get_bounding_client_rect();
-            (r.x() + r.width() / 2.0 - x).hypot(r.y() + r.height() / 2.0 - y)
-        };
-        let nearest = adds
-            .iter()
-            .enumerate()
-            .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
-            .map(|(i, _)| i);
-        for (i, b) in adds.iter().enumerate() {
-            let _ = b.class_list().toggle_with_force("near", Some(i) == nearest);
-        }
-    };
     view! {
         <div
-            node_ref=root
-            on:pointermove=near
             class="tlx"
             class:tlx-single=plain
             class:tlx-anim=animate
@@ -538,38 +490,41 @@ pub fn StyledTimeline(
     }
 }
 
-/// How tall the toolbar is, in design pixels.
-const TOOLBAR_H: f64 = 66.0;
+/// One step down in card text size.
+const SMALLER: f64 = 0.85;
 
-/// Where an item's toolbar goes so that it never covers the item: above a card; otherwise on the
-/// other side of the marker from the text. `min` is the highest it can be seen.
-fn toolbar_top(slot: &crate::layouts::Slot, u: f64, min: f64) -> f64 {
-    let m = slot.marker;
-    let gap = 14.0 * u;
-    if let Some(card) = slot.card {
-        let above = card.y - gap - TOOLBAR_H;
-        return if above >= min {
-            above
-        } else {
-            card.y + card.h + gap
-        };
+/// Makes tab cards tall enough for the longest words among them. Says whether the text has to be a
+/// step smaller because the cards cannot grow that far.
+pub(crate) fn fit_tab_cards<'a>(
+    plan: &mut LayoutPlan,
+    items: impl Iterator<Item = &'a Item> + Clone,
+) -> bool {
+    let u = plan.unit;
+    let Some(width) = plan.slots.first().map(|s| s.text.w) else {
+        return false;
+    };
+    let need = |step: f64| {
+        let (title, body) = (32.0 * u * step, 24.0 * u * step);
+        items
+            .clone()
+            .map(|i| {
+                let year = if matches!(i.marker, Marker::Year) {
+                    0.0
+                } else {
+                    35.0 * u
+                };
+                let titles = text_lines(&i.detail.title, width, title).clamp(1, 2);
+                let words = text_lines(&i.text, width, body);
+                year + titles as f64 * title * 1.15 + words as f64 * body * 1.3 + 6.0 * u
+            })
+            .fold(0.0, f64::max)
+    };
+    if plan.clone().fit_text(need(1.0)) {
+        plan.fit_text(need(1.0));
+        return false;
     }
-    match slot.side {
-        Side::Above => m.y + m.h + gap,
-        side => {
-            let top = if side == Side::Below {
-                m.y
-            } else {
-                m.y.min(slot.text.y)
-            };
-            let above = top - gap - TOOLBAR_H;
-            if above >= min {
-                above
-            } else {
-                slot.text.y + slot.text.h + gap
-            }
-        }
-    }
+    plan.fit_text(need(SMALLER));
+    true
 }
 
 pub const CSS: &str = r#"
@@ -611,7 +566,9 @@ button.tlx-pic-empty{border:3px dashed currentColor;background:none;color:inheri
 .tlx-below{justify-content:flex-start;text-align:center;align-items:center}
 .tlx-left{justify-content:center;text-align:right;align-items:flex-end}
 .tlx-right{justify-content:center;text-align:left;align-items:flex-start}
-.tlx-title{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-card);line-height:1.15}
+.tlx-title{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-card);line-height:1.15;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;flex:none}
+.tlx-title.tl2-typing{-webkit-line-clamp:unset}
 .tlx-body{font-size:var(--fs-text);line-height:1.3;margin-top:calc(var(--u)*6px)}
 .tlx-yearline{font-size:var(--fs-label);font-weight:700;color:var(--label);margin-bottom:calc(var(--u)*4px)}
 .tlx-selected{outline:calc(var(--u)*5px) solid var(--accent);outline-offset:calc(var(--u)*5px);z-index:5}
@@ -630,11 +587,10 @@ button.tlx-pic-empty{border:3px dashed currentColor;background:none;color:inheri
   padding:calc(var(--u)*6px) calc(var(--u)*16px);font-size:calc(var(--u)*18px);color:inherit}
 .tlx-tb{position:absolute;transform:translateX(-50%);z-index:30}
 .tlx-tb .tl2-toolbar{position:static;transform:none}
-.tlx-add{position:absolute;transform:translate(-50%,-50%);width:calc(var(--u)*40px);height:calc(var(--u)*40px);
-  border-radius:50%;border:2px solid var(--accent);background:var(--bg);color:var(--on-bg-accent);padding:0;opacity:.0;
-  font-size:calc(var(--u)*26px);line-height:1;z-index:6}
-.tlx:hover .tlx-add.near,.tlx-add:focus-visible{opacity:1}
-.tlx-add:not(.near){pointer-events:none}
+.tlx-add{position:absolute;transform:translate(-50%,-50%);width:max(calc(var(--u)*40px),calc(30 * var(--px,0px)));
+  height:max(calc(var(--u)*40px),calc(30 * var(--px,0px)));
+  border-radius:50%;border:2px solid var(--accent);background:var(--bg);color:var(--on-bg-accent);padding:0;
+  font-size:max(calc(var(--u)*26px),calc(22 * var(--px,0px)))!important;line-height:1;z-index:6}
 .tlx-first{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:3px dashed var(--accent);
   background:none;border-radius:20px;padding:24px 48px;font-size:30px;color:var(--label)}
 .tlx-single .tlx-marker{background:var(--marker);color:var(--on-marker-accent)}

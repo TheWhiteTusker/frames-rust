@@ -2,7 +2,7 @@
 
 use super::presets::{DEFAULT_PRESET, PRESETS};
 use crate::api::{self, BrandItem, TemplateItem, ThemeItem};
-use frames_core::{Extras, FrameKind, Interaction, MainType, Theme};
+use frames_core::{Extras, FrameKind, Interaction, MainType, ShowKind, Theme};
 use leptos::{prelude::*, task::spawn_local};
 use uuid::Uuid;
 
@@ -80,6 +80,8 @@ pub struct Wizard {
     pub groups: RwSignal<Vec<api::BrandGroup>>,
     pub brands_error: RwSignal<Option<String>>,
     pub main_type: RwSignal<Option<MainType>>,
+    /// Which kind of showcase, where the main type is one.
+    pub show: RwSignal<ShowKind>,
     pub template: RwSignal<Option<Uuid>>,
     /// `None` while loading.
     pub templates: RwSignal<Option<Result<Vec<TemplateItem>, String>>>,
@@ -105,6 +107,7 @@ impl Wizard {
             groups: RwSignal::new(Vec::new()),
             brands_error: RwSignal::new(None),
             main_type: RwSignal::new(None),
+            show: RwSignal::new(ShowKind::Products),
             template: RwSignal::new(None),
             templates: RwSignal::new(None),
             extras: RwSignal::new(Extras::default()),

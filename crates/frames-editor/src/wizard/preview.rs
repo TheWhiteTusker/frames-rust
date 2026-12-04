@@ -3,16 +3,9 @@
 
 use super::{presets::shape_name, state::Wizard};
 use frames_core::{Detail, FrameKind, InteractiveFrame, MainType, MainView, ShowcaseItem};
-use frames_render::{EditOff, MediaKinds, Still};
+use frames_render::{media_url, theme_vars, EditOff, MediaKinds, Still};
 use leptos::prelude::*;
 use uuid::Uuid;
-
-/// Theme values come from the database, so keep only characters a colour needs.
-pub fn safe_css(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_alphanumeric() || " #.,()%-_".contains(*c))
-        .collect()
-}
 
 fn sample_detail(title: &str) -> Detail {
     Detail {
@@ -31,10 +24,14 @@ pub fn with_samples(mut frame: InteractiveFrame) -> InteractiveFrame {
         MainView::Showcase { items, .. } if items.is_empty() => {
             for i in 0..6u32 {
                 items.push(ShowcaseItem {
+                    text: String::new(),
+                    picture_focus: Default::default(),
+                    cover_rotate: 0,
+                    more_filters: Vec::new(),
                     id: Uuid::from_u128(u128::from(i) + 1),
                     cover: None,
                     filter: None,
-                    detail: sample_detail("Sample item"),
+                    detail: sample_detail("Sample section"),
                 });
             }
         }
@@ -104,13 +101,32 @@ pub fn Preview(w: Wizard) -> impl IntoView {
                 .into_any()
             }
             None => {
-                // The screen's shape in the brand's background; without a brand, a neutral one.
-                let mut style = format!("aspect-ratio:{width}/{height}");
-                if w.brand.get().is_some() {
-                    style.push_str(&format!(";background:{}", safe_css(&w.theme().background)));
+                // The screen's shape with the chosen brand: its background, logo at the top right
+                // and a heading in its font. Without a brand, a neutral card.
+                let shape = format!("aspect-ratio:{width}/{height}");
+                if w.brand.get().is_none() {
+                    return view! { <div class="fx-preview-blank" style=shape></div> }.into_any();
                 }
-                view! { <div class="fx-preview-blank" style=style></div> }.into_any()
+                let theme = w.theme();
+                let style = format!("{shape};{}background:var(--bg)", theme_vars(&theme));
+                view! {
+                    <div class="fx-preview-blank branded" style=style>
+                        {theme.logo.map(|id| view! { <img src=media_url(id) alt="" /> })}
+                        <span>"Heading"</span>
+                    </div>
+                }
+                .into_any()
             }
+        }
+    };
+    // A tall screen has a tall card, as high as a wide screen's card is allowed to be.
+    let card = move || {
+        let (width, height) = w.size.get();
+        if height > width {
+            let ratio = f64::from(width) / f64::from(height);
+            format!("width:calc(15rem * {ratio:.4});margin:0 auto;padding:0;overflow:hidden")
+        } else {
+            String::new()
         }
     };
 
@@ -121,7 +137,7 @@ pub fn Preview(w: Wizard) -> impl IntoView {
 
     view! {
         <aside class="fx-wiz-preview" aria-label="Live preview">
-            <div class="fx-preview-box">{stage}</div>
+            <div class="fx-preview-box" style=card>{stage}</div>
             <p class="fx-preview-caption">{caption}</p>
         </aside>
     }

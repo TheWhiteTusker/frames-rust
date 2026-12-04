@@ -55,10 +55,10 @@
       "subtitle": "Four disciplines, one integrated system",
       "filters": [],
       "items": [
-        { "title": "Architecture and interior spaces", "subtitle": "Experience centres, workplaces, hospitality", "body": "Customer experience centres are our core strength, alongside corporate interiors and brand environments that combine architecture, storytelling, lighting, graphics and digital content.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2FARCHITECTURAL.avif&w=1920&q=75" },
-        { "title": "Immersive and interactive tech", "subtitle": "Installations, CMS, AR/VR, digital twins", "body": "Interactive installations, custom CMS platforms, immersive environments, spatial visualisation and real-time data, designed around how people move and explore.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2Fintractive_tech.avif&w=1920&q=75" },
-        { "title": "Brand solutions", "subtitle": "Identity, brand books, spatial branding", "body": "Logos, identity systems and brand books, plus facility branding, wayfinding and wall graphics that bring a brand into physical space.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2FBranding.avif&w=1920&q=75" },
-        { "title": "Corporate and brand films", "subtitle": "Strategy-led films, CGI, anamorphic", "body": "Scripting, storyboards, shoots and post-production for corporate, product and narrative films, including 3D narratives and anamorphic façade content.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2Ffilm.avif&w=1920&q=75" }
+        { "title": "Architecture and interior spaces", "tab": "Spaces", "subtitle": "Experience centres, workplaces, hospitality", "body": "Customer experience centres are our core strength, alongside corporate interiors and brand environments that combine architecture, storytelling, lighting, graphics and digital content.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2FARCHITECTURAL.avif&w=1920&q=75" },
+        { "title": "Immersive and interactive tech", "tab": "Technology", "subtitle": "Installations, CMS, AR/VR, digital twins", "body": "Interactive installations, custom CMS platforms, immersive environments, spatial visualisation and real-time data, designed around how people move and explore.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2Fintractive_tech.avif&w=1920&q=75" },
+        { "title": "Brand solutions", "tab": "Branding", "subtitle": "Identity, brand books, spatial branding", "body": "Logos, identity systems and brand books, plus facility branding, wayfinding and wall graphics that bring a brand into physical space.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2FBranding.avif&w=1920&q=75" },
+        { "title": "Corporate and brand films", "tab": "Films", "subtitle": "Strategy-led films, CGI, anamorphic", "body": "Scripting, storyboards, shoots and post-production for corporate, product and narrative films, including 3D narratives and anamorphic façade content.", "cover": "https://www.thewhitetusker.com/_next/image?url=%2Ffilm.avif&w=1920&q=75" }
       ]
     },
     {
@@ -67,7 +67,7 @@
       "subtitle": "Space, story and technology in practice",
       "filters": ["Spaces", "Technology", "Branding", "Films"],
       "items": [
-        { "filter": "Spaces", "title": "Collins Aerospace Experience Centre", "subtitle": "Collins Aerospace · Bengaluru", "body": "Designed from concept to execution. Visitors follow an airport journey from check-in to boarding, with zones that explain Collins Aerospace technologies through architecture, AR and touch-driven content.",
+        { "filter": "Spaces", "title": "Collins Aerospace Experience Centre", "facts": [{ "label": "Client", "value": "Collins Aerospace" }, { "label": "Location", "value": "Bengaluru" }], "subtitle": "Collins Aerospace · Bengaluru", "body": "Designed from concept to execution. Visitors follow an airport journey from check-in to boarding, with zones that explain Collins Aerospace technologies through architecture, AR and touch-driven content.",
           "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F1.avif&w=1920&q=75",
           "media": [
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F2.avif&w=1920&q=90",
@@ -75,14 +75,14 @@
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate%2F4.avif&w=1920&q=90"
           ],
           "attachment": { "kind": "map", "note": "Optional: a pin at the Bengaluru location once the team confirms the address to show." } },
-        { "filter": "Spaces", "title": "Collins Aerospace workplace", "subtitle": "Collins Aerospace · Bengaluru", "body": "A workplace planned for productivity, collaboration and identity, with clear spatial logic and cohesive branding.",
+        { "filter": "Spaces", "title": "Collins Aerospace workplace", "facts": [{ "label": "Client", "value": "Collins Aerospace" }, { "label": "Location", "value": "Bengaluru" }], "subtitle": "Collins Aerospace · Bengaluru", "body": "A workplace planned for productivity, collaboration and identity, with clear spatial logic and cohesive branding.",
           "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F1.avif&w=1920&q=75",
           "media": [
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F2.avif&w=1920&q=90",
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F3.avif&w=1920&q=90",
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FInterior%20Spaces%2Fnorth_gate_1%2F4.avif&w=1920&q=90"
           ] },
-        { "filter": "Technology", "title": "Digital twin, Jamshedpur plant", "subtitle": "Tata Steel", "body": "A live, immersive digital mirror of plant operations, built end to end from data modelling to real-time deployment, with integrated chat assist.",
+        { "filter": "Technology", "title": "Digital twin, Jamshedpur plant", "facts": [{ "label": "Client", "value": "Tata Steel" }, { "label": "Location", "value": "Jamshedpur" }], "subtitle": "Tata Steel", "body": "A live, immersive digital mirror of plant operations, built end to end from data modelling to real-time deployment, with integrated chat assist.",
           "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FTata%20Steel%2F1.avif&w=1920&q=75",
           "media": [
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FTata%20Steel%2F2.avif&w=1920&q=90",
@@ -96,7 +96,7 @@
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FRealestate%20Platform%2F3.avif&w=1920&q=90",
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FImmersive%20Intractive%2FRealestate%20Platform%2F4.avif&w=1920&q=90"
           ] },
-        { "filter": "Branding", "title": "Facility branding and installations", "subtitle": "Collins Aerospace · Bengaluru", "body": "Branding across shop floors, offices and wayfinding. Wall graphics and signage show innovation, engineering and people, and follow the building's circulation.",
+        { "filter": "Branding", "title": "Facility branding and installations", "facts": [{ "label": "Client", "value": "Collins Aerospace" }, { "label": "Location", "value": "Bengaluru" }], "subtitle": "Collins Aerospace · Bengaluru", "body": "Branding across shop floors, offices and wayfinding. Wall graphics and signage show innovation, engineering and people, and follow the building's circulation.",
           "cover": "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F11.avif&w=1920&q=75",
           "media": [
             "https://www.thewhitetusker.com/_next/image?url=%2FPortfolio_Images%2FBranding%2FCA%20Facility%20Branding%20%26%20Installation%2F12.avif&w=1920&q=90",

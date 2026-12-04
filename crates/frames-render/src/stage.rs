@@ -96,7 +96,7 @@ pub fn Stage(width: u32, height: u32, theme: Theme, children: Children) -> impl 
     };
 
     view! {
-        <style>{crate::fonts::CSS}{crate::views::CSS}{crate::timeline::CSS}{crate::styled::CSS}{crate::pan::CSS}{crate::mapview::CSS}{crate::video::CSS}{crate::layer::CSS}</style>
+        <style>{crate::fonts::CSS}{crate::views::CSS}{crate::timeline::CSS}{crate::styled::CSS}{crate::pan::CSS}{crate::mapview::CSS}{crate::video::CSS}{crate::layer::CSS}{crate::showcase::CSS}{crate::touch::CSS}{crate::cases::CSS}{crate::welcome::CSS}</style>
         <div class="stage-outer">
             <div class="stage" style=layout>{children()}</div>
         </div>

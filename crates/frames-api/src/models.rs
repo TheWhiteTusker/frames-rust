@@ -106,7 +106,8 @@ pub struct ThemeOut {
 
 impl ThemeOut {
     pub fn new(row: ThemeRow, brand: &Brand) -> Self {
-        let resolved = row.tokens.resolve(&brand.core());
+        let mut resolved = row.tokens.resolve(&brand.core());
+        resolved.brand_name = brand.name.clone();
         Self { row, resolved }
     }
 }

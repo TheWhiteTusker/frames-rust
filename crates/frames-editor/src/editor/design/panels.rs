@@ -7,10 +7,7 @@ use super::{
 };
 use crate::{
     api,
-    editor::{
-        fields::{Accept, MediaLibrary, Pick},
-        rail::Peek,
-    },
+    editor::fields::{Accept, MediaLibrary, Pick},
     icons::Icon,
 };
 use frames_core::{ElementKind, Ink, Interaction};
@@ -61,9 +58,9 @@ impl Panel {
     }
 }
 
-/// Resting on an icon peeks its panel; clicking pins it, and clicking it again closes it.
+/// Clicking an icon shows its panel; clicking it again closes it.
 #[component]
-pub fn Rail(open: RwSignal<Option<Panel>>, peek: Peek<Panel>) -> impl IntoView {
+pub fn Rail(open: RwSignal<Option<Panel>>) -> impl IntoView {
     let buttons = Panel::ALL
         .into_iter()
         .map(|p| {
@@ -73,9 +70,8 @@ pub fn Rail(open: RwSignal<Option<Panel>>, peek: Peek<Panel>) -> impl IntoView {
                     class="fx-rail-btn"
                     class:on=move || open.get() == Some(p)
                     aria-pressed=move || (open.get() == Some(p)).to_string()
-                    on:mouseenter=move |_| peek.show(p)
+                    title=p.label()
                     on:click=move |_| {
-                        peek.close();
                         open.update(|o| *o = if *o == Some(p) { None } else { Some(p) })
                     }
                 >
@@ -85,27 +81,7 @@ pub fn Rail(open: RwSignal<Option<Panel>>, peek: Peek<Panel>) -> impl IntoView {
             }
         })
         .collect_view();
-    view! { <nav class="fx-rail" aria-label="Panels" on:mouseleave=move |_| peek.leave()>{buttons}</nav> }
-}
-
-#[component]
-pub fn PeekPanel(ed: DEd, open: RwSignal<Option<Panel>>, peek: Peek<Panel>) -> impl IntoView {
-    let shown = Memo::new(move |_| peek.shown().filter(|p| open.get() != Some(*p)));
-    move || {
-        shown.get().map(|p| {
-            view! {
-                <div
-                    class="fx-peek"
-                    on:mouseenter=move |_| peek.stay()
-                    on:mouseleave=move |_| peek.leave()
-                    // Something dragged out of it has landed.
-                    on:dragend=move |_| peek.close()
-                >
-                    <RailPanel ed panel=p />
-                </div>
-            }
-        })
-    }
+    view! { <nav class="fx-rail" aria-label="Panels">{buttons}</nav> }
 }
 
 #[component]
@@ -269,6 +245,8 @@ fn Elements(ed: DEd) -> impl IntoView {
             {tile(ed, Preset::Line, "dc-s-line")}
             {tile(ed, Preset::Arrow, "dc-s-arrow")}
         </div>
+        <h3 class="fx-props-sub">"Touchpoint"</h3>
+        <crate::ui::Button on:click=move |_| ed.add_touch()>"Touchpoint"</crate::ui::Button>
         <h3 class="fx-props-sub">"Table"</h3>
         <super::table::Picker ed />
         <h3 class="fx-props-sub">"Picture frames"</h3>
@@ -598,5 +576,55 @@ fn PagesPanel(ed: DEd) -> impl IntoView {
             })
         />
         <p class="fx-hint">"In Auto-play, set each page's seconds under the page."</p>
+    }
+}
+
+/// The settings of the selected touchpoint, in the panel on the right.
+#[component]
+pub fn TouchPane(ed: DEd, id: Uuid) -> impl IntoView {
+    let value = Signal::derive(move || {
+        ed.element(id).and_then(|e| match e.kind {
+            ElementKind::Touch(t) => Some(*t),
+            _ => None,
+        })
+    });
+    let places = Signal::derive(move || {
+        ed.page_with(|_, p| {
+            p.elements
+                .iter()
+                .filter(|e| !e.hidden && !matches!(e.kind, ElementKind::Touch(_)))
+                .map(|e| (e.id.to_string(), e.label()))
+                .collect::<Vec<_>>()
+        })
+    });
+    let set = move |key: &'static str, change: &dyn Fn(&mut frames_core::Touch)| {
+        ed.edit_page(key, |p| {
+            if let Some(ElementKind::Touch(t)) = p
+                .elements
+                .iter_mut()
+                .find(|e| e.id == id)
+                .map(|e| &mut e.kind)
+            {
+                change(t);
+            }
+        })
+    };
+    view! {
+        <h2 class="fx-props-title">"Touchpoint"</h2>
+        <crate::editor::touch::TouchSettings
+            value
+            places
+            size=ed.frame.with_untracked(|f| (f.width, f.height))
+            kinds=ed.kinds
+            theme=Signal::derive(move || ed.frame.with(|f| f.theme.clone()))
+            on_change=Callback::new(move |(key, touch): (&'static str, frames_core::Touch)| {
+                set(key, &|t| *t = touch.clone())
+            })
+            on_pin=Callback::new(move |to: Option<String>| {
+                set("", &|t| {
+                    t.pin = to.clone().map(|to| frames_core::TouchPin { to, x: 0.5, y: 0.5 })
+                })
+            })
+        />
     }
 }

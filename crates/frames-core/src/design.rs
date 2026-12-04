@@ -3,8 +3,9 @@
 //! frame's own width x height, so a page looks the same on every display.
 
 use crate::{
-    contrast_ratio, contrast_text, Ink, Interaction, MediaId, Table, Theme, MAX_SIDE, MIN_SIDE,
-    SCHEMA_VERSION,
+    contrast_ratio, contrast_text,
+    touch::{Touch, TouchPin},
+    Ink, Interaction, MediaId, Table, Theme, MAX_SIDE, MIN_SIDE, SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -146,6 +147,8 @@ pub enum ElementKind {
     },
     /// The brand's logo.
     Logo,
+    /// A marker that opens a popup. Its box is the marker's own size.
+    Touch(Box<Touch>),
     /// A bundled line icon, in a brand colour.
     Icon {
         #[serde(default)]
@@ -235,6 +238,8 @@ impl Element {
                 ShapeKind::Arrow => "Arrow".to_string(),
             },
             ElementKind::Logo => "Logo".to_string(),
+            ElementKind::Touch(t) if t.label.trim().is_empty() => "Touchpoint".to_string(),
+            ElementKind::Touch(t) => format!("Touchpoint: {}", t.label.trim()),
             ElementKind::Icon { name, .. } => format!("Icon: {name}"),
             ElementKind::Table { .. } => "Table".to_string(),
         }
@@ -247,6 +252,7 @@ impl Element {
             ElementKind::Video { .. } => "video",
             ElementKind::Shape { .. } => "shape",
             ElementKind::Logo => "logo",
+            ElementKind::Touch(_) => "touch",
             ElementKind::Icon { .. } => "icon",
             ElementKind::Table { .. } => "table",
         }
@@ -349,6 +355,80 @@ impl Page {
         }
     }
 
+    /// Where a point of element `e` (0 to 1 across and down) is on the page, in the frame's
+    /// pixels, turned with the element.
+    fn point_of(e: &Element, x: f32, y: f32, (w, h): (u32, u32)) -> (f32, f32) {
+        let (pw, ph) = (w as f32 / 100.0, h as f32 / 100.0);
+        let (dx, dy) = ((x - 0.5) * e.w * pw, (y - 0.5) * e.h * ph);
+        let (sin, cos) = e.rotation.to_radians().sin_cos();
+        (
+            (e.x + e.w / 2.0) * pw + dx * cos - dy * sin,
+            (e.y + e.h / 2.0) * ph + dx * sin + dy * cos,
+        )
+    }
+
+    /// Pins touchpoint `id` to the topmost element under its middle, or to the page.
+    pub fn pin_touch(&mut self, id: Uuid, size: (u32, u32)) {
+        let Some(at) = self.elements.iter().position(|e| e.id == id) else {
+            return;
+        };
+        let me = &self.elements[at];
+        let (cx, cy) = (me.x + me.w / 2.0, me.y + me.h / 2.0);
+        let (pw, ph) = (size.0 as f32 / 100.0, size.1 as f32 / 100.0);
+        let pin = self
+            .elements
+            .iter()
+            .rev()
+            .filter(|e| !e.hidden && !matches!(e.kind, ElementKind::Touch(_)))
+            .find_map(|e| {
+                let (mx, my) = ((e.x + e.w / 2.0) * pw, (e.y + e.h / 2.0) * ph);
+                let (dx, dy) = (cx * pw - mx, cy * ph - my);
+                let (sin, cos) = e.rotation.to_radians().sin_cos();
+                let x = (dx * cos + dy * sin) / (e.w * pw) + 0.5;
+                let y = (-dx * sin + dy * cos) / (e.h * ph) + 0.5;
+                ((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)).then(|| TouchPin {
+                    to: e.id.to_string(),
+                    x,
+                    y,
+                })
+            });
+        if let ElementKind::Touch(t) = &mut self.elements[at].kind {
+            t.pin = pin;
+        }
+    }
+
+    /// Puts every pinned touchpoint back on its element, and keeps each at its size. A touchpoint
+    /// whose element is gone stays where it was, on the page.
+    pub fn follow_pins(&mut self, size: (u32, u32)) {
+        let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
+        let unit = w.min(h) / 1080.0;
+        for at in 0..self.elements.len() {
+            let ElementKind::Touch(t) = &self.elements[at].kind else {
+                continue;
+            };
+            let side = t.px() as f32 * unit;
+            let found = t.pin.as_ref().and_then(|p| {
+                let target = self
+                    .elements
+                    .iter()
+                    .find(|e| e.id.to_string() == p.to && !matches!(e.kind, ElementKind::Touch(_)));
+                target.map(|e| Self::point_of(e, p.x, p.y, size))
+            });
+            let me = &mut self.elements[at];
+            let (mx, my) = found.map_or((me.x + me.w / 2.0, me.y + me.h / 2.0), |(x, y)| {
+                (x / w * 100.0, y / h * 100.0)
+            });
+            (me.w, me.h) = (side / w * 100.0, side / h * 100.0);
+            (me.x, me.y) = (mx - me.w / 2.0, my - me.h / 2.0);
+            me.rotation = 0.0;
+            if found.is_none() {
+                if let ElementKind::Touch(t) = &mut me.kind {
+                    t.pin = None;
+                }
+            }
+        }
+    }
+
     /// The page's own background colour.
     pub fn colour(&self, theme: &Theme) -> String {
         self.background_ink
@@ -448,6 +528,7 @@ impl DesignFrame {
                     }
                     ElementKind::Shape { weight, .. } => *weight = (*weight).min(200),
                     ElementKind::Table { table } => table.validate(),
+                    ElementKind::Touch(t) => t.clamp(),
                     _ => {}
                 }
             }
@@ -458,6 +539,34 @@ impl DesignFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pinned_touchpoint_moves_and_scales_with_its_element() {
+        let size = (1000, 1000);
+        let mut page = Page::new("P");
+        let mut under = Element::new(ElementKind::Logo);
+        (under.x, under.y, under.w, under.h) = (10.0, 10.0, 40.0, 20.0);
+        let mut dot = Element::new(ElementKind::Touch(Box::default()));
+        (dot.x, dot.y, dot.w, dot.h) = (19.0, 24.0, 2.0, 2.0);
+        let id = dot.id;
+        page.elements = vec![under, dot];
+        page.pin_touch(id, size);
+        (page.elements[0].x, page.elements[0].w) = (50.0, 20.0);
+        page.follow_pins(size);
+        let d = &page.elements[1];
+        let (cx, cy) = (d.x + d.w / 2.0, d.y + d.h / 2.0);
+        assert!(
+            (cx - 55.0).abs() < 0.01 && (cy - 25.0).abs() < 0.01,
+            "{cx} {cy}"
+        );
+        // Its element gone, it stays where it was, on the page.
+        page.elements.remove(0);
+        page.follow_pins(size);
+        let ElementKind::Touch(t) = &page.elements[0].kind else {
+            panic!()
+        };
+        assert!(t.pin.is_none());
+    }
 
     #[test]
     fn pages_keep_their_own_seconds_and_old_ones_follow_the_frame() {

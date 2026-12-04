@@ -180,7 +180,9 @@ impl BrandItem {
     /// The theme made from the palette alone, for previews before a real theme is chosen.
     pub fn theme(&self) -> ResolvedTheme {
         let core = self.core();
-        ThemeDef::from_palette(&core).resolve(&core)
+        let mut theme = ThemeDef::from_palette(&core).resolve(&core);
+        theme.brand_name = self.name.clone();
+        theme
     }
 
     /// The first logo's media, for cards and pickers.
@@ -211,6 +213,13 @@ pub struct ThemeItem {
     #[serde(default)]
     pub outdated_in: u32,
     pub resolved: ResolvedTheme,
+}
+
+impl TemplateItem {
+    /// Which kind of showcase this is; a timeline counts as products.
+    pub fn show_kind(&self) -> frames_core::ShowKind {
+        serde_json::from_value(self.content["showcase"]["kind"].clone()).unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Deserialize)]

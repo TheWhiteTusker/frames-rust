@@ -1,9 +1,8 @@
 //! Changes to a frame's content that the editor makes: finding items, adding, removing, moving.
 
 use frames_core::{
-    number_steps, step_number, Attachment, Chapter, Detail, Extras, Filter, InteractiveFrame,
-    LayerItem, LayerKind, MainView, MapMode, Marker, Pin, Point, ShowcaseItem, TextStyle,
-    TimelineEvent, Touchpoint,
+    number_steps, step_number, Attachment, Chapter, Detail, Filter, InteractiveFrame, LayerItem,
+    LayerKind, MainView, Marker, Pin, Point, ShowcaseItem, TextStyle, TimelineEvent, Touchpoint,
 };
 use frames_render::{Field, NodePath};
 use uuid::Uuid;
@@ -59,10 +58,20 @@ pub fn same(a: &InteractiveFrame, b: &InteractiveFrame) -> bool {
     serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
 }
 
+/// A welcome screen's sections are its guests.
+pub fn is_welcome(f: &InteractiveFrame) -> bool {
+    f.showcase.kind == frames_core::ShowKind::Welcome
+}
+
+/// No more guests fit on a welcome screen.
+pub fn guests_full(f: &InteractiveFrame) -> bool {
+    is_welcome(f) && items(f).len() >= frames_core::GUESTS_MAX
+}
+
 pub fn items(f: &InteractiveFrame) -> Vec<(Uuid, String)> {
     let title = |d: &Detail| {
         if d.title.trim().is_empty() {
-            "Untitled".to_string()
+            if is_welcome(f) { "Guest" } else { "Untitled" }.to_string()
         } else {
             d.title.clone()
         }
@@ -154,6 +163,9 @@ pub fn use_automatic_label(f: &mut InteractiveFrame, id: Uuid) {
 }
 
 pub fn add_item(f: &mut InteractiveFrame) -> Uuid {
+    if guests_full(f) {
+        return Uuid::nil();
+    }
     let id = Uuid::new_v4();
     let stepped = is_stepped(f);
     match &mut f.main {
@@ -172,6 +184,10 @@ pub fn add_item(f: &mut InteractiveFrame) -> Uuid {
             });
         }
         MainView::Showcase { items, .. } => items.push(ShowcaseItem {
+            text: String::new(),
+            picture_focus: Default::default(),
+            cover_rotate: 0,
+            more_filters: Vec::new(),
             id,
             cover: None,
             filter: None,
@@ -185,6 +201,9 @@ pub fn add_item(f: &mut InteractiveFrame) -> Uuid {
 
 /// A new item at `index` (clamped). On a timeline its year follows the card before it.
 pub fn insert_item(f: &mut InteractiveFrame, index: usize) -> Uuid {
+    if guests_full(f) {
+        return Uuid::nil();
+    }
     let id = Uuid::new_v4();
     let stepped = is_stepped(f);
     match &mut f.main {
@@ -218,6 +237,10 @@ pub fn insert_item(f: &mut InteractiveFrame, index: usize) -> Uuid {
             items.insert(
                 at,
                 ShowcaseItem {
+                    text: String::new(),
+                    picture_focus: Default::default(),
+                    cover_rotate: 0,
+                    more_filters: Vec::new(),
                     id,
                     cover: None,
                     filter: None,
@@ -233,6 +256,9 @@ pub fn insert_item(f: &mut InteractiveFrame, index: usize) -> Uuid {
 
 /// A copy of an item, placed right after it.
 pub fn duplicate_item(f: &mut InteractiveFrame, id: Uuid) -> Option<Uuid> {
+    if guests_full(f) {
+        return None;
+    }
     let new_id = Uuid::new_v4();
     let stepped = is_stepped(f);
     match &mut f.main {
@@ -309,12 +335,18 @@ pub fn set_cover(f: &mut InteractiveFrame, id: Uuid, media: Uuid) {
     if let MainView::Showcase { items, .. } = &mut f.main {
         if let Some(i) = items.iter_mut().find(|i| i.id == id) {
             i.cover = Some(media);
+            i.cover_rotate = 0;
         }
         return;
     }
     if let Some(d) = detail_mut(f, id) {
         match d.media.first_mut().filter(|m| m.map.is_none()) {
-            Some(m) => m.id = media,
+            Some(m) => {
+                if m.id != media {
+                    m.rotate = 0;
+                }
+                m.id = media;
+            }
             None => d.media.insert(
                 0,
                 frames_core::MediaRef {
@@ -322,6 +354,8 @@ pub fn set_cover(f: &mut InteractiveFrame, id: Uuid, media: Uuid) {
                     headline: String::new(),
                     caption: String::new(),
                     voice_over: None,
+                    title: String::new(),
+                    rotate: 0,
                     map: None,
                 },
             ),
@@ -338,6 +372,18 @@ pub fn cover(f: &InteractiveFrame, id: Uuid) -> Option<Uuid> {
             .first()
             .filter(|m| m.map.is_none())
             .map(|m| m.id),
+    }
+}
+
+/// Turns the card picture `by` degrees clockwise.
+pub fn turn_cover(f: &mut InteractiveFrame, id: Uuid, by: u16) {
+    let Some(picture) = cover(f, id) else { return };
+    if let Some(m) = detail_mut(f, id).and_then(|d| d.media.iter_mut().find(|m| m.id == picture)) {
+        m.rotate = (m.rotate + by) % 360;
+    } else if let MainView::Showcase { items, .. } = &mut f.main {
+        if let Some(i) = items.iter_mut().find(|i| i.id == id) {
+            i.cover_rotate = (i.cover_rotate + by) % 360;
+        }
     }
 }
 
@@ -508,6 +554,64 @@ pub fn arrange_layer(f: &mut InteractiveFrame, id: Uuid, front: bool) {
     }
 }
 
+/// What a touchpoint can be pinned to on its screen: the free items, the sections of the main
+/// view, and a section's pictures.
+pub fn pin_places(f: &InteractiveFrame, touch: Uuid) -> Vec<(String, String)> {
+    let mut f = f.clone();
+    let Some((screen, _)) = locate(&mut f, touch) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(list) = layer_mut(&mut f, screen) {
+        let mut seen = std::collections::BTreeMap::new();
+        for item in list.iter() {
+            let name = match &item.kind {
+                LayerKind::Text { .. } => "Text",
+                LayerKind::Image { .. } => "Picture",
+                LayerKind::Logo => "Logo",
+                LayerKind::Shape { .. } => "Shape",
+                LayerKind::Touch(_) => continue,
+            };
+            let n = seen.entry(name).or_insert(0);
+            *n += 1;
+            out.push((format!("layer:{}", item.id), format!("{name} {n}")));
+        }
+    }
+    match screen {
+        ScreenKey::Welcome => {}
+        ScreenKey::Main => {
+            // The road and marker styles have round markers apart from their words.
+            let markers = matches!(
+                &f.main,
+                MainView::Timeline { layout, .. } if *layout != frames_core::TimelineLayout::Cards
+            );
+            if markers {
+                out.extend(
+                    items(&f)
+                        .into_iter()
+                        .map(|(id, name)| (format!("mark:{id}"), format!("Marker: {name}"))),
+                );
+            }
+            out.extend(
+                items(&f)
+                    .into_iter()
+                    .map(|(id, name)| (format!("item:{id}"), format!("Section: {name}"))),
+            );
+        }
+        ScreenKey::Item(id) => {
+            if let Some(d) = detail(&f, id) {
+                out.extend(d.media.iter().enumerate().map(|(i, m)| {
+                    (
+                        format!("pic:{}", m.id),
+                        format!("Section picture {}", i + 1),
+                    )
+                }));
+            }
+        }
+    }
+    out
+}
+
 /// A copy of an item on a screen, a little down and to the right when the original is there too.
 pub fn paste_layer(f: &mut InteractiveFrame, screen: ScreenKey, item: &LayerItem) -> Option<Uuid> {
     let list = layer_mut(f, screen)?;
@@ -516,6 +620,22 @@ pub fn paste_layer(f: &mut InteractiveFrame, screen: ScreenKey, item: &LayerItem
     while list.iter().any(|l| (l.x, l.y) == (copy.x, copy.y)) && copy.y + copy.h < 98.0 {
         copy.x += 2.0;
         copy.y += 2.0;
+    }
+    if let LayerKind::Touch(t) = &mut copy.kind {
+        // The newest on its screen, and beside the one it was copied from.
+        t.order = frames_core::touches(list)
+            .map(|t| t.order)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        if let Some(pin) = t
+            .pin
+            .as_mut()
+            .filter(|_| (copy.x, copy.y) != (item.x, item.y))
+        {
+            pin.x += 0.08;
+            pin.y += 0.08;
+        }
     }
     copy.clamp();
     let id = copy.id;
@@ -586,35 +706,6 @@ pub fn move_onto(f: &mut InteractiveFrame, id: Uuid, onto: Uuid) {
     renumber(f, stepped);
 }
 
-pub fn new_attachment(kind: &str) -> Attachment {
-    match kind {
-        "map" => Attachment::Map {
-            image: None,
-            mode: MapMode::Pins,
-            pins: vec![],
-            regions: vec![],
-        },
-        "video" => Attachment::Video {
-            chapters: vec![],
-            auto_advance: false,
-        },
-        _ => Attachment::Touchpoints {
-            image: None,
-            points: vec![],
-        },
-    }
-}
-
-/// Add an attachment of `kind` to an item and select it, as one undo step.
-pub fn add_attachment(ed: super::state::Editor, id: Uuid, kind: &str) {
-    let mut at = 0;
-    ed.edit_detail("", id, |d| {
-        d.attachments.push(new_attachment(kind));
-        at = d.attachments.len() - 1;
-    });
-    ed.select(super::state::Sel::Attach(id, at));
-}
-
 pub fn attachment_name(a: &Attachment) -> &'static str {
     match a {
         Attachment::Map { .. } => "Map",
@@ -629,19 +720,6 @@ pub fn attachment_kind(a: &Attachment) -> &'static str {
         Attachment::Video { .. } => "video",
         Attachment::Touchpoints { .. } => "touchpoints",
     }
-}
-
-/// The attachment kinds an item may still add (switched on in extras, not already there).
-pub fn addable(extras: Extras, d: &Detail) -> Vec<&'static str> {
-    [
-        (extras.map, "map"),
-        (extras.video, "video"),
-        (extras.touchpoints, "touchpoints"),
-    ]
-    .into_iter()
-    .filter(|(on, kind)| *on && !d.attachments.iter().any(|a| attachment_kind(a) == *kind))
-    .map(|(_, kind)| kind)
-    .collect()
 }
 
 pub fn centre() -> Point {
@@ -689,6 +767,41 @@ pub fn set_text(f: &mut InteractiveFrame, id: Uuid, text: &str) {
     if let Some(e) = event_mut(f, id) {
         e.text = text.to_string();
     }
+    if let Some(i) = showcase_item_mut(f, id) {
+        i.text = text.to_string();
+    }
+}
+
+pub fn showcase_item(f: &InteractiveFrame, id: Uuid) -> Option<&ShowcaseItem> {
+    match &f.main {
+        MainView::Showcase { items, .. } => items.iter().find(|i| i.id == id),
+        MainView::Timeline { .. } => None,
+    }
+}
+
+pub fn showcase_item_mut(f: &mut InteractiveFrame, id: Uuid) -> Option<&mut ShowcaseItem> {
+    match &mut f.main {
+        MainView::Showcase { items, .. } => items.iter_mut().find(|i| i.id == id),
+        MainView::Timeline { .. } => None,
+    }
+}
+
+/// Puts a showcase section in a filter, or takes it out. A section can be in several.
+pub fn toggle_filter(item: &mut ShowcaseItem, filter: Uuid) {
+    let mut all: Vec<Uuid> = item
+        .filter
+        .into_iter()
+        .chain(item.more_filters.drain(..))
+        .collect();
+    match all.iter().position(|f| *f == filter) {
+        Some(at) => {
+            all.remove(at);
+        }
+        None => all.push(filter),
+    }
+    let mut all = all.into_iter();
+    item.filter = all.next();
+    item.more_filters = all.collect();
 }
 
 /// The timeline's style. Items, markers and text are untouched, so switching never loses content.
@@ -727,6 +840,8 @@ pub fn add_media(f: &mut InteractiveFrame, id: Uuid, media: Uuid) {
             headline: String::new(),
             caption: String::new(),
             voice_over: None,
+            title: String::new(),
+            rotate: 0,
             map: None,
         });
     }
@@ -959,16 +1074,18 @@ mod tests {
     }
 
     #[test]
-    fn only_switched_on_extras_can_be_added_once() {
-        let mut d = Detail::default();
-        let extras = Extras {
-            map: true,
-            video: false,
-            touchpoints: true,
-        };
-        assert_eq!(addable(extras, &d), vec!["map", "touchpoints"]);
-        d.attachments.push(new_attachment("map"));
-        assert_eq!(addable(extras, &d), vec!["touchpoints"]);
+    fn a_section_can_be_in_several_filters() {
+        let mut f = InteractiveFrame::new(MainType::Showcase, 1920, 1080, Theme::default());
+        let id = add_item(&mut f);
+        set_text(&mut f, id, "A line");
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let item = showcase_item_mut(&mut f, id).unwrap();
+        assert_eq!(item.text, "A line");
+        toggle_filter(item, a);
+        toggle_filter(item, b);
+        assert_eq!((item.filter, item.more_filters.clone()), (Some(a), vec![b]));
+        toggle_filter(item, a);
+        assert_eq!((item.filter, item.more_filters.len()), (Some(b), 0));
     }
 
     #[test]
@@ -978,6 +1095,8 @@ mod tests {
             headline: String::new(),
             caption: String::new(),
             voice_over: None,
+            title: String::new(),
+            rotate: 0,
             map: None,
         };
         let mut d = Detail {

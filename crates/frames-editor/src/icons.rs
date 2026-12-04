@@ -44,6 +44,9 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         .into_any(),
         "drag" => view! { <path d="M9 6v.01M9 12v.01M9 18v.01M15 6v.01M15 12v.01M15 18v.01" /> }.into_any(),
         "plus" => view! { <path d="M12 5v14M5 12h14" /> }.into_any(),
+        "map" => view! { <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15" /> }.into_any(),
+        "video" => view! { <path d="M3 6h12v12H3zM15 10l6-3v10l-6-3z" /> }.into_any(),
+        "copy" => view! { <path d="M9 9h11v11H9zM5 15H4V4h11v1" /> }.into_any(),
         "trash" => view! {
             <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
         }

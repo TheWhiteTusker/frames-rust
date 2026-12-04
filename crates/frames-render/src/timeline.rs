@@ -3,16 +3,16 @@
 //! never position cards by hand.
 
 use crate::{
-    edit::{edit_ctx, EditCtx, EditText, Field, NodePath},
-    icons::{tool_icon, MarkerIcon},
+    edit::{edit_ctx, EditText, Field, NodePath},
+    icons::MarkerIcon,
     items::Item,
     layouts::{self, LayoutPlan},
-    media::{MediaKinds, MediaView},
+    media::{MediaKinds, MediaView, Turned},
     pan::Panner,
     stage::css_safe,
 };
-use frames_core::{Filter, FilterId, ItemId, Marker, TimelineLayout};
-use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
+use frames_core::{text_lines, Filter, FilterId, Marker, TimelineLayout};
+use leptos::prelude::*;
 use std::sync::Arc;
 
 /// Pixel measurements of the timeline, in the frame's own design pixels.
@@ -90,6 +90,47 @@ impl Layout {
     pub fn card_h(&self) -> f64 {
         self.img_h + self.text_h
     }
+
+    /// CSS that keeps every card's words whole: a card grows with them, its picture gives way
+    /// when the room runs out, and after that the text is a step smaller.
+    fn fit_words(&self, height: u32, items: &[Item]) -> String {
+        let s = self.scale;
+        let room = if self.portrait {
+            self.slot - 16.0 * s
+        } else {
+            (f64::from(height) - self.head - 48.0 * s) / 2.0 - self.conn
+        };
+        let width = self.card_w - 36.0;
+        // The year line, the picture's margin and the padding around the words.
+        let around = 47.0 * s + 34.0 + 14.0;
+        let words = |step: f64| {
+            let (title, sub) = (32.0 * s * step, 24.0 * s * step);
+            items
+                .iter()
+                .map(|i| {
+                    let titles = text_lines(&i.detail.title, width, title).clamp(1, 2);
+                    let subs = text_lines(&i.detail.subtitle, width, sub);
+                    titles as f64 * title * 1.2 + 6.0 + subs as f64 * sub * 1.25
+                })
+                .fold(0.0, f64::max)
+        };
+        let least = 100.0 * s;
+        let (step, need) = if room - around - words(1.0) >= least {
+            (1.0, words(1.0))
+        } else {
+            (0.85, words(0.85))
+        };
+        let img = (room - around - need).max(least);
+        let mut css = format!("--img-h:{img:.1}px");
+        if step < 1.0 {
+            css += &format!(
+                ";--fs-card:{:.1}px;--fs-text:{:.1}px",
+                32.0 * s * step,
+                24.0 * s * step
+            );
+        }
+        css
+    }
 }
 
 fn tag_color(filters: &[Filter], id: Option<FilterId>) -> String {
@@ -98,163 +139,11 @@ fn tag_color(filters: &[Filter], id: Option<FilterId>) -> String {
         .unwrap_or_default()
 }
 
-/// The buttons of the small bar on a selected item: Duplicate, Delete and "more".
-#[component]
-pub(crate) fn ItemButtons(ctx: EditCtx, id: ItemId, index: usize, count: usize) -> impl IntoView {
-    let path = NodePath::Item(id);
-    let menu = RwSignal::new(false);
-    let choose = move |label: &'static str, disabled: bool, run: Callback<()>| {
-        view! {
-            <button
-                type="button"
-                disabled=disabled
-                on:click=move |e| {
-                    e.stop_propagation();
-                    menu.set(false);
-                    run.run(());
-                }
-            >
-                {label}
-            </button>
-        }
-    };
-    view! {
-        <button
-            type="button"
-            title="Duplicate (Ctrl+D)"
-            aria-label="Duplicate"
-            on:click=move |_| ctx.on_duplicate.run(path)
-        >
-            {tool_icon("duplicate")}
-        </button>
-        <button
-            type="button"
-            title="Delete (Del)"
-            aria-label="Delete"
-            on:click=move |_| ctx.on_delete.run(path)
-        >
-            {tool_icon("delete")}
-        </button>
-        <span class="tl2-menu-wrap">
-            <button
-                type="button"
-                title="More"
-                aria-label="More"
-                aria-haspopup="true"
-                aria-expanded=move || menu.get().to_string()
-                on:click=move |e| {
-                    e.stop_propagation();
-                    menu.update(|m| *m = !*m);
-                }
-            >
-                {tool_icon("more")}
-            </button>
-            {move || {
-                menu.get()
-                    .then(|| {
-                        view! {
-                            <span class="tl2-menu">
-                                {choose(
-                                    "Move earlier (Alt+←)",
-                                    index == 0,
-                                    Callback::new(move |()| ctx.on_move.run((path, -1))),
-                                )}
-                                {choose(
-                                    "Move later (Alt+→)",
-                                    index + 1 >= count,
-                                    Callback::new(move |()| ctx.on_move.run((path, 1))),
-                                )}
-                                {choose(
-                                    "Open details",
-                                    false,
-                                    Callback::new(move |()| ctx.on_details.run(id)),
-                                )}
-                            </span>
-                        }
-                    })
-            }}
-        </span>
-    }
-}
-
-/// The small bar above a selected card (editor only).
-#[component]
-pub(crate) fn Toolbar(ctx: EditCtx, id: ItemId, index: usize, count: usize) -> impl IntoView {
-    // Where the bar goes: below the card when there is no room above, and nudged sideways to stay
-    // inside the view. Looked at again whenever the timeline moves.
-    let bar = NodeRef::<html::Div>::new();
-    let below = RwSignal::new(false);
-    let nudge = RwSignal::new(0.0f64);
-    Effect::new(move |_| {
-        ctx.scroll.track();
-        if bar.get().is_none() {
-            return;
-        }
-        // Once the track has moved to where it is going.
-        request_animation_frame(move || {
-            let Some(el) = bar.try_get_untracked().flatten() else {
-                return;
-            };
-            let Some(card) = el
-                .parent_element()
-                .and_then(|p| p.dyn_into::<web_sys::HtmlElement>().ok())
-            else {
-                return;
-            };
-            let Ok(Some(view)) = card.closest(".pan, .showcase") else {
-                return;
-            };
-            let (c, v) = (
-                card.get_bounding_client_rect(),
-                view.get_bounding_client_rect(),
-            );
-            // Screen pixels per design pixel.
-            let scale = c.width() / f64::from(card.offset_width().max(1));
-            let (wide, tall) = (f64::from(el.offset_width()), f64::from(el.offset_height()));
-            let (left, right) = ((v.x() - c.x()) / scale, (v.right() - c.x()) / scale);
-            let (above, under) = ((c.y() - v.y()) / scale, (v.bottom() - c.bottom()) / scale);
-            below.set(goes_below(above, under, tall));
-            nudge.set(sideways(f64::from(card.offset_width()), wide, left, right));
-        });
-    });
-    view! {
-        <div
-            node_ref=bar
-            class="tl2-toolbar"
-            class:tl2-below=move || below.get()
-            style=move || format!("margin-left:{}px", nudge.get())
-            role="toolbar"
-            aria-label="Card"
-            on:click=|e| e.stop_propagation()
-        >
-            <ItemButtons ctx id index count />
-        </div>
-    }
-}
-
-/// Space between a card and its toolbar, clear of the selection outline.
-const BAR_GAP: f64 = 18.0;
-
-/// Whether the toolbar goes under the card: only when it doesn't fit above and there is more room
-/// under it. `above` and `under` are the free space in the view on each side of the card.
-fn goes_below(above: f64, under: f64, tall: f64) -> bool {
-    above < tall + BAR_GAP && under > above
-}
-
-/// How far to move a bar centred on its card so that it stays between `left` and `right`, both
-/// measured from the card's left edge.
-fn sideways(card: f64, bar: f64, left: f64, right: f64) -> f64 {
-    let start = (card - bar) / 2.0;
-    let (min, max) = (left + 8.0, right - bar - 8.0);
-    start.min(max).max(min) - start
-}
-
 /// One card. A button in the player; in the editor a box that selects and edits in place.
 #[component]
 fn Card(
     item: Item,
     index: usize,
-    count: usize,
     filters: Arc<Vec<Filter>>,
     on_open: Callback<usize>,
     /// Original position in the frame's items (what `on_open` wants).
@@ -317,13 +206,13 @@ fn Card(
                         }
                     }
                 >
-                    <MediaView id=media class="tl2-media" />
+                    <Turned id=media rotate=item.cover_turn() class="tl2-media" />
                 </div>
             }
             .into_any(),
             (Some(media), None) => view! {
                 <div class="tl2-img">
-                    <MediaView id=media class="tl2-media" />
+                    <Turned id=media rotate=item.cover_turn() class="tl2-media" />
                 </div>
             }
             .into_any(),
@@ -366,7 +255,7 @@ fn Card(
 
     match edit {
         None => view! {
-            <button class="tl2-card" style=style data-stop=index.to_string() on:click=move |_| on_open.run(ix)>
+            <button class="tl2-card" style=style data-stop=index.to_string() data-pin=format!("item:{id}") on:click=move |_| on_open.run(ix)>
                 {year} {picture} {body}
             </button>
         }
@@ -376,20 +265,18 @@ fn Card(
             view! {
                 <div
                     class="tl2-card tl2-editable"
+                    title=format!("Section {}", index + 1)
                     class:tl2-selected=selected
                     class:tl2-hover=move || ctx.hover.get() == Some(id)
                     style=style
                     data-item=id.to_string()
+                    data-pin=format!("item:{id}")
                     on:click=move |e| {
                         e.stop_propagation();
                         ctx.on_select.run(Some(NodePath::Item(id)));
                     }
                 >
                     {year} {picture} {body}
-                    {move || {
-                        selected()
-                            .then(|| view! { <Toolbar ctx id index count /> })
-                    }}
                 </div>
             }
             .into_any()
@@ -456,6 +343,7 @@ pub fn Timeline(
         } else {
             format!("width:{len}px")
         };
+        let track_style = format!("{track_style};{}", lay.fit_words(height, &items));
 
         let at_card = centres.clone();
         let cards = list
@@ -520,7 +408,7 @@ pub fn Timeline(
                     <span class="tl2-conn" style=conn_style></span>
                     <span class="tl2-dot" style=dot_style></span>
                     <div class=format!("tl2-item {side}") style=item_style>
-                        <Card item index=pos count=n filters=filters.clone() on_open ix />
+                        <Card item index=pos filters=filters.clone() on_open ix />
                     </div>
                 }
             })
@@ -553,7 +441,8 @@ pub fn Timeline(
                             <button
                                 type="button"
                                 class="tl2-plus"
-                                aria-label="Add a card here"
+                                aria-label="Add section here"
+                                title="Add section here"
                                 on:click=move |e| {
                                     e.stop_propagation();
                                     ctx.on_insert_item.run(b);
@@ -609,13 +498,12 @@ pub const CSS: &str = r#"
 .tl2-mark .tlx-icon{width:calc(var(--s,1) * 32px);height:calc(var(--s,1) * 32px)}
 .tl2-mark-img{width:calc(var(--s,1) * 44px);height:calc(var(--s,1) * 44px);object-fit:contain}
 .tl2-yearline{font-size:var(--fs-label);font-weight:700;color:var(--label)}
-.tl2-img{position:relative;margin:14px 18px 0;aspect-ratio:16/10;overflow:hidden}
+.tl2-img{position:relative;margin:14px 18px 0;aspect-ratio:16/10;max-height:var(--img-h);overflow:hidden}
 .tl2-media{width:100%;height:100%;display:block;object-fit:contain}
 .tl2-body{padding:14px 18px 20px;min-width:0}
 .tl2-title{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-card);line-height:1.2;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
-.tl2-sub{margin-top:6px;font-size:var(--fs-text);line-height:1.25;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl2-sub{margin-top:6px;font-size:var(--fs-text);line-height:1.25;overflow-wrap:anywhere}
 .tl2-head{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:48px}
 .tl2-heading{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-heading);line-height:1.15;margin:0;flex:0 1 auto;min-width:0}
 
@@ -632,23 +520,26 @@ pub const CSS: &str = r#"
 .tl2-selected .tl2-img{cursor:pointer}
 .tl2-toolbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:20;display:flex;gap:6px;
   padding:8px;background:rgba(10,12,16,.92);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.5);white-space:nowrap}
-.tl2-toolbar button{background:#2a303b;color:#fff!important;border:0;border-radius:9px;padding:8px 14px;font-size:20px}
-.tl2-toolbar>button,.tl2-toolbar>.tl2-menu-wrap>button{width:50px;height:50px;padding:0;display:flex;align-items:center;justify-content:center}
-.tool-icon{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tl2-toolbar button{background:#2a303b;color:#fff!important;border:0;border-radius:9px;padding:8px 14px;
+  font-size:max(20px,calc(14 * var(--px,0px)))}
+.tl2-toolbar>button,.tl2-toolbar>.tl2-menu-wrap>button{width:max(50px,calc(34 * var(--px,0px)));
+  height:max(50px,calc(34 * var(--px,0px)));padding:0;display:flex;align-items:center;justify-content:center}
+.tool-icon{width:max(28px,calc(18 * var(--px,0px)));height:max(28px,calc(18 * var(--px,0px)));fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tl2-toolbar button:hover:not(:disabled){background:#3a4250}
 .tl2-toolbar button:disabled{opacity:.35;cursor:default}
-.tl2-card>.tl2-toolbar,.card>.tl2-toolbar{top:auto;bottom:calc(100% + 18px)}
+.tl2-card>.tl2-toolbar,.card>.tl2-toolbar,.sc-edit>.tl2-toolbar{top:auto;bottom:calc(100% + 18px)}
 .tl2-card>.tl2-toolbar.tl2-below,.card>.tl2-toolbar.tl2-below{bottom:auto;top:calc(100% + 18px)}
 .tl2-item:has(.tl2-selected){z-index:20}
 .tl2-menu-wrap{position:relative;display:inline-block}
 .tl2-menu button{white-space:nowrap;text-align:left}
 .tl2-menu{position:absolute;top:100%;left:0;margin-top:6px;display:flex;flex-direction:column;gap:4px;padding:6px;
   background:rgba(10,12,16,.97);border-radius:10px}
-.tl2-hit{position:absolute;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;display:flex;align-items:center;justify-content:center;z-index:3}
-.tl2-vertical .tl2-hit{left:50%;top:auto;margin:-48px 0 0 -48px}
-.tl2-plus{width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);
-  font-size:36px;line-height:1;opacity:0;transform:scale(.7);transition:opacity .12s,transform .12s;padding:0}
-.tl2-hit:hover .tl2-plus,.tl2-plus:focus-visible{opacity:1;transform:scale(1)}
+.tl2-hit{--hit:max(96px,calc(40 * var(--px,0px)));position:absolute;top:50%;width:var(--hit);height:var(--hit);
+  margin:calc(var(--hit) / -2) 0 0 calc(var(--hit) / -2);display:flex;align-items:center;justify-content:center;z-index:3}
+.tl2-vertical .tl2-hit{left:50%;top:auto}
+.tl2-plus{width:max(56px,calc(30 * var(--px,0px)));height:max(56px,calc(30 * var(--px,0px)));flex:none;border-radius:50%;
+  border:0;background:var(--accent);color:var(--on-accent);font-size:max(36px,calc(22 * var(--px,0px)))!important;
+  line-height:1;padding:0}
 .edit-chips{pointer-events:none}
 .tl2-single .tl2-card{background:var(--card);color:var(--on-card);--label:var(--on-card-accent);
   border:2px solid color-mix(in srgb,var(--bg) 84%,var(--text))}
@@ -706,16 +597,5 @@ mod tests {
         assert!(l.track_len(0, 1920.0) >= 1920.0);
         assert!(l.track_len(20, 1920.0) > 1920.0);
         assert!((l.centre(1) - l.centre(0) - l.slot).abs() < 1e-9);
-    }
-
-    #[test]
-    fn the_toolbar_goes_above_unless_there_is_only_room_below() {
-        assert!(!goes_below(300.0, 500.0, 60.0));
-        assert!(goes_below(0.0, 500.0, 60.0));
-        assert!(!goes_below(40.0, 10.0, 60.0));
-        // Centred where it fits; pushed in at either edge of the view.
-        assert_eq!(sideways(300.0, 500.0, -400.0, 700.0), 0.0);
-        assert_eq!(sideways(300.0, 500.0, -40.0, 1700.0), 68.0);
-        assert_eq!(sideways(300.0, 500.0, -1400.0, 340.0), -68.0);
     }
 }

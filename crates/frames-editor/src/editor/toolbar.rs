@@ -5,10 +5,11 @@ use super::{
     model::{self, Numbering, ScreenKey},
     props::StylePicker,
     state::Editor,
-    CanvasUi, PickFor,
+    CanvasUi,
 };
 use frames_core::{
-    Align, Ink, ItemColors, LayerItem, LayerKind, LayerShape, MainView, TextSize, TextStyle,
+    Align, Ink, ItemColors, LayerItem, LayerKind, LayerShape, MainView, ShowKind, ShowcaseStyle,
+    TextSize, TextStyle, WallSpeed,
 };
 use frames_render::{Field, NodePath};
 use leptos::prelude::*;
@@ -92,19 +93,33 @@ fn tool(words: &'static str, title: &'static str, run: impl Fn() + 'static) -> i
 
 /// The brand's colours to choose from, with "Automatic" first.
 #[component]
-fn Colours(ed: Editor, id: Uuid) -> impl IntoView {
+fn Colours(
+    ed: Editor,
+    id: Uuid,
+    #[prop(default = "Colour")] label: &'static str,
+    /// The border's colour rather than the item's own.
+    #[prop(optional)]
+    border: bool,
+) -> impl IntoView {
     let open = RwSignal::new(false);
     let current = move || {
-        ed.frame
-            .with(|f| match model::find_layer(f, id).map(|l| &l.kind) {
-                Some(LayerKind::Text { ink, .. } | LayerKind::Shape { ink, .. }) => *ink,
+        ed.frame.with(|f| match model::find_layer(f, id) {
+            Some(l) if border => l.border_ink,
+            Some(l) => match &l.kind {
+                LayerKind::Text { ink, .. } | LayerKind::Shape { ink, .. } => *ink,
                 _ => Ink::Auto,
-            })
+            },
+            None => Ink::Auto,
+        })
     };
     let set = move |to: Ink| {
         ed.edit("", |f| {
             model::change_layer(f, id, |l| {
-                if let LayerKind::Text { ink, .. } | LayerKind::Shape { ink, .. } = &mut l.kind {
+                if border {
+                    l.border_ink = to;
+                } else if let LayerKind::Text { ink, .. } | LayerKind::Shape { ink, .. } =
+                    &mut l.kind
+                {
                     *ink = to;
                 }
             })
@@ -143,14 +158,15 @@ fn Colours(ed: Editor, id: Uuid) -> impl IntoView {
                 aria-haspopup="dialog"
                 on:click=move |_| open.update(|o| *o = !*o)
             >
-                "Colour ▾"
+                {label}
+                " ▾"
             </button>
             {move || {
                 open.get()
                     .then(|| {
                         view! {
                             <crate::ui::Popover
-                                label="Colour"
+                                label=label
                                 on_close=Callback::new(move |()| open.set(false))
                             >
                                 {swatches()}
@@ -254,138 +270,218 @@ fn heavy(path: NodePath, style: TextStyle) -> bool {
     }
 }
 
-fn layer_tools(ed: Editor, ui: CanvasUi, id: Uuid) -> AnyView {
+/// The right panel's settings for a free-hand picture, logo or shape. Text has none there: its
+/// formatting is in the toolbar.
+pub(super) fn layer_settings(ed: Editor, ui: CanvasUi, id: Uuid) -> AnyView {
     let Some(item) = ed
         .frame
         .with_untracked(|f| model::find_layer(f, id).cloned())
     else {
         return ().into_any();
     };
-    let own = match item.kind {
+    match item.kind {
         LayerKind::Text { .. } => {
-            let style = Signal::derive(move || {
-                ed.frame
-                    .with(|f| match model::find_layer(f, id).map(|l| &l.kind) {
-                        Some(LayerKind::Text { style, .. }) => *style,
-                        _ => TextStyle::default(),
-                    })
-            });
-            let set = Callback::new(move |to: TextStyle| {
+            view! { <p class="fx-hint">"Its text options are above the canvas."</p> }.into_any()
+        }
+        LayerKind::Image { .. } | LayerKind::Logo => picture_tools(ed, ui, id),
+        LayerKind::Shape { shape, .. } => shape_tools(ed, id, shape),
+        LayerKind::Touch(_) => touch_settings(ed, id),
+    }
+}
+
+/// A touchpoint's settings, all in the right panel.
+fn touch_settings(ed: Editor, id: Uuid) -> AnyView {
+    let value = Signal::derive(move || {
+        ed.frame
+            .with(|f| match model::find_layer(f, id).map(|l| &l.kind) {
+                Some(LayerKind::Touch(t)) => Some(t.as_ref().clone()),
+                _ => None,
+            })
+    });
+    let places = Signal::derive(move || ed.frame.with(|f| model::pin_places(f, id)));
+    view! {
+        <super::touch::TouchSettings
+            value
+            places
+            size=ed.frame.with_untracked(|f| (f.width, f.height))
+            kinds=ed.kinds
+            theme=Signal::derive(move || ed.frame.with(|f| f.theme.clone()))
+            on_change=Callback::new(move |(key, touch): (&'static str, frames_core::Touch)| {
+                ed.edit(key, |f| {
+                    model::change_layer(f, id, |l| l.kind = LayerKind::Touch(Box::new(touch)))
+                });
+            })
+            on_pin=Callback::new(move |to: Option<String>| {
                 ed.edit("", |f| {
                     model::change_layer(f, id, |l| {
-                        if let LayerKind::Text { style, .. } = &mut l.kind {
-                            *style = to;
+                        if let LayerKind::Touch(t) = &mut l.kind {
+                            // Chosen from the list, it goes to the middle of the element.
+                            t.pin = to.map(|to| frames_core::TouchPin { to, x: 0.5, y: 0.5 });
                         }
                     })
                 });
-            });
-            let aligns = Callback::new(move |()| {
-                let now =
-                    ed.frame
-                        .with_untracked(|f| match model::find_layer(f, id).map(|l| &l.kind) {
-                            Some(LayerKind::Text { align, .. }) => *align,
-                            _ => Align::Left,
-                        });
-                [
-                    (Align::Left, "Left"),
-                    (Align::Center, "Centre"),
-                    (Align::Right, "Right"),
-                ]
-                .into_iter()
-                .map(|(to, words)| {
-                    let run = Callback::new(move |()| {
-                        ed.edit("", |f| {
-                            model::change_layer(f, id, |l| {
-                                if let LayerKind::Text { align, .. } = &mut l.kind {
-                                    *align = to;
-                                }
-                            })
-                        });
-                    });
-                    (words.to_string(), to == now, run)
-                })
-                .collect()
-            });
-            view! {
-                {style_controls(style, |s| s.size == TextSize::L, set)}
-                <Drop label="Align".to_string() choices=aligns />
-                <Colours ed id />
-            }
-            .into_any()
-        }
-        LayerKind::Image { .. } => tool("Choose picture", "Choose picture", move || {
-            ui.layer_picking.set(Some(id))
-        })
-        .into_any(),
-        LayerKind::Shape { .. } => view! { <Colours ed id /> }.into_any(),
-        LayerKind::Logo => ().into_any(),
-    };
-    view! {
-        {own}
-        {tool("To front", "Bring to front (Ctrl+])", move || {
-            ed.edit("", |f| model::arrange_layer(f, id, true))
-        })}
-        {tool("To back", "Send to back (Ctrl+[)", move || {
-            ed.edit("", |f| model::arrange_layer(f, id, false))
-        })}
-        {tool("Copy", "Copy (Ctrl+C)", move || ui.copy.run(id))}
-        {tool("Duplicate", "Duplicate (Ctrl+D)", move || ui.duplicate.run(id))}
-        {tool("Delete", "Delete (Del)", move || {
-            ed.edit("", |f| model::remove_layer(f, id));
-            ed.layer.set(None);
-        })}
+            })
+        />
     }
     .into_any()
 }
 
-fn item_tools(ed: Editor, ui: CanvasUi, id: Uuid) -> AnyView {
-    let timeline = ed
-        .frame
-        .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }));
-    let marker = timeline.then(|| {
-        view! {
-            <button
-                type="button"
-                class="fx-tool"
-                aria-haspopup="dialog"
-                on:click=move |e| {
-                    ui.marking.set(Some((id, e.client_x().into(), e.client_y().into())))
+/// The toolbar's formatting for a free-hand text, whether it is selected or being typed in. The
+/// toolbar is not rebuilt when typing starts or ends, so an open list of choices stays open.
+fn text_tools(ed: Editor, ui: CanvasUi, id: Uuid) -> AnyView {
+    // While it is typed in, the style chosen so far is saved with the words.
+    let typing = move || ui.editing.get() == Some(NodePath::Layer(id));
+    let style = Signal::derive(move || {
+        if typing() {
+            return ui.typing_style.get();
+        }
+        ed.frame
+            .with(|f| match model::find_layer(f, id).map(|l| &l.kind) {
+                Some(LayerKind::Text { style, .. }) => *style,
+                _ => TextStyle::default(),
+            })
+    });
+    let set = Callback::new(move |to: TextStyle| {
+        if ui.editing.get_untracked() == Some(NodePath::Layer(id)) {
+            return ui.typing_style.set(to);
+        }
+        ed.edit("", |f| {
+            model::change_layer(f, id, |l| {
+                if let LayerKind::Text { style, .. } = &mut l.kind {
+                    *style = to;
                 }
-            >
-                "Marker ▾"
-            </button>
+            })
+        });
+    });
+    let aligns = Callback::new(move |()| {
+        let now = ed
+            .frame
+            .with_untracked(|f| match model::find_layer(f, id).map(|l| &l.kind) {
+                Some(LayerKind::Text { align, .. }) => *align,
+                _ => Align::Left,
+            });
+        [
+            (Align::Left, "Left"),
+            (Align::Center, "Centre"),
+            (Align::Right, "Right"),
+        ]
+        .into_iter()
+        .map(|(to, words)| {
+            let run = Callback::new(move |()| {
+                ed.edit("", |f| {
+                    model::change_layer(f, id, |l| {
+                        if let LayerKind::Text { align, .. } = &mut l.kind {
+                            *align = to;
+                        }
+                    })
+                });
+            });
+            (words.to_string(), to == now, run)
+        })
+        .collect()
+    });
+    view! {
+        {style_controls(style, |s| s.size == TextSize::L, set)}
+        <Drop label="Align".to_string() choices=aligns />
+        <Colours ed id />
+    }
+    .into_any()
+}
+
+/// Change, turn and fade: for a free-hand picture or logo.
+fn picture_tools(ed: Editor, ui: CanvasUi, id: Uuid) -> AnyView {
+    let turn = move || {
+        ed.edit("", |f| {
+            model::change_layer(f, id, |l| l.rotate = (l.rotate + 90) % 360)
+        })
+    };
+    let faded = move || {
+        ed.frame
+            .with(|f| model::find_layer(f, id).map_or(0, |l| l.transparency))
+    };
+    let label = Signal::derive(move || format!("Transparency: {}%", faded()));
+    let choices = Callback::new(move |()| {
+        let now = ed
+            .frame
+            .with_untracked(|f| model::find_layer(f, id).map_or(0, |l| l.transparency));
+        [0u8, 25, 50, 75]
+            .into_iter()
+            .map(|to| {
+                let run = Callback::new(move |()| {
+                    ed.edit("", |f| model::change_layer(f, id, |l| l.transparency = to))
+                });
+                (format!("{to}%"), to == now, run)
+            })
+            .collect()
+    });
+    view! {
+        {tool("Change picture", "Change picture", move || ui.layer_picking.set(Some(id)))}
+        {tool("Rotate ↻", "Turn 90° clockwise", turn)}
+        <Drop label choices />
+    }
+    .into_any()
+}
+
+/// Fill, border and corners of a free-hand shape. A line has only its fill.
+fn shape_tools(ed: Editor, id: Uuid, shape: LayerShape) -> AnyView {
+    let now = move || {
+        ed.frame.with_untracked(|f| {
+            model::find_layer(f, id).map_or((0, None), |l| (l.border, l.radius))
+        })
+    };
+    let borders = Callback::new(move |()| {
+        ["None", "Thin", "Medium", "Thick"]
+            .into_iter()
+            .zip(0u8..)
+            .map(|(words, to)| {
+                let run = Callback::new(move |()| {
+                    ed.edit("", |f| model::change_layer(f, id, |l| l.border = to))
+                });
+                (words.to_string(), now().0 == to, run)
+            })
+            .collect()
+    });
+    let corners = Callback::new(move |()| {
+        [
+            ("Brand", None),
+            ("Square", Some(0)),
+            ("Slightly round", Some(8)),
+            ("Round", Some(24)),
+            ("Very round", Some(64)),
+        ]
+        .into_iter()
+        .map(|(words, to)| {
+            let run = Callback::new(move |()| {
+                ed.edit("", |f| model::change_layer(f, id, |l| l.radius = to))
+            });
+            (words.to_string(), now().1 == to, run)
+        })
+        .collect()
+    });
+    let border = (shape != LayerShape::Line).then(|| {
+        view! {
+            <Drop label="Border".to_string() choices=borders />
+            <Colours ed id label="Border colour" border=true />
         }
     });
-    let has_picture = Memo::new(move |_| ed.frame.with(|f| model::cover(f, id).is_some()));
-    let picture = move || {
-        let choose = Callback::new(move |()| ui.picking.set(Some((id, PickFor::Cover))));
-        if has_picture.get() {
-            let choices = Callback::new(move |()| {
-                vec![
-                    ("Change picture…".to_string(), false, choose),
-                    (
-                        "Remove picture".to_string(),
-                        false,
-                        Callback::new(move |()| ed.edit("", |f| model::remove_cover(f, id))),
-                    ),
-                ]
-            });
-            view! { <Drop label="Picture".to_string() choices /> }.into_any()
-        } else {
-            tool("Picture", "Choose a picture for the card", move || {
-                choose.run(())
-            })
-            .into_any()
-        }
-    };
+    let radius = (shape == LayerShape::Rect)
+        .then(|| view! { <Drop label="Corner radius".to_string() choices=corners /> });
     view! {
-        {marker}
-        {picture}
+        <Colours ed id label="Fill" />
+        {border}
+        {radius}
     }
     .into_any()
 }
 
 fn main_tools(ed: Editor) -> AnyView {
+    match ed.frame.with_untracked(|f| f.showcase.kind) {
+        ShowKind::Feedback => return wall_tools(ed),
+        ShowKind::CaseStudies => return case_tools(ed),
+        // A welcome screen's design is its template's.
+        ShowKind::Welcome => return ().into_any(),
+        ShowKind::Products => {}
+    }
     let timeline = ed
         .frame
         .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }));
@@ -439,8 +535,70 @@ fn main_tools(ed: Editor) -> AnyView {
         });
         view! { <Drop label choices /> }
     });
-    // A showcase has no per-item colours, so its choice is the one fill or the brand's surface.
-    let colours: &'static [(ItemColors, &str)] = if timeline {
+    let shows = move || ed.frame.with(|f| f.showcase);
+    let showcase = (!timeline).then(|| {
+        let label = Signal::derive(move || format!("Style: {}", shows().style.label()));
+        let choices = Callback::new(move |()| {
+            let now = ed.frame.with_untracked(|f| f.showcase.style);
+            ShowcaseStyle::ALL
+                .into_iter()
+                .map(|to| {
+                    let run = Callback::new(move |()| ed.edit("", |f| f.showcase.style = to));
+                    (to.label().to_string(), to == now, run)
+                })
+                .collect()
+        });
+        let wheel = Memo::new(move |_| shows().style == ShowcaseStyle::Wheel);
+        let wheel_tools = move || {
+            wheel.get().then(|| {
+                let side = Signal::derive(move || {
+                    let side = if shows().wheel_right { "Right" } else { "Left" };
+                    format!("Wheel from: {side}")
+                });
+                let sides = Callback::new(move |()| {
+                    let now = ed.frame.with_untracked(|f| f.showcase.wheel_right);
+                    [(false, "Left"), (true, "Right")]
+                        .into_iter()
+                        .map(|(to, words)| {
+                            let run = Callback::new(move |()| {
+                                ed.edit("", |f| f.showcase.wheel_right = to)
+                            });
+                            (words.to_string(), to == now, run)
+                        })
+                        .collect()
+                });
+                let depth = Signal::derive(move || {
+                    let depth = if shows().flat_wheel { "Flat" } else { "3D" };
+                    format!("Depth: {depth}")
+                });
+                let depths = Callback::new(move |()| {
+                    let now = ed.frame.with_untracked(|f| f.showcase.flat_wheel);
+                    [(false, "3D"), (true, "Flat")]
+                        .into_iter()
+                        .map(|(to, words)| {
+                            let run = Callback::new(move |()| {
+                                ed.edit("", |f| f.showcase.flat_wheel = to)
+                            });
+                            (words.to_string(), to == now, run)
+                        })
+                        .collect()
+                });
+                view! {
+                    <Drop label=side title="On a portrait screen the wheel comes from the bottom" choices=sides />
+                    <Drop label=depth choices=depths />
+                }
+            })
+        };
+        view! {
+            <Drop label choices />
+            {wheel_tools}
+        }
+    });
+    // A grid has one fill or the brand's surface; the other styles can colour each section.
+    let grid = ed
+        .frame
+        .with_untracked(|f| f.showcase.style == ShowcaseStyle::Grid);
+    let colours: &'static [(ItemColors, &str)] = if timeline || !grid {
         &[
             (ItemColors::Single, "Single colour"),
             (ItemColors::Palette, "Brand palette"),
@@ -465,8 +623,64 @@ fn main_tools(ed: Editor) -> AnyView {
     });
     view! {
         {style}
+        {showcase}
         {numbering}
-        <Drop label="Item colours".to_string() choices />
+        <Drop label="Section colours".to_string() choices />
+    }
+    .into_any()
+}
+
+/// The one style a kind of frame has, shown where the other kinds choose theirs.
+fn only_style(name: &'static str) -> impl IntoView {
+    let label = Signal::derive(move || format!("Style: {name}"));
+    let choices =
+        Callback::new(move |()| vec![(name.to_string(), true, Callback::new(move |()| {}))]);
+    view! { <Drop label choices /> }
+}
+
+fn case_tools(ed: Editor) -> AnyView {
+    let choices = Callback::new(move |()| {
+        let now = ed.frame.with_untracked(|f| f.item_colors);
+        [
+            (ItemColors::Single, "Single colour"),
+            (ItemColors::Palette, "Brand palette"),
+            (ItemColors::Accent, "Single accent"),
+            (ItemColors::Tints, "Tints of accent"),
+        ]
+        .into_iter()
+        .map(|(to, words)| {
+            let run = Callback::new(move |()| ed.edit("", |f| f.item_colors = to));
+            (words.to_string(), to == now, run)
+        })
+        .collect()
+    });
+    view! {
+        {only_style("Wheel")}
+        <Drop label="Section colours".to_string() choices />
+    }
+    .into_any()
+}
+
+fn wall_tools(ed: Editor) -> AnyView {
+    let words = |speed| match speed {
+        WallSpeed::Slow => "Slow",
+        WallSpeed::Medium => "Medium",
+    };
+    let label =
+        Signal::derive(move || format!("Speed: {}", words(ed.frame.with(|f| f.wall.speed))));
+    let choices = Callback::new(move |()| {
+        let now = ed.frame.with_untracked(|f| f.wall.speed);
+        [WallSpeed::Slow, WallSpeed::Medium]
+            .into_iter()
+            .map(|to| {
+                let run = Callback::new(move |()| ed.edit("", |f| f.wall.speed = to));
+                (words(to).to_string(), to == now, run)
+            })
+            .collect()
+    });
+    view! {
+        {only_style("Wall")}
+        <Drop label choices />
     }
     .into_any()
 }
@@ -483,7 +697,7 @@ fn Add(ui: CanvasUi) -> impl IntoView {
             shape,
             ink: Ink::Auto,
         };
-        let mut list = vec![
+        let list = vec![
             add(
                 "Text",
                 LayerKind::Text {
@@ -498,22 +712,36 @@ fn Add(ui: CanvasUi) -> impl IntoView {
             add("Rectangle", shape(LayerShape::Rect)),
             add("Circle", shape(LayerShape::Circle)),
             add("Line", shape(LayerShape::Line)),
+            add("Touchpoint", LayerKind::Touch(Box::default())),
         ];
-        list.push((
-            "Paste (Ctrl+V)".to_string(),
-            false,
-            Callback::new(move |()| ui.paste.run(())),
-        ));
         list
     });
     view! { <Drop label="+ Add".to_string() choices /> }
 }
 
 #[component]
-pub fn Toolbar(ed: Editor, ui: CanvasUi, #[prop(into)] screen: Signal<ScreenKey>) -> impl IntoView {
+pub fn Toolbar(
+    ed: Editor,
+    ui: CanvasUi,
+    #[prop(into)] screen: Signal<ScreenKey>,
+    /// What sits in the middle of the row.
+    children: Children,
+) -> impl IntoView {
     let showing = Memo::new(move |_| {
+        // Typing counts only while what is typed in is still the selection.
         if let Some(path) = ui.editing.get() {
-            return Showing::Typing(path);
+            let layer = ed.layer.get();
+            let current = match path {
+                NodePath::Layer(id) => layer == Some(id),
+                NodePath::Heading | NodePath::Subtitle => {
+                    layer.is_none() && ui.selected_item.get().is_none()
+                }
+                _ => layer.is_none() && ui.selected_item.get() == path.item(),
+            };
+            // Free-hand text keeps the same controls while typed in, handled below.
+            if current && !matches!(path, NodePath::Layer(_)) {
+                return Showing::Typing(path);
+            }
         }
         if let Some(id) = ed.layer.get() {
             if ed.frame.with(|f| model::find_layer(f, id).is_some()) {
@@ -526,17 +754,33 @@ pub fn Toolbar(ed: Editor, ui: CanvasUi, #[prop(into)] screen: Signal<ScreenKey>
             (None, at) => Showing::Screen(at),
         }
     });
+    let grid = Memo::new(move |_| ed.frame.with(|f| f.showcase.style == ShowcaseStyle::Grid));
     let controls = move || match showing.get() {
         Showing::Typing(path) => {
             let set = Callback::new(move |to| ui.typing_style.set(to));
             style_controls(ui.typing_style.into(), move |s| heavy(path, s), set).into_any()
         }
-        Showing::Layer(id) => layer_tools(ed, ui, id),
-        Showing::Item(id) => item_tools(ed, ui, id),
-        Showing::Screen(ScreenKey::Main) => main_tools(ed),
+        Showing::Layer(id) => {
+            let text = ed.frame.with_untracked(|f| {
+                matches!(
+                    model::find_layer(f, id).map(|l| &l.kind),
+                    Some(LayerKind::Text { .. })
+                )
+            });
+            if text {
+                text_tools(ed, ui, id)
+            } else {
+                ().into_any()
+            }
+        }
+        Showing::Item(_) => ().into_any(),
+        Showing::Screen(ScreenKey::Main) => {
+            // Which colour choices there are depends on the style.
+            grid.track();
+            main_tools(ed)
+        }
         Showing::Screen(_) => ().into_any(),
     };
-    let add = move || (!matches!(showing.get(), Showing::Typing(_))).then(|| view! { <Add ui /> });
     view! {
         <div
             class="fx-context-bar"
@@ -549,9 +793,11 @@ pub fn Toolbar(ed: Editor, ui: CanvasUi, #[prop(into)] screen: Signal<ScreenKey>
                 }
             }
         >
-            {controls}
-            <span class="fx-tool-space"></span>
-            {add}
+            <div class="fx-tool-side">{controls}</div>
+            <div class="fx-tool-middle">{children()}</div>
+            <div class="fx-tool-side fx-tool-end">
+                <Add ui />
+            </div>
         </div>
     }
 }

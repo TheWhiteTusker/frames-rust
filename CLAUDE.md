@@ -11,7 +11,7 @@ Build and run instructions are in [README.md](README.md).
 ## How we work on Frames
 
 Frames is the Rust rebuild of the Nex Frames feature: interactive experiences (timelines, showcases)
-and, later, Design (canvas) content for displays. Read PROGRESS.md for current state and the
+and, later, DIY (canvas) content for displays. Read PROGRESS.md for current state and the
 architecture doc for the design.
 
 ### Roles
@@ -60,12 +60,15 @@ architecture doc for the design.
 
 ### Product rules (don't break these)
 
+- On screen the canvas frame type is called "DIY" (code says `Design`), and the items of a timeline or
+  showcase are called "sections".
 - Brand comes from the database. Never hard-code brand colours, fonts or logos in rendering.
   Exception: the Frames app's own UI theme matches Nex (dark, lime accent) and lives only in the
   theme file.
 - Text is always readable: pick text colour from the colour behind it; contrast at least 4.5:1.
 - Never crop pictures. Show them whole; fill leftover space with the surface colour (or a blurred copy
-  on full-screen slides).
+  on full-screen slides). One exception: in the showcase "Strips" style pictures fill their strip,
+  and each section has a focus choice (Left / Centre / Right).
 - Item colours default to "Single colour": one fill for all items, brand accent only for emphasis.
   Never generate hues outside the brand.
 - The player never shows edit UI. Keep the test for it.
@@ -81,6 +84,10 @@ architecture doc for the design.
 
 - Plain words on screen. No "app", "module", "NEEDS_INPUT", or technical notes in labels.
 - Every setting has one home. Don't add the same control in two places.
+- In the Interactive editor every control exists in exactly one place. Top toolbar: text formatting
+  (S/M/L, Bold, Italic, Align, Colour) when text is selected or being typed, and the style's own
+  controls when nothing is selected. Right panel: settings of the selected picture, logo, shape or
+  section.
 - Nothing covers the selected item: toolbars and popovers sit beside it.
 - Choices are preselected to the sensible default (default brand, default theme, Single colour).
 - Follow the Canva-style editor layout: header with Edit | Preview, left icon rail with panels,
@@ -106,7 +113,7 @@ End every task with:
 
 Keep it short. Update PROGRESS.md at the end of every task.
 
-## Budget mode (until I say otherwise)
+## Scope and testing discipline
 
 Follow strictly. Where it differs from the sections above, this wins.
 

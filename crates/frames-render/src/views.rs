@@ -1,15 +1,24 @@
+use crate::cases::{case_main, Wall};
+use crate::welcome::welcome_main;
 use crate::{
     attachments::{attachment_kind, screen_ready, AttachmentView},
     edit::{edit_ctx, style_of, styled_text, EditText, Field, NodePath},
     items::Item,
     mapview::{MapFull, MapPicture},
-    media::MediaView,
+    media::{turn_class, MediaView, Turned},
+    showcase::{
+        add_button, blocks, short_line, Block, ChevronArrow, Extras, FilterMenu, Showcase,
+        CHEVRON_LEFT, CHEVRON_RIGHT,
+    },
     stage::css_safe,
     styled::StyledTimeline,
-    timeline::{layout, Timeline, Toolbar as CardToolbar},
+    timeline::{layout, Timeline},
     video::{first_frame, SlideVideo},
 };
-use frames_core::{showcase_grid, Filter, FilterId, MediaId, MediaRef, Theme, TimelineLayout};
+use frames_core::{
+    showcase_grid, Filter, FilterId, MediaId, MediaRef, ShowKind, ShowcaseLook, ShowcaseStyle,
+    Theme, TimelineLayout,
+};
 use leptos::prelude::*;
 use std::sync::Arc;
 
@@ -103,6 +112,9 @@ pub fn Browse(
     #[prop(optional)]
     style: TimelineLayout,
     #[prop(optional)] theme: Theme,
+    /// How a showcase is drawn.
+    #[prop(optional)]
+    look: ShowcaseLook,
     /// Play the entrance animation (the player only).
     #[prop(optional)]
     animate: bool,
@@ -115,8 +127,55 @@ pub fn Browse(
         .map(|id| view! { <div class="frame-logo"><MediaView id class="frame-logo-img" /></div> });
     let is_marked = move |ix: usize| marked.get() == Some(ix);
 
+    if !is_timeline && look.kind == ShowKind::Welcome {
+        let words = use_context::<frames_core::Welcome>().unwrap_or_default();
+        return welcome_main(
+            words,
+            items,
+            theme,
+            (width, height),
+            marked,
+            on_open,
+            animate,
+        );
+    }
+
+    if !is_timeline && look.kind != ShowKind::Products {
+        let title = styled_text(style_of(NodePath::Heading), title);
+        let subtitle =
+            (!subtitle.is_empty()).then(|| styled_text(style_of(NodePath::Subtitle), subtitle));
+        return match look.kind {
+            ShowKind::Feedback => view! {
+                <Wall items title subtitle logo=theme.logo width height on_open marked animate />
+            }
+            .into_any(),
+            _ => case_main(
+                items,
+                title,
+                subtitle,
+                filter,
+                on_open,
+                theme,
+                look,
+                (f64::from(width), f64::from(height)),
+                marked,
+                animate,
+            ),
+        };
+    }
+
+    // Strips, the wheel and folders keep their filters in a small menu.
+    let menu_only = !is_timeline
+        && matches!(
+            look.style,
+            ShowcaseStyle::Strips | ShowcaseStyle::Wheel | ShowcaseStyle::Folders
+        );
+    // Strips have no filters at all.
+    let menu = (menu_only && look.style != ShowcaseStyle::Strips && !filters.is_empty()).then(|| {
+        view! { <div class:edit-chips=edit.is_some()><FilterMenu filters=filters.clone() filter /></div> }.into_any()
+    });
     // "All" and the filters only mean something when there are filters.
-    let chips = (!filters.is_empty()).then(|| {
+    let chips = (!menu_only && !filters.is_empty()).then(|| {
         let chips = filters
             .iter()
             .map(|f| {
@@ -150,6 +209,7 @@ pub fn Browse(
                 {chips}
             </div>
         }
+        .into_any()
     });
 
     if is_timeline {
@@ -161,8 +221,11 @@ pub fn Browse(
         } else {
             let mut plan = crate::layouts::layout(style, width, height, items.len());
             let text_only = edit.is_none() && items.iter().all(|i| i.cover.is_none());
-            if style == TimelineLayout::TabCards && text_only {
-                plan.without_pictures();
+            if style == TimelineLayout::TabCards {
+                if text_only {
+                    plan.without_pictures();
+                }
+                crate::styled::fit_tab_cards(&mut plan, items.iter());
             }
             crate::layouts::group_shift(style, &plan, text_only).0
         };
@@ -228,7 +291,7 @@ pub fn Browse(
             items
                 .iter()
                 .enumerate()
-                .filter(|(_, i)| wanted.is_none() || i.filter == wanted)
+                .filter(|(_, i)| i.is_in(wanted))
                 .map(|(ix, i)| (ix, i.clone()))
                 .collect::<Vec<_>>()
         }
@@ -236,6 +299,23 @@ pub fn Browse(
 
     let grid = showcase_grid(width, height, items.len());
     let count = items.len();
+    // The room below the heading; the editor keeps some above for the selected section's bar.
+    let under_head = if subtitle.is_empty() { 220.0 } else { 270.0 };
+    let top_room = if edit.is_some() { 110.0 } else { 0.0 };
+    let room = (
+        f64::from(width) - 144.0,
+        f64::from(height) - under_head - top_room,
+    );
+    let body_theme = theme.clone();
+    let styled = (look.style != ShowcaseStyle::Grid).then(|| {
+        view! {
+            <div class="sc-room" style=format!("padding-top:{top_room}px")>
+                <Showcase look items=items.clone() filter on_open theme=body_theme size=room marked />
+            </div>
+        }
+        .into_any()
+    });
+    let grid_view = styled.is_none();
 
     view! {
         <div class="main" class:main-single=plain>
@@ -252,8 +332,11 @@ pub fn Browse(
                         })}
                 </div>
                 {chips}
+                {menu}
                 {logo}
             </div>
+            {styled}
+            {grid_view.then(move || view! {
             <div
                 class="showcase"
                 style=format!(
@@ -297,6 +380,7 @@ pub fn Browse(
                                 view! {
                                     <div
                                         class="card card-edit"
+                                        title=format!("Section {}", ix + 1)
                                         class:marked=move || is_marked(ix)
                                         class:card-selected=selected
                                         // Also where a picture dragged from Media can be dropped.
@@ -308,12 +392,6 @@ pub fn Browse(
                                         }
                                     >
                                         <CardBody item />
-                                        {move || {
-                                            selected()
-                                                .then(|| {
-                                                    view! { <CardToolbar ctx id index=ix count /> }
-                                                })
-                                        }}
                                     </div>
                                 }
                             })
@@ -322,6 +400,8 @@ pub fn Browse(
                     .into_any(),
                 }}
             </div>
+            }.into_any())}
+            {add_button(count).map(IntoAny::into_any)}
         </div>
     }
     .into_any()
@@ -329,18 +409,29 @@ pub fn Browse(
 
 #[component]
 fn CardBody(item: Item) -> impl IntoView {
+    let turn = item.cover_turn();
     view! {
         <div class="tl-card">
             {item
                 .cover
                 .map(|id| {
-                                        view! { <MediaView id class="cover" /> }
+                                        view! { <Turned id rotate=turn class="cover" /> }
                 })}
             <div class="card-body">
                 <h3>{item.detail.title.clone()}</h3>
-                <p>{item.detail.subtitle.clone()}</p>
+                <p>{short_line(&item)}</p>
             </div>
         </div>
+    }
+}
+
+/// The title and short description under a picture on the details screen.
+fn under(m: &MediaRef) -> impl IntoView {
+    view! {
+        <p class="caption">
+            {(!m.title.is_empty()).then(|| view! { <strong>{m.title.clone()}</strong> })}
+            <span>{m.caption.clone()}</span>
+        </p>
     }
 }
 
@@ -358,7 +449,7 @@ fn wrapped(at: usize, by: isize, len: usize) -> usize {
 }
 
 /// True for a drag that starts on a video's controls, which is not a swipe.
-fn on_video_controls(e: &leptos::ev::PointerEvent) -> bool {
+pub(crate) fn on_video_controls(e: &leptos::ev::PointerEvent) -> bool {
     use leptos::wasm_bindgen::JsCast;
     e.target()
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -366,6 +457,10 @@ fn on_video_controls(e: &leptos::ev::PointerEvent) -> bool {
 }
 
 /// One item: its text on the left, its pictures, videos and maps on the right, one at a time.
+/// Provided by the editor around its canvas: the picture selected in its panels.
+#[derive(Clone, Copy)]
+pub struct ShownPicture(pub Signal<Option<usize>>);
+
 #[component]
 pub fn ItemDetail(
     item: Item,
@@ -388,6 +483,13 @@ pub fn ItemDetail(
         })
         .unwrap_or(0);
     let selected = RwSignal::new(first);
+    if let Some(shown) = use_context::<ShownPicture>() {
+        Effect::new(move |_| {
+            if let Some(i) = shown.0.get() {
+                selected.set(i);
+            }
+        });
+    }
     // In the editor the arrows and Back work the editor, and the words and pictures are editable.
     let edit = edit_ctx();
     let id = item.id;
@@ -410,7 +512,9 @@ pub fn ItemDetail(
                 .iter()
                 .filter(|b| attachment_kind(b) == kind)
                 .count();
-            let label = if same > 1 {
+            let label = if !a.words().0.is_empty() {
+                a.words().0.to_string()
+            } else if same > 1 {
                 format!("{kind} {}", before + 1)
             } else {
                 kind.to_string()
@@ -430,7 +534,13 @@ pub fn ItemDetail(
                 .get()
                 .and_then(|i| attachments.get(i).cloned())
                 .map(|a| {
-                    let heading = format!("{} · {title}", attachment_kind(&a));
+                    let own = a.words().0;
+                    let name = if own.is_empty() {
+                        attachment_kind(&a)
+                    } else {
+                        own
+                    };
+                    let heading = format!("{name} · {title}");
                     view! {
                         <AttachmentView
                             attachment=a
@@ -442,6 +552,7 @@ pub fn ItemDetail(
         }
     };
     let media = Arc::new(item.detail.media.clone());
+    let picture_ids: Vec<MediaId> = media.iter().map(|m| m.id).collect();
     let count = media.len();
     let turn = move |by: isize| selected.update(|s| *s = wrapped(*s, by, count));
     // Where a drag across the media began, and whether it was a swipe (so not also a tap).
@@ -466,7 +577,7 @@ pub fn ItemDetail(
         let media = media.clone();
         move || match (media.get(selected.get()), edit) {
             (Some(m), None) if m.map.is_some() => {
-                let caption = m.caption.clone();
+                let words = under(m);
                 let at = selected.get();
                 view! {
                     <button
@@ -481,28 +592,28 @@ pub fn ItemDetail(
                     >
                         {m.map.clone().map(|map| view! { <MapPicture id=m.id map /> })}
                     </button>
-                    <p class="caption">{caption}</p>
+                    {words}
                 }
                 .into_any()
             }
             (Some(m), None) => {
-                let caption = m.caption.clone();
+                let words = under(m);
                 let picture = if is_video(m.id) {
                     let covered =
                         Signal::derive(move || attach.get().is_some() || full.get().is_some());
-                    view! { <SlideVideo id=m.id voice_over=m.voice_over swiped covered /> }
+                    view! { <SlideVideo id=m.id voice_over=m.voice_over swiped covered rotate=m.rotate /> }
                         .into_any()
                 } else {
-                    view! { <MediaView id=m.id class="hero" /> }.into_any()
+                    view! { <Turned id=m.id rotate=m.rotate class="hero" /> }.into_any()
                 };
                 view! {
                     {picture}
-                    <p class="caption">{caption}</p>
+                    {words}
                 }
                 .into_any()
             }
             (Some(m), Some(ctx)) => {
-                let caption = m.caption.clone();
+                let words = under(m);
                 let at = selected.get();
                 view! {
                     <button
@@ -520,14 +631,19 @@ pub fn ItemDetail(
                             Some(map) => view! { <MapPicture id=m.id map /> }.into_any(),
                             None if is_video(m.id) => {
                                 view! {
-                                    <video class="hero" src=first_frame(m.id) preload="metadata" muted=true />
+                                    <div
+                                        class=format!("hero {}", turn_class(m.rotate))
+                                        style=format!("--turn:{}deg", m.rotate)
+                                    >
+                                        <video src=first_frame(m.id) preload="metadata" muted=true />
+                                    </div>
                                 }
                                     .into_any()
                             }
-                            None => view! { <MediaView id=m.id class="hero" /> }.into_any(),
+                            None => view! { <Turned id=m.id rotate=m.rotate class="hero" /> }.into_any(),
                         }}
                     </button>
-                    <p class="caption">{caption}</p>
+                    {words}
                 }
                 .into_any()
             }
@@ -556,12 +672,10 @@ pub fn ItemDetail(
     // A single picture needs no arrows or dots.
     let arrows = (count > 1).then(|| {
         view! {
-            <button type="button" class="car-arrow car-prev" aria-label="Previous picture" on:click=move |_| turn(-1)>
-                "←"
-            </button>
-            <button type="button" class="car-arrow car-next" aria-label="Next picture" on:click=move |_| turn(1)>
-                "→"
-            </button>
+            <ChevronArrow path=CHEVRON_LEFT class="car-arrow car-prev" label="Previous picture"
+                on_press=Callback::new(move |()| turn(-1)) />
+            <ChevronArrow path=CHEVRON_RIGHT class="car-arrow car-next" label="Next picture"
+                on_press=Callback::new(move |()| turn(1)) />
         }
     });
     let dots = (count > 1).then(|| {
@@ -580,16 +694,22 @@ pub fn ItemDetail(
             })
             .collect_view()
     });
+    let extras = item.clone();
     let field = move |field: Field| NodePath::ItemField(id, field);
     let paragraphs = match edit {
         None => {
             let css = style_of(field(Field::Body));
-            item.detail
-                .body
-                .split("\n\n")
-                .filter(|p| !p.trim().is_empty())
-                .map(|p| {
-                    view! { <p>{styled_text(css.clone(), p.trim().to_string())}</p> }
+            blocks(&item.detail.body)
+                .into_iter()
+                .map(|block| match block {
+                    Block::Words(p) => view! { <p>{styled_text(css.clone(), p)}</p> }.into_any(),
+                    Block::List(points) => {
+                        let rows = points
+                            .into_iter()
+                            .map(|p| view! { <li>{styled_text(css.clone(), p)}</li> })
+                            .collect_view();
+                        view! { <ul>{rows}</ul> }.into_any()
+                    }
                 })
                 .collect_view()
                 .into_any()
@@ -628,11 +748,11 @@ pub fn ItemDetail(
         };
         view! {
             <div class="detail-nav">
-                <button class="step" aria-label="Previous" title=edit.map(|_| "Previous item (←)") disabled=at == 0 on:click=move |_| step(-1)>
+                <button class="step" aria-label="Previous" title=edit.map(|_| "Previous section (←)") disabled=at == 0 on:click=move |_| step(-1)>
                     "‹"
                 </button>
                 <span class="step-count">{format!("{} of {total}", at + 1)}</span>
-                <button class="step" aria-label="Next" title=edit.map(|_| "Next item (→)") disabled={at + 1 >= total} on:click=move |_| step(1)>
+                <button class="step" aria-label="Next" title=edit.map(|_| "Next section (→)") disabled={at + 1 >= total} on:click=move |_| step(1)>
                     "›"
                 </button>
             </div>
@@ -658,13 +778,14 @@ pub fn ItemDetail(
                 <div class="detail-tag">{tag}</div>
                 <h2>{title}</h2>
                 <div class="detail-sub">{subtitle}</div>
-                <div class="detail-body">{paragraphs}</div>
+                <div class="detail-body">{paragraphs} {view! { <Extras item=extras /> }.into_any()}</div>
                 <div class="attach-bar">{bar}</div>
             </div>
             <div class="detail-media">
                 <div
                     class="car-stage"
                     data-item=edit.map(|_| id.to_string())
+                    data-pin=move || picture_ids.get(selected.get()).map(|id| format!("pic:{id}"))
                     on:pointerdown=move |e| {
                         swiped.set_value(false);
                         let start = (count > 1 && !on_video_controls(&e))
@@ -751,8 +872,9 @@ pub const CSS: &str = r#"
 .tl-card{width:100%;background:var(--surface);color:var(--on-surface);--label:var(--on-surface-accent);border-radius:var(--radius);overflow:hidden}
 .cover{width:100%;height:250px;object-fit:contain;display:block;padding:24px 32px 0}
 .card-body{padding:calc(var(--fu,1px)*24) calc(var(--fu,1px)*28) calc(var(--fu,1px)*28)}
-.card-body h3{font-family:var(--font-heading);font-size:var(--fs-card);margin:0 0 8px}
-.card-body p{margin:0;font-size:var(--fs-text)}
+.card-body h3{font-family:var(--font-heading);font-size:var(--fs-card);line-height:1.15;margin:0 0 8px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.card-body p{margin:0;font-size:var(--fs-text);line-height:1.3;overflow-wrap:anywhere}
 .main-single .tl-card{background:var(--card);color:var(--on-card);--label:var(--on-card-accent);
   border:2px solid color-mix(in srgb,var(--bg) 84%,var(--text))}
 
@@ -782,13 +904,22 @@ pub const CSS: &str = r#"
 .detail-sub{font-size:var(--fs-sub);margin-bottom:32px}
 .detail-body{flex:1;min-height:0;overflow-y:auto;font-size:calc(var(--fs-sub) * 1.15);line-height:1.5}
 .detail-body p{margin:0 0 1em}
+.detail-body ul{margin:0 0 1em;padding-left:1.2em}
+.sc-room{flex:1;min-height:0;display:flex;flex-direction:column}
 .detail-media{display:flex;flex-direction:column;min-height:0}
 .hero{flex:1;min-height:0;width:100%;object-fit:contain;padding:20px;background:color-mix(in srgb,var(--bg) 94%,var(--text));border-radius:var(--radius)}
 .caption{font-size:24px;margin:12px 0 0;min-height:32px}
+.caption strong{display:block;font-size:28px;overflow-wrap:anywhere}
+.caption span{display:block;overflow-wrap:anywhere}
+.attach-desc{font-size:28px;margin:-16px 0 24px}
+/* Turned pictures and videos: the box is measured, and what is in it is laid across it. */
+.turned{position:relative;container-type:size;overflow:hidden}
+.turned>img,.turned>video{position:absolute;left:50%;top:50%;width:100cqw;height:100cqh;object-fit:contain;
+  transform:translate(-50%,-50%) rotate(var(--turn))}
+.turned-side>img,.turned-side>video{width:100cqh;height:100cqw;max-width:none}
 .car-stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;touch-action:pan-y}
 .car-stage .caption{flex:0 0 auto}
-.car-arrow{position:absolute;top:calc(50% - 60px);width:80px;height:80px;border-radius:50%;padding:0;z-index:2;
-  border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.55);color:#fff!important;font-size:40px!important;line-height:1}
+.stage .car-arrow{position:absolute;top:calc(50% - 40px);z-index:2}
 .car-prev{left:16px}
 .car-next{right:16px}
 .car-dots{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px;min-height:48px}

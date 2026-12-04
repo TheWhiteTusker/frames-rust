@@ -75,6 +75,16 @@
 }
 .fx-nav-item:hover { background: var(--surface-hover); color: var(--text); }
 .fx-nav-item[aria-current="page"] { background: var(--nav-active-bg); color: var(--nav-active-text); }
+.fx-nav-group { display: flex; align-items: center; }
+.fx-nav-group .fx-nav-item { flex: 1; }
+.fx-nav-toggle .fx-icon { width: 1rem; height: 1rem; transform: rotate(90deg); transition: transform var(--transition); }
+.fx-nav-toggle.closed .fx-icon { transform: none; }
+/* The sub-pages are indented under Frames; their icons show only when the sidebar is narrow. */
+.fx-nav-sub { padding-left: calc(var(--space-4) + 1.75rem); }
+.fx-nav-sub .fx-icon { display: none; }
+.fx-collapsed .fx-nav-sub { padding-left: var(--space-4); }
+.fx-collapsed .fx-nav-sub .fx-icon { display: block; }
+.fx-collapsed .fx-nav-toggle { display: none; }
 
 .fx-collapsed .fx-label,
 .fx-collapsed .fx-nav-label,
@@ -157,6 +167,8 @@
 .fx-crumbs a:hover { color: var(--text); }
 .fx-crumb-current { color: var(--text); }
 .fx-crumbs .fx-icon { width: 1rem; height: 1rem; }
+.fx-crumbs-editor { gap: var(--space-1); font-size: var(--text-caption); white-space: nowrap; }
+@media (max-width: 1200px) { .fx-crumbs-editor { display: none; } }
 
 .fx-content { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-6); }
 
@@ -354,7 +366,9 @@
   display: flex; align-items: center; justify-content: center;
 }
 .fx-preview-fill { width: 100%; height: 15rem; }
-.fx-preview-blank { width: 100%; max-height: 15rem; display: flex; align-items: center; justify-content: center; font-size: var(--text-caption); }
+.fx-preview-blank { position: relative; width: 100%; max-height: 15rem; margin: 0 auto; display: flex; align-items: center; justify-content: center; }
+.fx-preview-blank.branded img { position: absolute; top: 6%; right: 6%; max-width: 32%; max-height: 12%; object-fit: contain; }
+.fx-preview-blank.branded span { font-family: var(--font-heading); color: var(--on-bg); font-size: 1.25rem; font-weight: 700; }
 .fx-preview-caption { margin: 0; text-align: center; color: var(--text-muted); font-size: var(--text-caption); }
 
 .fx-group { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -486,7 +500,7 @@
 /* ---------- Design canvas ---------- */
 
 /* ---------- Tabs: Your frames / Templates / Brands ---------- */
-.fx-tabs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); border-bottom: 1px solid var(--border); margin-bottom: var(--space-5); }
+.fx-tabs-row { display: flex; align-items: flex-end; justify-content: flex-end; gap: var(--space-4); border-bottom: 1px solid var(--border); margin-bottom: var(--space-5); }
 .fx-tabs { display: flex; gap: var(--space-5); }
 .fx-tab { padding: var(--space-3) var(--space-1); color: var(--text-muted); text-decoration: none; font-size: var(--text-body); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .fx-tab:hover { color: var(--text); }
@@ -656,13 +670,16 @@
 
 .fx-save-icon{display:inline-flex;color:var(--text-muted);padding:0 var(--space-2)}
 .fx-save-icon.fx-error{color:var(--danger)}
-.fx-save-icon.spinning svg{animation:fx-spin 1s linear infinite}
+.fx-save-icon{font-size:var(--text-caption);white-space:nowrap}
+.fx-modal:has(.fx-modal-x){position:relative}
+.fx-modal-x{position:absolute;top:var(--space-3);right:var(--space-3)}
 @keyframes fx-spin{to{transform:rotate(360deg)}}
 
 /* Rail, panel, canvas, properties. */
 .fx-editor-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
-.fx-editor-panes.fx-v2{grid-template-columns:5rem 18rem minmax(0,1fr) 22rem;grid-template-rows:minmax(0,1fr)}
-.fx-editor-panes.fx-v2.fx-no-panel{grid-template-columns:5rem minmax(0,1fr) 22rem}
+.fx-editor-panes.fx-v2{--rail:5rem;--dl:18rem;--dr:22rem;grid-template-rows:minmax(0,1fr);
+  grid-template-columns:var(--rail) var(--fx-left,var(--dl)) minmax(0,1fr) var(--fx-right,var(--dr))}
+.fx-editor-panes.fx-v2.fx-no-panel{grid-template-columns:var(--rail) minmax(0,1fr) var(--fx-right,var(--dr))}
 .fx-rail{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2) var(--space-1);
   border-right:1px solid var(--border);background:var(--bg-sidebar);overflow-y:auto}
 .fx-rail-btn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:var(--space-2) 0;border:0;
@@ -683,10 +700,22 @@
 .fx-tile img,.fx-tile video{width:100%;height:100%;object-fit:contain;padding:3px}
 .fx-tile.on{border-color:var(--accent)}
 .fx-tile-add{border-style:dashed}
+.fx-tile-cell{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fx-tile-title{font-size:var(--text-caption);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-viewer{position:relative;display:flex;flex-direction:column;align-items:center;gap:var(--space-3);padding:var(--space-6) var(--space-5) var(--space-4);
+  width:min(52rem,94vw);max-height:94vh;overflow-y:auto;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);outline:none}
+.fx-viewer-close{position:absolute;top:var(--space-2);right:var(--space-2);font-size:24px}
+/* Square, so a turned picture still fits whole. */
+.fx-viewer-stage{width:min(60vh,100%);aspect-ratio:1;flex:none;display:flex;align-items:center;justify-content:center}
+.fx-viewer-stage img,.fx-viewer-stage video{width:100%;height:100%;object-fit:contain}
+.fx-viewer h2,.fx-viewer p{margin:0;text-align:center;overflow-wrap:anywhere}
+.fx-viewer-bar{display:flex;gap:var(--space-2)}
+.fx-preview-over{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg);z-index:40}
+.fx-preview-top{display:flex;justify-content:center;padding:var(--space-2)}
 .fx-preview-mode{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;z-index:40}
+.fx-preview-over .fx-preview-mode{position:static;flex:1;min-height:0;height:auto}
 @media (max-width:1500px){
-  .fx-editor-panes.fx-v2{grid-template-columns:4.5rem 15rem minmax(0,1fr) 19rem}
-  .fx-editor-panes.fx-v2.fx-no-panel{grid-template-columns:4.5rem minmax(0,1fr) 19rem}
+  .fx-editor-panes.fx-v2{--rail:4.5rem;--dl:15rem;--dr:19rem}
 }
 
 /* Wizard, brand step: room for the colour, the logo and the name side by side. */
@@ -744,8 +773,11 @@
 .fx-media-audio { display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: var(--text-label); }
 
 /* ---------- Canvas toolbar, screens bar, peeked panel ---------- */
-.fx-context-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-height:var(--control-height-sm);
-  padding:var(--space-2) var(--space-3) 0}
+.fx-context-bar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(max-content,1fr);align-items:center;
+  gap:var(--space-2);min-height:var(--control-height-sm);padding:var(--space-2) var(--space-3) 0}
+.fx-tool-side{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}
+.fx-tool-middle{display:flex;justify-content:center}
+.fx-tool-end{justify-content:flex-end}
 .fx-tool{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:var(--control-height-sm);
   min-height:var(--control-height-sm);padding:0 var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);
   background:var(--surface);color:var(--text);font:inherit;font-size:var(--text-body);cursor:pointer;white-space:nowrap}
@@ -756,6 +788,11 @@
 .fx-tool-group{display:inline-flex;gap:2px}
 .fx-tool-space{flex:1}
 .fx-menu > button.fx-checked{background:var(--surface-hover);font-weight:600}
+.fx-count{margin:0;text-align:right}
+.fx-slide-handle{display:inline-flex;align-self:flex-start;cursor:grab}
+.fx-touch-icons{max-height:14rem;grid-auto-rows:48px}
+.fx-touch-icons .on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.fx-touch-icons svg{width:60%;height:60%}
 .fx-inks{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--space-2)}
 .fx-ink{aspect-ratio:1;border:2px solid var(--border);border-radius:var(--radius-pill);cursor:pointer;padding:0}
 .fx-ink.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
@@ -766,6 +803,13 @@
   border-radius:var(--radius-sm);background:none;color:var(--text-muted);font:inherit;font-size:var(--text-caption);cursor:pointer}
 .fx-strip-item:hover{background:var(--surface-hover)}
 .fx-strip-item[aria-selected="true"]{border-color:var(--accent);color:var(--text)}
+.fx-strip-cell{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none}
+.fx-strip-acts{display:flex;gap:4px;visibility:hidden}
+.fx-strip-cell:hover .fx-strip-acts,.fx-strip-cell:focus-within .fx-strip-acts,.fx-strip-cell.on .fx-strip-acts{visibility:visible}
+.fx-strip-act{display:flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;padding:0;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text)}
+.fx-strip-act:hover{background:var(--surface-hover)}
+.fx-strip-act svg{width:1rem;height:1rem}
 .fx-strip-thumb{display:block;width:7rem;height:4rem;pointer-events:none;overflow:hidden}
 .fx-editor-panes.fx-v2{position:relative}
 .fx-peek{position:absolute;left:5rem;top:0;bottom:0;width:18rem;z-index:50;display:flex;flex-direction:column;
@@ -774,8 +818,17 @@
 @media (max-width:1500px){.fx-peek{left:4.5rem;width:15rem}}
 
 /* ---- Design editor ---- */
-.fx-editor-panes.fx-v2.dc-panes{grid-template-columns:5rem 17rem minmax(0,1fr)}
-.fx-editor-panes.fx-v2.dc-panes.fx-no-panel{grid-template-columns:5rem minmax(0,1fr)}
+.fx-editor-panes.fx-v2.dc-panes{--rail:5rem;--dl:17rem;--dr:19rem;grid-template-columns:var(--rail) var(--fx-left,var(--dl)) minmax(0,1fr)}
+.fx-editor-panes.fx-v2.dc-panes.fx-no-panel{grid-template-columns:var(--rail) minmax(0,1fr)}
+.fx-editor-panes.fx-v2.dc-panes.dc-with-touch{grid-template-columns:var(--rail) var(--fx-left,var(--dl)) minmax(0,1fr) var(--fx-right,var(--dr))}
+.fx-editor-panes.fx-v2.dc-panes.dc-with-touch.fx-no-panel{grid-template-columns:var(--rail) minmax(0,1fr) var(--fx-right,var(--dr))}
+/* The draggable inner edges of the side panels. */
+.fx-edge{position:absolute;top:0;bottom:0;width:8px;z-index:35;cursor:col-resize;touch-action:none}
+.fx-edge::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:2px;background:transparent}
+.fx-edge:hover::after,.fx-edge.on::after{background:var(--accent)}
+.fx-edge-left{left:calc(var(--rail) + var(--fx-left,var(--dl)) - 4px)}
+.fx-edge-right{right:calc(var(--fx-right,var(--dr)) - 4px)}
+.dc-touch-pane{overflow-y:auto;min-height:0}
 .dc-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-height:3.25rem;padding:var(--space-2) var(--space-3);position:relative;z-index:30}
 .dc-toolbar .dc-size{width:4.5rem;text-align:center}
 .dc-range{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-label)}
@@ -857,3 +910,32 @@
 .dc-layer-row .fx-mini.on{border-color:var(--accent);color:var(--accent)}
 .dc-drop{border:2px dashed transparent;border-radius:10px;padding:2px}
 .dc-drop.dc-drop-on{border-color:var(--accent)}
+
+.fx-layer-settings{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.fx-tree-att .fx-tree-main{display:flex;align-items:center;gap:var(--space-2);padding-left:calc(var(--space-3) + 2 * var(--space-4))}
+.fx-tree-thumb{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.fx-tree-thumb img{width:100%;height:100%;object-fit:contain}
+.fx-tree-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-tree-empty{padding:var(--space-2) var(--space-3) var(--space-2) calc(var(--space-3) + 2 * var(--space-4));color:var(--text-muted)}
+.fx-strip-item.fx-strip-chosen{border-color:var(--accent);border-style:dashed}
+.fx-strip-item.fx-strip-chosen[aria-selected="true"]{border-style:solid}
+
+/* ---------- Side panels fill their width, at any width ---------- */
+:is(.fx-pane-rail,.fx-pane-props,.dc-touch-pane) :is(.fx-field,.fx-props-group,.fx-list-row,.fx-choice,.fx-style-opt){min-width:0}
+:is(.fx-pane-rail,.fx-pane-props,.dc-touch-pane) .fx-field>:is(.fx-input,.fx-select),
+:is(.fx-pane-rail,.fx-pane-props,.dc-touch-pane) :is(textarea,.dc-search){width:100%;max-width:100%;box-sizing:border-box}
+:is(.fx-pane-rail,.fx-pane-props,.dc-touch-pane) .fx-button-row>*{flex:1 1 auto;justify-content:center}
+/* Grids: tiles keep about their size, and the number of columns follows the width. */
+.fx-pane-rail .fx-style-grid,.fx-pane-rail .fx-choice-grid,.fx-pane-rail .fx-media-grid,.fx-pane-rail .dc-tiles{grid-template-columns:repeat(auto-fill,minmax(7rem,1fr))}
+.fx-pane-rail .fx-brand-group .fx-choice-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr))}
+.fx-pane-rail .dc-assets{grid-template-columns:repeat(auto-fill,minmax(4.75rem,1fr))}
+:is(.fx-pane-rail,.fx-pane-props,.dc-touch-pane) :is(.fx-tiles,.fx-marker-grid){grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}
+.fx-pane-rail .dc-icons{grid-template-columns:repeat(auto-fill,minmax(42px,1fr))}
+:is(.fx-pane-rail,.fx-pane-props,.dc-touch-pane) .fx-inks{grid-template-columns:repeat(auto-fill,minmax(34px,1fr))}
+/* A touchpoint's slide: its picture is as wide as the card. */
+.fx-slide-handle.fx-slide-thumb{align-self:stretch}
+.fx-slide-thumb>*{width:100%;height:6rem;object-fit:contain}
+.fx-slide-thumb>.fx-media-audio{display:flex;align-items:center;justify-content:center;background:var(--surface-raised);border-radius:var(--radius-sm)}
+.fx-slide-thumb>.fx-media-audio svg{width:2rem;height:2rem}
+/* Headings and groups take a line of their own. */
+.fx-layer-settings>:is(h3,.fx-props-title,.fx-props-sub,.fx-props-group,.fx-field,.fx-list-row){flex:1 0 100%}

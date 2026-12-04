@@ -163,8 +163,14 @@ pub struct EditCtx {
     pub on_layer_select: Callback<Option<Uuid>>,
     /// A free-hand item was moved or resized.
     pub on_layer_rect: Callback<(Uuid, Box4)>,
+    /// A touchpoint was dropped: its place, and the element it is now on.
+    pub on_touch_moved: Callback<(Uuid, Box4, Option<frames_core::TouchPin>)>,
     /// Start typing in a free-hand text item.
     pub on_layer_type: Callback<Uuid>,
+    /// Open a free-hand item's menu at this place on the window.
+    pub on_layer_menu: Callback<(Uuid, f64, f64)>,
+    /// Open a section's menu at this place on the window.
+    pub on_item_menu: Callback<(ItemId, f64, f64)>,
 }
 
 /// Provided around a preview that sits inside the editor but must not be editable itself.

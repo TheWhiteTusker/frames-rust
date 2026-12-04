@@ -2,6 +2,7 @@
 //! whatever is selected.
 
 mod design;
+mod edges;
 mod fields;
 mod map_dialog;
 mod marker;
@@ -13,6 +14,7 @@ mod rail;
 mod screens;
 mod state;
 mod toolbar;
+pub(crate) mod touch;
 mod tree;
 
 use crate::{
@@ -47,9 +49,6 @@ struct CanvasUi {
     typing_style: RwSignal<TextStyle>,
     selected_item: Signal<Option<uuid::Uuid>>,
     add: Callback<LayerItem>,
-    copy: Callback<uuid::Uuid>,
-    paste: Callback<()>,
-    duplicate: Callback<uuid::Uuid>,
 }
 
 /// The data type of a picture dragged from the Media panel.
@@ -63,9 +62,66 @@ fn under(e: &web_sys::Event, attribute: &str) -> Option<(web_sys::Element, uuid:
     Some((found, id))
 }
 
+/// Whether a click on the canvas landed on something rather than on empty space. On the details
+/// screen the whole slide is the section, so the section there is not "something".
+fn on_element(e: &web_sys::MouseEvent, details: bool) -> bool {
+    let mut find =
+        "[data-layer],.tl2-field,.tl2-toolbar,.car-stage,button,a,input,select,video".to_string();
+    if !details {
+        find.push_str(",[data-item]");
+    }
+    e.target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|t| t.closest(&find).ok().flatten().is_some())
+}
+
+/// When zoomed, the canvas shows only a part of the screen: bring the row that is being moved
+/// into it.
+fn show_track() {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let find = |q: &str| document.query_selector(q).ok().flatten();
+    let (Some(area), Some(track)) = (
+        find(".fx-preview-stage .still-area"),
+        find(".fx-preview-stage .still-area .pan"),
+    ) else {
+        return;
+    };
+    let (a, t) = (
+        area.get_bounding_client_rect(),
+        track.get_bounding_client_rect(),
+    );
+    // A row that runs across is centred from top to bottom; one that runs down, from side to side.
+    if track.class_list().contains("pan-vertical") {
+        let off = (t.x() + t.width() / 2.0) - (a.x() + a.width() / 2.0);
+        area.set_scroll_left(area.scroll_left() + off.round() as i32);
+    } else {
+        let off = (t.y() + t.height() / 2.0) - (a.y() + a.height() / 2.0);
+        area.set_scroll_top(area.scroll_top() + off.round() as i32);
+    }
+}
+
 fn carries_media(e: &ev::DragEvent) -> bool {
     e.data_transfer()
         .is_some_and(|d| d.types().includes(&DRAGGED_MEDIA.into(), 0))
+}
+
+/// The card picture under the pointer: its section, and the spot beside it.
+fn card_picture(e: &ev::MouseEvent, ed: Editor) -> Option<(uuid::Uuid, f64, f64)> {
+    let target = e.target()?.dyn_into::<web_sys::Element>().ok()?;
+    let shown = target.closest("img, video").ok()??;
+    // The pictures on the details screen have their own tools.
+    if shown.closest(".car-stage").ok()?.is_some() {
+        return None;
+    }
+    let (_, id) = under(e, "data-item")?;
+    let picture = ed.frame.with_untracked(|f| model::cover(f, id))?;
+    if shown.get_attribute("src")? != frames_render::media_url(picture) {
+        return None;
+    }
+    let at = shown.get_bounding_client_rect();
+    Some((id, at.right(), at.top()))
 }
 
 /// What the right button was pressed on.
@@ -73,6 +129,8 @@ fn carries_media(e: &ev::DragEvent) -> bool {
 enum Pointed {
     Item(uuid::Uuid),
     Layer(uuid::Uuid),
+    /// Nothing in particular on the slide.
+    Canvas,
 }
 
 use model::ScreenKey;
@@ -181,9 +239,8 @@ pub fn EditTemplatePage() -> impl IntoView {
 fn save_label(save: Save) -> &'static str {
     match save {
         Save::Saved => "Saved",
-        Save::Waiting => "Unsaved changes…",
-        Save::Saving => "Saving…",
-        Save::Failed => "Could not save",
+        Save::Waiting | Save::Saving => "Saving…",
+        Save::Failed => "Not saved – retrying",
     }
 }
 
@@ -244,16 +301,18 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
 
     // Which rail panel is pinned open, and whether the canvas shows the selected item's details.
     let panel = RwSignal::new(Some(rail::Panel::Items));
-    let peek = rail::Peek::new();
     let details = RwSignal::new(false);
 
     // ---- Editing on the canvas ----
     let zoom = RwSignal::new(None::<f64>);
+    let widths = edges::widths();
     let picking = RwSignal::new(None::<(uuid::Uuid, PickFor)>);
     let mapping = RwSignal::new(None::<(uuid::Uuid, Option<usize>)>);
     let layer_picking = RwSignal::new(None::<uuid::Uuid>);
     let typing_style = RwSignal::new(TextStyle::default());
     let context = RwSignal::new(None::<(f64, f64, Pointed)>);
+    // The section whose picture was clicked, and where to show what can be done with it.
+    let picture_menu = RwSignal::new(None::<(uuid::Uuid, f64, f64)>);
     let clipboard = StoredValue::new(None::<LayerItem>);
     let extent = RwSignal::new((0.0f64, 0.0f64));
     let revealed = RwSignal::new(None::<uuid::Uuid>);
@@ -265,7 +324,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let scroll = RwSignal::new(0.0f64);
 
     let selected_item = move || match ed.valid_sel() {
-        Sel::Item(id) | Sel::Attach(id, _) => Some(id),
+        Sel::Item(id) | Sel::Attach(id, _) | Sel::Media(id, _) => Some(id),
         _ => None,
     };
     let select = move |path: Option<NodePath>| {
@@ -426,12 +485,25 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     };
 
     // ---- The screen being shown ----
+    let wall = ed.frame.with_untracked(|f| {
+        matches!(
+            f.showcase.kind,
+            frames_core::ShowKind::Feedback | frames_core::ShowKind::Welcome
+        )
+    });
+    // A selected case study is shown open beside the wheel, however it was selected.
+    let cases = ed
+        .frame
+        .with_untracked(|f| f.showcase.kind == frames_core::ShowKind::CaseStudies);
     let screen = Memo::new(move |_| match ed.valid_sel() {
         Sel::Welcome => StillScreen::Welcome,
-        Sel::Item(id) | Sel::Attach(id, _) if details.get() => ed
-            .frame
-            .with(|f| model::items(f).iter().position(|(i, _)| *i == id))
-            .map_or(StillScreen::Main, StillScreen::Detail),
+        Sel::Item(id) | Sel::Attach(id, _) | Sel::Media(id, _)
+            if (details.get() || cases) && !wall =>
+        {
+            ed.frame
+                .with(|f| model::items(f).iter().position(|(i, _)| *i == id))
+                .map_or(StillScreen::Main, StillScreen::Detail)
+        }
         _ => StillScreen::Main,
     });
     let screen_key = Memo::new(move |_| match screen.get() {
@@ -452,7 +524,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             }
             StillScreen::Main => {
                 details.set(false);
-                if ed.valid_sel() == Sel::Welcome {
+                if cases || ed.valid_sel() == Sel::Welcome {
                     ed.select(Sel::Main);
                 }
             }
@@ -472,6 +544,35 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         details.set(true);
         ed.select(Sel::Item(id));
     };
+
+    provide_context(tree::ShowAttachment(Callback::new(move |sel: Sel| {
+        editing.set(None);
+        ed.layer.set(None);
+        details.set(true);
+        ed.select(sel);
+    })));
+    provide_context(tree::ShowSection(Callback::new(move |id: uuid::Uuid| {
+        editing.set(None);
+        ed.layer.set(None);
+        details.set(false);
+        revealed.set(None);
+        ed.select(Sel::Item(id));
+        // A timeline moves itself to the selection; a showcase grid is scrolled here.
+        request_animation_frame(move || {
+            let find = format!(".fx-preview-stage .showcase [data-item='{id}']");
+            let Ok(Some(card)) = document().query_selector(&find) else {
+                return;
+            };
+            let Ok(card) = card.dyn_into::<web_sys::HtmlElement>() else {
+                return;
+            };
+            if let Ok(Some(grid)) = card.closest(".showcase") {
+                if let Ok(grid) = grid.dyn_into::<web_sys::HtmlElement>() {
+                    grid.set_scroll_top(card.offset_top() - grid.offset_top());
+                }
+            }
+        });
+    })));
 
     // ---- Free-hand items ----
     let add_layer = move |item: LayerItem| {
@@ -527,21 +628,20 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         typing_style,
         selected_item: Signal::derive(selected_item),
         add: Callback::new(add_layer),
-        copy: Callback::new(copy_layer),
-        paste: Callback::new(move |()| paste_layer()),
-        duplicate: Callback::new(duplicate_layer),
     };
+    // The right panel shows a free-hand item's settings with the same controls as the toolbar.
+    provide_context(ui);
 
     provide_context(EditCtx {
         selected: Signal::derive(move || match ed.valid_sel() {
             // A free-hand item has the attention while it is selected.
             _ if ed.layer.get().is_some() => None,
-            Sel::Item(id) => Some(NodePath::Item(id)),
+            Sel::Item(id) | Sel::Media(id, _) => Some(NodePath::Item(id)),
             Sel::Attach(id, n) => Some(NodePath::Attachment(id, n)),
             _ => None,
         }),
         hover: Signal::derive(move || match ed.hover.get() {
-            Some(Sel::Item(id) | Sel::Attach(id, _)) => Some(id),
+            Some(Sel::Item(id) | Sel::Attach(id, _) | Sel::Media(id, _)) => Some(id),
             _ => None,
         }),
         editing,
@@ -563,7 +663,9 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             }
         }),
         on_duplicate: Callback::new(move |path: NodePath| {
-            if let Some(id) = path.item() {
+            if let NodePath::Layer(id) = path {
+                duplicate_layer(id);
+            } else if let Some(id) = path.item() {
                 duplicate(id);
             }
         }),
@@ -597,6 +699,9 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         on_detail_back: Callback::new(move |()| {
             editing.set(None);
             details.set(false);
+            if cases {
+                ed.select(Sel::Main);
+            }
         }),
         on_details: Callback::new(open_details),
         typing_style,
@@ -610,7 +715,17 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             {
                 let _ = el.blur();
             }
+            // Typing in another item is over.
+            if matches!(editing.get_untracked(), Some(NodePath::Layer(at)) if Some(at) != id) {
+                editing.set(None);
+            }
             ed.layer.set(id);
+        }),
+        on_layer_menu: Callback::new(move |(id, x, y): (uuid::Uuid, f64, f64)| {
+            context.set(Some((x, y, Pointed::Layer(id))));
+        }),
+        on_item_menu: Callback::new(move |(id, x, y): (uuid::Uuid, f64, f64)| {
+            context.set(Some((x, y, Pointed::Item(id))));
         }),
         on_layer_rect: Callback::new(move |(id, at): (uuid::Uuid, frames_render::Box4)| {
             ed.edit("", |f| {
@@ -618,6 +733,22 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             });
         }),
         on_layer_type: Callback::new(move |id| editing.set(Some(NodePath::Layer(id)))),
+        on_touch_moved: Callback::new(
+            move |(id, at, pin): (
+                uuid::Uuid,
+                frames_render::Box4,
+                Option<frames_core::TouchPin>,
+            )| {
+                ed.edit("", |f| {
+                    model::change_layer(f, id, |l| {
+                        (l.x, l.y) = (at[0], at[1]);
+                        if let LayerKind::Touch(t) = &mut l.kind {
+                            t.pin = pin;
+                        }
+                    })
+                });
+            },
+        ),
     });
 
     // Keyboard: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo; arrows, Delete, Escape and Ctrl+D
@@ -703,6 +834,13 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     model::change_layer(f, id, |l| {
                         l.x += dx;
                         l.y += dy;
+                        // A pinned touchpoint is placed on its element, so it moves along that.
+                        if let LayerKind::Touch(t) = &mut l.kind {
+                            if let Some(pin) = &mut t.pin {
+                                pin.x += dx / 100.0;
+                                pin.y += dy / 100.0;
+                            }
+                        }
                     })
                 })
             };
@@ -728,6 +866,14 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         if e.key() == "Escape" && panel.get_untracked().is_some() {
             panel.set(None);
             e.prevent_default();
+            return;
+        }
+        // With an attachment selected, keys must not move or delete its whole section.
+        if let Sel::Attach(id, _) | Sel::Media(id, _) = ed.valid_sel() {
+            if e.key() == "Escape" {
+                ed.select(Sel::Item(id));
+                e.prevent_default();
+            }
             return;
         }
         let Some(id) = selected_item() else { return };
@@ -759,7 +905,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         let title = name.get();
         // Outline the item that is selected, or hovered in the tree.
         let marked = Signal::derive(move || {
-            let (Sel::Item(id) | Sel::Attach(id, _)) =
+            let (Sel::Item(id) | Sel::Attach(id, _) | Sel::Media(id, _)) =
                 ed.hover.get().unwrap_or_else(|| ed.valid_sel())
             else {
                 return None;
@@ -778,6 +924,15 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         });
         let zoom = zoom.get().unwrap_or(0.0);
         let screen = screen.get();
+        // Whatever has a track says how long it is; nothing is left over from the view before.
+        extent.set((0.0, 0.0));
+        // The details screen shows the picture that is selected.
+        provide_context(frames_render::ShownPicture(Signal::derive(
+            move || match ed.valid_sel() {
+                Sel::Media(_, i) => Some(i),
+                _ => None,
+            },
+        )));
         view! { <Still frame title kinds=ed.kinds.get() on_pick=pick marked zoom screen /> }
     };
 
@@ -798,6 +953,32 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let brand_id = doc.brand_id;
     let size_text = move || ed.frame.with(|f| format!("{} × {}", f.width, f.height));
 
+    // Edit | Preview, above the canvas and again above the preview that covers it. A template has
+    // no screen of its own to preview.
+    let template = ed.template;
+    let switch = move || {
+        (!template).then(|| {
+            view! {
+                <div class="fx-switch" role="group" aria-label="Edit or preview">
+                    <button
+                        type="button"
+                        title=move || previewing.get().then_some("Close preview (Esc)")
+                        class:on=move || !previewing.get() && !want_preview.get()
+                        on:click=move |_| {
+                            want_preview.set(false);
+                            previewing.set(false);
+                        }
+                    >
+                        "Edit"
+                    </button>
+                    <button type="button" class:on=move || previewing.get() on:click=open_preview>
+                        "Preview"
+                    </button>
+                </div>
+            }
+        })
+    };
+
     view! {
         <div class="fx-editor">
             <header class="fx-editor-bar fx-v2">
@@ -810,6 +991,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     >
                         <Icon name="back" />
                     </a>
+                    <crate::shell::EditorCrumbs template=ed.template />
                     <crate::ui::Input class="fx-editor-name"
                         attr:aria-label="Frame name"
                         attr:placeholder="Untitled"
@@ -841,49 +1023,13 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                         <Icon name="redo" />
                     </button>
                 </div>
-                // A template has no screen of its own to preview.
-                {(!ed.template)
-                    .then(|| {
-                        view! {
-                            <div class="fx-switch" role="group" aria-label="Edit or preview">
-                                <button
-                                    type="button"
-                                    title=move || previewing.get().then_some("Close preview (Esc)")
-                                    class:on=move || !previewing.get() && !want_preview.get()
-                                    on:click=move |_| {
-                                        want_preview.set(false);
-                                        previewing.set(false);
-                                    }
-                                >
-                                    "Edit"
-                                </button>
-                                <button
-                                    type="button"
-                                    class:on=move || previewing.get()
-                                    on:click=open_preview
-                                >
-                                    "Preview"
-                                </button>
-                            </div>
-                        }
-                    })}
                 <div class="fx-bar-end">
                     <span
                         class="fx-save-icon"
                         class:fx-error=move || ed.save.get() == Save::Failed
-                        class:spinning=move || ed.save.get() == Save::Saving
                         role="status"
-                        title=move || save_label(ed.save.get())
-                        aria-label=move || save_label(ed.save.get())
                     >
-                        {move || {
-                            let icon = match ed.save.get() {
-                                Save::Saved => "saved",
-                                Save::Failed => "warning",
-                                Save::Waiting | Save::Saving => "saving",
-                            };
-                            view! { <Icon name=icon /> }
-                        }}
+                        {move || save_label(ed.save.get())}
                     </span>
                     {move || {
                         (ed.save.get() == Save::Failed)
@@ -907,32 +1053,61 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                 ed.save_error.get().or(name_error.get()).map(|e| view! { <p class="fx-error fx-bar-error" role="alert">{e}</p> })
             }}
             <div class="fx-editor-body">
-                <div class="fx-editor-panes fx-v2" class:fx-no-panel=move || panel.get().is_none()>
-                    <rail::Rail open=panel peek />
+                <div
+                    class="fx-editor-panes fx-v2"
+                    class:fx-no-panel=move || panel.get().is_none()
+                    style=move || widths.get().style()
+                >
+                    <rail::Rail open=panel guests=ed.frame.with_untracked(model::is_welcome) />
                     {move || panel.get().map(|p| view! { <rail::RailPanel ed panel=p /> })}
-                    <rail::PeekPanel ed open=panel peek />
                     <section class="fx-pane fx-pane-preview" aria-label="Canvas">
-                        <toolbar::Toolbar ed ui screen=screen_key />
+                        <toolbar::Toolbar ed ui screen=screen_key>
+                            {switch()}
+                        </toolbar::Toolbar>
                         <div
                             class="fx-preview-stage"
+                            on:click:capture=move |e| {
+                                if let Some(found) = card_picture(&e, ed) {
+                                    picture_menu.set(Some(found));
+                                }
+                            }
                             on:click=move |e| {
                                 ed.layer.set(None);
-                                if e.target() == e.current_target()
-                                    && screen.get_untracked() == StillScreen::Main
-                                {
-                                    ed.select(Sel::Main);
+                                let shown = screen.get_untracked();
+                                if on_element(&e, matches!(shown, StillScreen::Detail(_))) {
+                                    return;
+                                }
+                                // Empty space deselects: the screen's own settings are shown.
+                                editing.set(None);
+                                match (shown, ed.sel_now()) {
+                                    (StillScreen::Main, _) => ed.select(Sel::Main),
+                                    (StillScreen::Welcome, _) => ed.select(Sel::Welcome),
+                                    (_, Sel::Media(id, _) | Sel::Attach(id, _)) => {
+                                        ed.select(Sel::Item(id))
+                                    }
+                                    _ => {}
                                 }
                             }
                             on:contextmenu=move |e| {
                                 let pointed = under(&e, "data-layer")
                                     .map(|(_, id)| Pointed::Layer(id))
                                     .or_else(|| under(&e, "data-item").map(|(_, id)| Pointed::Item(id)));
-                                let Some(pointed) = pointed else { return };
+                                let on_slide = e
+                                    .target()
+                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                    .is_some_and(|t| {
+                                        t.closest(".stage").ok().flatten().is_some()
+                                            && t.closest("[contenteditable]").ok().flatten().is_none()
+                                    });
+                                let Some(pointed) = pointed.or(on_slide.then_some(Pointed::Canvas)) else {
+                                    return;
+                                };
                                 e.prevent_default();
                                 editing.set(None);
                                 match pointed {
                                     Pointed::Item(id) => ed.select(Sel::Item(id)),
                                     Pointed::Layer(id) => ed.layer.set(Some(id)),
+                                    Pointed::Canvas => {}
                                 }
                                 context.set(Some((e.client_x().into(), e.client_y().into(), pointed)));
                             }
@@ -984,18 +1159,27 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                             on:input=move |e| {
                                                 if let Ok(v) = event_target_value(&e).parse::<f64>() {
                                                     scroll.set(v);
+                                                    show_track();
                                                 }
                                             }
                                         />
                                     }
                                 })
                         }}
-                        <screens::ScreensBar
-                            ed
-                            name
-                            current=screen
-                            on_pick=Callback::new(show_screen)
-                        />
+                        // A welcome screen is one screen: there is nothing to switch between.
+                        {(!ed.frame.with_untracked(model::is_welcome))
+                            .then(|| {
+                                view! {
+                                    <screens::ScreensBar
+                                        ed
+                                        name
+                                        current=screen
+                                        on_pick=Callback::new(show_screen)
+                                        on_duplicate=Callback::new(duplicate)
+                                        on_delete=Callback::new(move |id| delete(NodePath::Item(id)))
+                                    />
+                                }
+                            })}
                         <div class="fx-preview-caption">
                             <span>{size_text}</span>
                             <span class="fx-seg fx-zoom" role="group" aria-label="Zoom">
@@ -1020,16 +1204,24 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     <aside class="fx-pane fx-pane-props" aria-label="Properties">
                         <Props ed />
                     </aside>
+                    <edges::Edges
+                        widths
+                        left=Signal::derive(move || panel.get().is_some())
+                        right=Signal::derive(|| true)
+                    />
                 </div>
                 {move || {
                     previewing
                         .get()
                         .then(|| {
                             view! {
-                                <overlays::PreviewFrame
-                                    slug=play_slug.clone()
-                                    on_close=Callback::new(move |()| previewing.set(false))
-                                />
+                                <div class="fx-preview-over">
+                                    <div class="fx-preview-top">{switch()}</div>
+                                    <overlays::PreviewFrame
+                                        slug=play_slug.clone()
+                                        on_close=Callback::new(move |()| previewing.set(false))
+                                    />
+                                </div>
                             }
                         })
                 }}
@@ -1052,6 +1244,45 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                     "Undo"
                                 </button>
                             </div>
+                        }
+                    })
+            }}
+            {move || {
+                picture_menu
+                    .get()
+                    .map(|(id, x, y)| {
+                        let close = Callback::new(move |()| picture_menu.set(None));
+                        let row = move |words: &'static str, run: Callback<()>| {
+                            view! {
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        picture_menu.set(None);
+                                        run.run(());
+                                    }
+                                >
+                                    {words}
+                                </button>
+                            }
+                        };
+                        let turn = move |by: u16| {
+                            Callback::new(move |()| ed.edit("", |f| model::turn_cover(f, id, by)))
+                        };
+                        view! {
+                            <span style=format!("position:fixed;left:{x:.0}px;top:{y:.0}px")>
+                                <crate::ui::Menu on_close=close>
+                                    {row(
+                                        "Change picture",
+                                        Callback::new(move |()| picking.set(Some((id, PickFor::Cover)))),
+                                    )}
+                                    {row("Rotate ↻", turn(90))}
+                                    {row(
+                                        "Remove",
+                                        Callback::new(move |()| ed.edit("", |f| model::remove_cover(f, id))),
+                                    )}
+                                </crate::ui::Menu>
+                            </span>
                         }
                     })
             }}
@@ -1096,7 +1327,15 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                 </button>
                             }
                         };
+                        let paste = move || {
+                            row(
+                                "Paste (Ctrl+V)",
+                                clipboard.with_value(Option::is_none),
+                                Callback::new(move |()| paste_layer()),
+                            )
+                        };
                         let rows = match pointed {
+                            Pointed::Canvas => view! { {paste()} }.into_any(),
                             Pointed::Item(id) => {
                                 let (at, count) = ed
                                     .frame
@@ -1115,7 +1354,14 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                         at + 1 >= count,
                                         Callback::new(move |()| move_by(id, 1)),
                                     )}
-                                    {row("Open details", false, Callback::new(move |()| open_details(id)))}
+                                    {row("Open section", false, Callback::new(move |()| open_details(id)))}
+                                    {row("Duplicate (Ctrl+D)", false, Callback::new(move |()| duplicate(id)))}
+                                    {row(
+                                        "Delete (Del)",
+                                        false,
+                                        Callback::new(move |()| delete(NodePath::Item(id))),
+                                    )}
+                                    {paste()}
                                 }
                                     .into_any()
                             }
@@ -1136,6 +1382,8 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                         }),
                                     )}
                                     {row("Copy (Ctrl+C)", false, Callback::new(move |()| copy_layer(id)))}
+                                    {paste()}
+                                    {row("Duplicate (Ctrl+D)", false, Callback::new(move |()| duplicate_layer(id)))}
                                     {row(
                                         "Delete (Del)",
                                         false,
@@ -1175,8 +1423,9 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                                 f,
                                                 id,
                                                 |l| {
-                                                    if let LayerKind::Image { media } = &mut l.kind {
-                                                        *media = Some(picture);
+                                                    // A logo given another picture is that picture.
+                                                    if matches!(l.kind, LayerKind::Image { .. } | LayerKind::Logo) {
+                                                        l.kind = LayerKind::Image { media: Some(picture) };
                                                     }
                                                 },
                                             )
@@ -1193,7 +1442,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     .get()
                     .map(|(item, at)| {
                         view! {
-                            <map_dialog::MapDialog
+                            <props::SectionMap
                                 ed
                                 item
                                 at

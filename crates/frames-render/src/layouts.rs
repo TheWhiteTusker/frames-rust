@@ -928,6 +928,40 @@ impl LayoutPlan {
     }
 }
 
+impl LayoutPlan {
+    /// Gives every tab card `need` px for its words. A landscape card grows downwards as far as
+    /// the screen allows, then its picture gives way. False if that is still not enough.
+    pub fn fit_text(&mut self, need: f64) -> bool {
+        let u = self.unit;
+        // The heading, the dotted line above the cards and a margin.
+        let tallest = self.screen_height - 217.0 * u;
+        let mut fits = true;
+        for s in &mut self.slots {
+            let Some(card) = s.card.as_mut() else {
+                continue;
+            };
+            let short = need - s.text.h;
+            if short <= 0.0 {
+                continue;
+            }
+            if self.vertical {
+                // Upright cards are a fixed size; only the picture inside can shrink, by itself.
+                fits = false;
+                continue;
+            }
+            let grow = short.min((tallest - card.h).max(0.0));
+            card.h += grow;
+            let picture = s.marker.y - card.y - 26.0 * u;
+            let take = (short - grow).min((picture - 90.0 * u).max(0.0));
+            s.marker.y -= take;
+            s.text.y -= take;
+            s.text.h += grow + take;
+            fits &= short - grow - take <= 0.5;
+        }
+        fits
+    }
+}
+
 /// Where the heading and the track go so that, as one group, they sit in the middle of the
 /// frame: (how far down the heading moves, how far down the track is drawn). Only the styles
 /// that would otherwise leave an empty band move; others get `(0, 0)`.
@@ -1115,6 +1149,18 @@ mod tests {
             group_shift(TimelineLayout::Chain, &chain, false),
             (0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn tab_cards_grow_for_long_text_but_stay_on_screen() {
+        let mut plan = layout(TimelineLayout::TabCards, 1920, 1080, 4);
+        let before = plan.slots[0].card.unwrap().h;
+        let need = plan.slots[0].text.h + 80.0;
+        assert!(plan.fit_text(need));
+        let s = &plan.slots[0];
+        assert!(s.card.unwrap().h >= before && s.text.h >= need - 0.5);
+        assert!(s.card.unwrap().h <= 1080.0 - 217.0);
+        assert!(!plan.fit_text(2000.0));
     }
 
     #[test]

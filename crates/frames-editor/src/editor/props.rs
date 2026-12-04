@@ -8,7 +8,11 @@ use super::{
 };
 use crate::icons::Icon;
 use frames_core::{
-    Attachment, Filter, Interaction, LayerKind, MainView, MapMode, MediaRef, Pin, Point, Region,
+    join_body, split_body, Attachment, Detail, Fact, Filter, Interaction, LayerKind, MainView,
+    MapMode, MediaRef, PictureFocus, Pin, Point, Region, ShowKind, ShowcaseStyle, WelcomeDesign,
+    CASE_BLOCK_MAX, CASE_TITLE_MAX, CLIENT_MAX, DESCRIPTION_MAX, FEEDBACK_MAX, GUEST_MAX,
+    HEADLINE_MAX, LOCATION_MAX, PERSON_MAX, QR_WORDS_MAX, QUOTE_BY_MAX, QUOTE_MAX, RESULTS_MAX,
+    RESULT_LABEL_MAX, RESULT_VALUE_MAX, TITLE_MAX, WELCOME_LINE_MAX,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -17,29 +21,119 @@ use uuid::Uuid;
 pub fn Props(ed: Editor) -> impl IntoView {
     // Rebuilt only when the selection changes; the fields inside read the frame reactively.
     let sel = Memo::new(move |_| ed.valid_sel());
+    let ui = use_context::<super::CanvasUi>();
     let free = Memo::new(move |_| {
         let id = ed.layer.get()?;
         ed.frame.with(|f| {
-            super::model::find_layer(f, id).map(|l| match l.kind {
-                LayerKind::Text { .. } => "Text",
-                LayerKind::Image { .. } => "Picture",
-                LayerKind::Logo => "Logo",
-                LayerKind::Shape { .. } => "Shape",
+            super::model::find_layer(f, id).map(|l| {
+                let kind = match l.kind {
+                    LayerKind::Text { .. } => "Text",
+                    LayerKind::Image { .. } => "Picture",
+                    LayerKind::Logo => "Logo",
+                    LayerKind::Shape { .. } => "Shape",
+                    LayerKind::Touch(_) => "Touchpoint",
+                };
+                (id, kind)
             })
         })
     });
-    move || match sel.get() {
-        _ if free.get().is_some() => view! {
-            <h2 class="fx-props-title">{free.get()}</h2>
-            <p class="fx-hint">
-                "Drag to move it and use the corners to resize. Its options are above the canvas."
-            </p>
-        }
-        .into_any(),
+    // The large look at one attachment, kept here so it stays while the selection moves along.
+    let viewing = RwSignal::new(None::<Uuid>);
+    provide_context(Preview(viewing));
+    let viewer = move || {
+        viewing.get().map(|id| {
+            let place = Signal::derive(move || match ed.valid_sel() {
+                Sel::Media(at, i) if at == id => Some(i),
+                Sel::Attach(at, n) if at == id => ed.read_detail(id, |d| d.media.len() + n),
+                _ => None,
+            });
+            let go = Callback::new(move |i: usize| ed.select(attachment_at(ed, id, i)));
+            view! {
+                <Viewer ed id open=place go on_close=Callback::new(move |()| viewing.set(None)) />
+            }
+        })
+    };
+    let panel = move || match sel.get() {
+        _ if free.get().is_some() => free
+            .get()
+            .map(|(id, kind)| {
+                view! {
+                    <h2 class="fx-props-title">{kind}</h2>
+                    <div class="fx-layer-settings">
+                        {ui.map(|ui| super::toolbar::layer_settings(ed, ui, id))}
+                    </div>
+                }
+            })
+            .into_any(),
         Sel::Welcome => view! { <WelcomeProps ed /> }.into_any(),
         Sel::Main => view! { <MainProps ed /> }.into_any(),
-        Sel::Item(id) => view! { <ItemProps ed id /> }.into_any(),
+        Sel::Item(id) => match ed.frame.with_untracked(|f| f.showcase.kind) {
+            ShowKind::Products => view! { <ItemProps ed id /> }.into_any(),
+            ShowKind::CaseStudies => view! { <CaseProps ed id /> }.into_any(),
+            ShowKind::Feedback => view! { <CardProps ed id /> }.into_any(),
+            ShowKind::Welcome => view! { <GuestProps ed id /> }.into_any(),
+        },
         Sel::Attach(id, n) => view! { <AttachProps ed id n /> }.into_any(),
+        Sel::Media(id, i) => view! { <MediaProps ed id i /> }.into_any(),
+    };
+    view! { {panel} {viewer} }
+}
+
+/// Which section's attachment is being looked at large.
+#[derive(Clone, Copy)]
+struct Preview(RwSignal<Option<Uuid>>);
+
+/// The selection for place `i` of a section's attachments row: pictures first, then the others.
+fn attachment_at(ed: Editor, id: Uuid, i: usize) -> Sel {
+    let media = ed.read_detail(id, |d| d.media.len()).unwrap_or(0);
+    if i < media {
+        Sel::Media(id, i)
+    } else {
+        Sel::Attach(id, i - media)
+    }
+}
+
+/// Moves a picture to another place in the row; the selected one stays selected.
+pub(super) fn move_picture(ed: Editor, id: Uuid, from: usize, to: usize) {
+    let sel = ed.sel_now();
+    ed.edit_detail("", id, |d| model::move_media(d, from, to));
+    if let Sel::Media(at, i) = sel {
+        if at == id {
+            let now = if i == from {
+                to
+            } else if from < i && i <= to {
+                i - 1
+            } else if to <= i && i < from {
+                i + 1
+            } else {
+                i
+            };
+            ed.select(Sel::Media(id, now));
+        }
+    }
+}
+
+/// The settings of the selected photo, video or map, below the section's attachments row.
+#[component]
+fn MediaProps(ed: Editor, id: Uuid, i: usize) -> impl IntoView {
+    let kind = ed
+        .read_detail(id, |d| d.media.get(i).map(|m| (m.id, m.map.is_some())))
+        .flatten()
+        .map_or("Picture", |(media, map)| {
+            if map {
+                "Map"
+            } else if is_video(ed, media) {
+                "Video"
+            } else {
+                "Picture"
+            }
+        });
+    view! {
+        <h2 class="fx-props-title">{kind}</h2>
+        <crate::ui::Button on:click=move |_| ed.select(Sel::Item(id))>
+            "Back to the section"
+        </crate::ui::Button>
+        <Pictures ed id />
     }
 }
 
@@ -310,6 +404,8 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
 
 #[component]
 pub fn SettingsPanel(ed: Editor) -> impl IntoView {
+    // A welcome screen has no loop, details or section extras to set.
+    let guests = ed.frame.with_untracked(model::is_welcome);
     let mode_options = vec![
         ("touch".to_string(), "Touch".to_string()),
         ("auto_play".to_string(), "Auto-play".to_string()),
@@ -342,8 +438,10 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
                     )
                 })
             />
+        </div>
+        <div class="fx-props-group" style:display=if guests { "none" } else { "" }>
             <Check
-                label="Show item details in auto-play"
+                label="Show section details in auto-play"
                 checked=Signal::derive(move || ed.frame.with(|f| f.autoplay_show_details))
                 on_set=Callback::new(move |v| ed.edit("", |f| f.autoplay_show_details = v))
             />
@@ -362,16 +460,11 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
                     }
                 })
             />
-            <span class="fx-label-text">"Extras items can have"</span>
+            <span class="fx-label-text">"Extras sections can have"</span>
             <Check
                 label="Video"
                 checked=Signal::derive(move || ed.frame.with(|f| f.extras.video))
                 on_set=Callback::new(move |v| ed.edit("", |f| f.extras.video = v))
-            />
-            <Check
-                label="Touchpoints"
-                checked=Signal::derive(move || ed.frame.with(|f| f.extras.touchpoints))
-                on_set=Callback::new(move |v| ed.edit("", |f| f.extras.touchpoints = v))
             />
         </div>
     }
@@ -464,7 +557,7 @@ fn WelcomeProps(ed: Editor) -> impl IntoView {
             value=new_slide
             on_set=Callback::new(move |id: Option<Uuid>| {
                 if let Some(id) = id {
-                    ed.edit("", |f| f.idle.slides.push(MediaRef { id, headline: String::new(), caption: String::new(), voice_over: None, map: None }));
+                    ed.edit("", |f| f.idle.slides.push(MediaRef { id, headline: String::new(), caption: String::new(), voice_over: None, title: String::new(), rotate: 0, map: None }));
                 }
                 new_slide.set(None);
             })
@@ -523,7 +616,15 @@ pub fn StylePicker(ed: Editor) -> impl IntoView {
 
 #[component]
 fn MainProps(ed: Editor) -> impl IntoView {
-    let title = if ed
+    let kind = ed.frame.with_untracked(|f| f.showcase.kind);
+    if kind == ShowKind::Welcome {
+        return view! { <WelcomeScreenProps ed /> }.into_any();
+    }
+    let title = if kind == ShowKind::CaseStudies {
+        "Case studies"
+    } else if kind == ShowKind::Feedback {
+        "Feedback wall"
+    } else if ed
         .frame
         .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }))
     {
@@ -544,6 +645,272 @@ fn MainProps(ed: Editor) -> impl IntoView {
                 value=Signal::derive(move || ed.frame.with(|f| f.subtitle.clone()))
                 on_set=Callback::new(move |v: String| ed.edit("subtitle", |f| f.subtitle = v))
             />
+        </div>
+        {(kind == ShowKind::Feedback).then(|| view! { <QrFields ed /> })}
+    }
+    .into_any()
+}
+
+/// A guest's name, designation and company.
+#[component]
+fn GuestProps(ed: Editor, id: Uuid) -> impl IntoView {
+    let field = move |label: &'static str,
+                      key: &'static str,
+                      get: fn(&frames_core::Detail) -> String,
+                      set: fn(&mut frames_core::Detail, String)| {
+        limited(
+            label,
+            GUEST_MAX,
+            Signal::derive(move || ed.read_detail(id, get).unwrap_or_default()),
+            Callback::new(move |v: String| ed.edit_detail(key, id, |d| set(d, v))),
+        )
+    };
+    view! {
+        <h2 class="fx-props-title">"Guest"</h2>
+        <div class="fx-props-group">
+            {field("Name", "guest_name", |d| d.title.clone(), |d, v| d.title = v)}
+            {field(
+                "Designation",
+                "guest_designation",
+                |d| d.said.designation.clone(),
+                |d, v| d.said.designation = v,
+            )}
+            {field("Company", "guest_company", |d| d.said.company.clone(), |d, v| d.said.company = v)}
+        </div>
+    }
+}
+
+/// What a welcome screen says besides its guests.
+#[component]
+fn WelcomeScreenProps(ed: Editor) -> impl IntoView {
+    let design = ed.frame.with_untracked(|f| f.welcome.design);
+    view! {
+        <h2 class="fx-props-title">"Welcome screen"</h2>
+        <div class="fx-props-group">
+            {limited(
+                "Headline",
+                HEADLINE_MAX,
+                Signal::derive(move || {
+                    ed.frame.with(|f| f.welcome.headline_for(&f.theme.brand_name))
+                }),
+                Callback::new(move |v: String| ed.edit("headline", |f| f.welcome.headline = Some(v))),
+            )}
+            {limited(
+                "Line",
+                WELCOME_LINE_MAX,
+                Signal::derive(move || ed.frame.with(|f| f.welcome.line_shown())),
+                Callback::new(move |v: String| ed.edit("line", |f| f.welcome.line = Some(v))),
+            )}
+            <MediaField
+                kinds=ed.kinds
+                label="Client logo"
+                accept=Accept::Image
+                value=Signal::derive(move || ed.frame.with(|f| f.welcome.client_logo))
+                on_set=Callback::new(move |id: Option<Uuid>| {
+                    ed.refresh_kinds();
+                    ed.edit("", |f| f.welcome.client_logo = id)
+                })
+                remove_label="Remove logo"
+            />
+            {(design != WelcomeDesign::Together)
+                .then(|| {
+                    view! {
+                        <MediaField
+                            kinds=ed.kinds
+                            label="Background picture"
+                            accept=Accept::Image
+                            value=Signal::derive(move || ed.frame.with(|f| f.welcome.background))
+                            on_set=Callback::new(move |id: Option<Uuid>| {
+                                ed.refresh_kinds();
+                                ed.edit("", |f| f.welcome.background = id)
+                            })
+                        />
+                    }
+                })}
+        </div>
+    }
+}
+
+/// What stands beside the feedback wall's QR code, and where the code leads.
+#[component]
+fn QrFields(ed: Editor) -> impl IntoView {
+    let link = Signal::derive(move || ed.frame.with(|f| f.wall.link.clone()));
+    view! {
+        <h3 class="fx-props-sub">"QR code"</h3>
+        <div class="fx-props-group">
+            {limited(
+                "QR text",
+                QR_WORDS_MAX,
+                Signal::derive(move || ed.frame.with(|f| f.wall.qr_title.clone())),
+                Callback::new(move |v: String| ed.edit("qr_title", |f| f.wall.qr_title = v)),
+            )}
+            {limited(
+                "QR small line",
+                QR_WORDS_MAX,
+                Signal::derive(move || ed.frame.with(|f| f.wall.qr_line.clone())),
+                Callback::new(move |v: String| ed.edit("qr_line", |f| f.wall.qr_line = v)),
+            )}
+            <Text
+                label="Form link"
+                value=link
+                on_set=Callback::new(move |v: String| ed.edit("qr_link", |f| f.wall.link = v))
+            />
+            {move || {
+                link.with(|l| l.trim().is_empty())
+                    .then(|| view! { <p class="fx-hint">"Placeholder: add your form link"</p> })
+            }}
+        </div>
+    }
+}
+
+/// A box for a longer text with a limit, and how much of it is used.
+fn long(
+    label: &'static str,
+    max: usize,
+    value: Signal<String>,
+    on_set: Callback<String>,
+) -> impl IntoView {
+    view! {
+        <div class="fx-field">
+            <label class="fx-label">
+                <span class="fx-label-text">{label}</span>
+                <crate::ui::TextArea
+                    attr:rows="4"
+                    attr:maxlength=max.to_string()
+                    prop:value=move || value.get()
+                    on:input=move |e| on_set.run(event_target_value(&e))
+                ></crate::ui::TextArea>
+            </label>
+            <span class="fx-help">{move || format!("{}/{max}", value.with(|v| v.chars().count()))}</span>
+        </div>
+    }
+}
+
+/// One of a section's own texts, as the value a field shows and the way it is changed.
+fn detail_text(
+    ed: Editor,
+    id: Uuid,
+    key: &'static str,
+    at: fn(&mut Detail) -> &mut String,
+) -> (Signal<String>, Callback<String>) {
+    let value = Signal::derive(move || {
+        ed.read_detail(id, |d| at(&mut d.clone()).clone())
+            .unwrap_or_default()
+    });
+    let set = Callback::new(move |v: String| ed.edit_detail(key, id, |d| *at(d) = v));
+    (value, set)
+}
+
+/// Everything a case study says, with its attachments.
+#[component]
+fn CaseProps(ed: Editor, id: Uuid) -> impl IntoView {
+    let short = |label, max, key, at: fn(&mut Detail) -> &mut String| {
+        let (value, set) = detail_text(ed, id, key, at);
+        limited(label, max, value, set)
+    };
+    let block = |label, max, key, at: fn(&mut Detail) -> &mut String| {
+        let (value, set) = detail_text(ed, id, key, at);
+        long(label, max, value, set)
+    };
+    let count = Memo::new(move |_| ed.read_detail(id, |d| d.case.results.len()).unwrap_or(0));
+    let result = move |i: usize, label: bool| {
+        let value = Signal::derive(move || {
+            ed.read_detail(id, |d| {
+                d.case.results.get(i).map(|r| {
+                    if label {
+                        r.label.clone()
+                    } else {
+                        r.value.clone()
+                    }
+                })
+            })
+            .flatten()
+            .unwrap_or_default()
+        });
+        let set = Callback::new(move |v: String| {
+            let key = if label {
+                "result_label"
+            } else {
+                "result_value"
+            };
+            ed.edit_detail(key, id, |d| {
+                if let Some(r) = d.case.results.get_mut(i) {
+                    *(if label { &mut r.label } else { &mut r.value }) = v;
+                }
+            })
+        });
+        let (words, max) = if label {
+            ("Label", RESULT_LABEL_MAX)
+        } else {
+            ("Value", RESULT_VALUE_MAX)
+        };
+        limited(words, max, value, set)
+    };
+    let results = move || {
+        (0..count.get())
+            .map(|i| {
+                view! {
+                    <div class="fx-list-row">
+                        {result(i, false)}
+                        {result(i, true)}
+                        <crate::ui::Button small=true on:click=move |_| {
+                            ed.edit_detail("", id, |d| {
+                                if i < d.case.results.len() {
+                                    d.case.results.remove(i);
+                                }
+                            })
+                        }>"Remove"</crate::ui::Button>
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+    let add = move || {
+        (count.get() < RESULTS_MAX).then(|| {
+            view! {
+                <crate::ui::Button on:click=move |_| {
+                    ed.edit_detail("", id, |d| d.case.results.push(Fact::default()))
+                }>"Add a result"</crate::ui::Button>
+            }
+        })
+    };
+    view! {
+        <h2 class="fx-props-title">"Case study"</h2>
+        <div class="fx-props-group">
+            {short("Title", CASE_TITLE_MAX, "title", |d| &mut d.title)}
+            {short("Client", CLIENT_MAX, "case_client", |d| &mut d.case.client)}
+            {short("Location (optional)", LOCATION_MAX, "case_location", |d| &mut d.case.location)}
+            {block("Challenge", CASE_BLOCK_MAX, "case_challenge", |d| &mut d.case.challenge)}
+            {block("Approach", CASE_BLOCK_MAX, "case_approach", |d| &mut d.case.approach)}
+            {block("Solution", CASE_BLOCK_MAX, "case_solution", |d| &mut d.case.solution)}
+        </div>
+        <h3 class="fx-props-sub">"Results"</h3>
+        <div class="fx-props-group">{results} {add}</div>
+        <h3 class="fx-props-sub">"Quote (optional)"</h3>
+        <div class="fx-props-group">
+            {block("Quote", QUOTE_MAX, "case_quote", |d| &mut d.case.quote)}
+            {short("Who said it", QUOTE_BY_MAX, "case_quote_by", |d| &mut d.case.quote_by)}
+        </div>
+        <h3 class="fx-props-sub">"Attachments"</h3>
+        <Pictures ed id />
+    }
+}
+
+/// A feedback card: who said it and what they said.
+#[component]
+fn CardProps(ed: Editor, id: Uuid) -> impl IntoView {
+    let short = |label, key, at: fn(&mut Detail) -> &mut String| {
+        let (value, set) = detail_text(ed, id, key, at);
+        limited(label, PERSON_MAX, value, set)
+    };
+    let (words, set_words) = detail_text(ed, id, "said_words", |d| &mut d.said.words);
+    view! {
+        <h2 class="fx-props-title">"Feedback card"</h2>
+        <div class="fx-props-group">
+            {short("Name", "title", |d| &mut d.title)}
+            {short("Company", "said_company", |d| &mut d.said.company)}
+            {short("Designation", "said_designation", |d| &mut d.said.designation)}
+            {long("Feedback", FEEDBACK_MAX, words, set_words)}
         </div>
     }
 }
@@ -603,7 +970,7 @@ pub fn Filters(ed: Editor) -> impl IntoView {
     view! {
         <details class="fx-details">
         <summary>"Filters"</summary>
-        <p class="fx-hint">"Filters let visitors show only some items. Choose each item's filter on the right."</p>
+        <p class="fx-hint">"Filters let visitors show only some sections. Choose each section's filter on the right."</p>
         <div class="fx-props-group">{rows}</div>
         <crate::ui::Button
             on:click=move |_| {
@@ -659,8 +1026,11 @@ fn clear_filter(f: &mut frames_core::InteractiveFrame, gone: Uuid) {
             }
         }
         MainView::Showcase { items, .. } => {
-            for i in items.iter_mut().filter(|i| i.filter == Some(gone)) {
-                i.filter = None;
+            for i in items.iter_mut() {
+                i.more_filters.retain(|f| *f != gone);
+                if i.filter == Some(gone) {
+                    i.filter = (!i.more_filters.is_empty()).then(|| i.more_filters.remove(0));
+                }
             }
         }
     }
@@ -735,10 +1105,240 @@ fn label_field(ed: Editor, id: Uuid) -> impl IntoView {
     }
 }
 
-/// The item's pictures and videos as thumbnails with a "+" tile; click one to edit it.
+/// What a thumbnail stands for. Pictures, videos and maps come first, then the other attachments.
+#[derive(Clone, Copy, PartialEq)]
+enum Thumb {
+    Media { video: bool, map: bool },
+    Other(usize),
+}
+
+/// The thumbnail at place `i` of an item.
+fn thumb(ed: Editor, id: Uuid, i: usize) -> Option<Thumb> {
+    let (media, others) = ed.read_detail(id, |d| {
+        (
+            d.media.get(i).map(|m| (m.id, m.map.is_some())),
+            (d.media.len(), d.attachments.len()),
+        )
+    })?;
+    match media {
+        Some((media, map)) => Some(Thumb::Media {
+            video: ed
+                .kinds
+                .with(|k| k.0.get(&media).is_some_and(|m| m.starts_with("video/"))),
+            map,
+        }),
+        None => i
+            .checked_sub(others.0)
+            .filter(|n| *n < others.1)
+            .map(Thumb::Other),
+    }
+}
+
+/// The title and description of the thumbnail at place `i`.
+fn words_at(ed: Editor, id: Uuid, i: usize) -> (String, String) {
+    ed.read_detail(id, |d| match d.media.get(i) {
+        Some(m) => (m.title.clone(), m.caption.clone()),
+        None => d
+            .attachments
+            .get(i - d.media.len())
+            .map(|a| (a.words().0.to_string(), a.words().1.to_string()))
+            .unwrap_or_default(),
+    })
+    .unwrap_or_default()
+}
+
+fn set_words(ed: Editor, id: Uuid, i: usize, title: bool, words: String) {
+    let key = if title { "att_title" } else { "att_words" };
+    ed.edit_detail(key, id, |d| {
+        let count = d.media.len();
+        if let Some(m) = d.media.get_mut(i) {
+            *(if title { &mut m.title } else { &mut m.caption }) = words;
+        } else if let Some((t, desc)) = d
+            .attachments
+            .get_mut(i - count)
+            .and_then(Attachment::words_mut)
+        {
+            *(if title { t } else { desc }) = words;
+        }
+    });
+}
+
+/// A box that takes only so many characters, and counts them.
+fn limited(
+    label: &'static str,
+    max: usize,
+    value: Signal<String>,
+    on_set: Callback<String>,
+) -> impl IntoView {
+    view! {
+        <div class="fx-field">
+            <label class="fx-label">
+                <span class="fx-label-text">{label}</span>
+                <crate::ui::Input
+                    attr:maxlength=max.to_string()
+                    prop:value=move || value.get()
+                    on:input=move |e| on_set.run(event_target_value(&e)) {..} type="text" />
+            </label>
+            <span class="fx-help">{move || format!("{}/{max}", value.with(|v| v.chars().count()))}</span>
+        </div>
+    }
+}
+
+/// The Title and Description of the attachment at place `i`.
+fn words_fields(ed: Editor, id: Uuid, i: usize) -> impl IntoView {
+    let field = move |label: &'static str, max: usize, title: bool| {
+        limited(
+            label,
+            max,
+            Signal::derive(move || {
+                let words = words_at(ed, id, i);
+                if title {
+                    words.0
+                } else {
+                    words.1
+                }
+            }),
+            Callback::new(move |v: String| set_words(ed, id, i, title, v)),
+        )
+    };
+    view! {
+        {field("Title", TITLE_MAX, true)}
+        {field("Description", DESCRIPTION_MAX, false)}
+    }
+}
+
+/// The picture or video a thumbnail shows, and how far it is turned.
+fn face(ed: Editor, id: Uuid, i: usize) -> (Option<Uuid>, u16) {
+    ed.read_detail(id, |d| match d.media.get(i) {
+        Some(m) => (Some(m.id), m.rotate),
+        None => (
+            d.attachments.get(i - d.media.len()).and_then(|a| match a {
+                Attachment::Video { chapters, .. } => chapters.first().map(|c| c.video),
+                Attachment::Touchpoints { image, .. } => *image,
+                Attachment::Map { image, .. } => *image,
+            }),
+            0,
+        ),
+    })
+    .unwrap_or_default()
+}
+
+fn is_video(ed: Editor, media: Uuid) -> bool {
+    ed.kinds
+        .with(|k| k.0.get(&media).is_some_and(|m| m.starts_with("video/")))
+}
+
+/// One attachment large in the middle of the screen, with arrows to the others.
+#[component]
+fn Viewer(
+    ed: Editor,
+    id: Uuid,
+    #[prop(into)] open: Signal<Option<usize>>,
+    go: Callback<usize>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let panel = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if let Some(el) = panel.get() {
+            let _ = el.focus();
+        }
+    });
+    let count = move || {
+        ed.read_detail(id, |d| d.media.len() + d.attachments.len())
+            .unwrap_or(0)
+    };
+    let step = move |by: isize| {
+        let n = count() as isize;
+        if let Some(i) = open.get_untracked().filter(|_| n > 0) {
+            go.run((i as isize + by).rem_euclid(n) as usize);
+        }
+    };
+    let turn = move |by: u16| {
+        let Some(i) = open.get_untracked() else {
+            return;
+        };
+        ed.edit_detail("", id, |d| {
+            if let Some(m) = d.media.get_mut(i) {
+                m.rotate = (m.rotate + by) % 360;
+            }
+        });
+    };
+    let shown = Memo::new(move |_| open.get().map(|i| (i, face(ed, id, i).0)));
+    let picture = move || {
+        let (i, media) = shown.get()?;
+        let Some(media) = media.filter(|m| !m.is_nil()) else {
+            return Some(view! { <p class="fx-hint">"Nothing to show yet."</p> }.into_any());
+        };
+        let src = format!("/media/{media}");
+        let style = move || format!("transform:rotate({}deg)", face(ed, id, i).1);
+        Some(if is_video(ed, media) {
+            view! { <video src=src controls=true style=style></video> }.into_any()
+        } else {
+            view! { <img src=src alt="" style=style /> }.into_any()
+        })
+    };
+    // Only photos and videos turn, not maps.
+    let turns = move || {
+        open.get()
+            .is_some_and(|i| matches!(thumb(ed, id, i), Some(Thumb::Media { map: false, .. })))
+    };
+    let words = move || open.get().map(|i| words_at(ed, id, i)).unwrap_or_default();
+    view! {
+        <div
+            class="fx-backdrop"
+            on:mousedown=move |e| {
+                if e.target() == e.current_target() {
+                    on_close.run(());
+                }
+            }
+            // Keys stay in the popup: the editor must not move or delete the item behind it.
+            on:keydown=move |e| {
+                e.stop_propagation();
+                match e.key().as_str() {
+                    "Escape" => on_close.run(()),
+                    "ArrowLeft" => step(-1),
+                    "ArrowRight" => step(1),
+                    _ => return,
+                }
+                e.prevent_default();
+            }
+        >
+            <div class="fx-viewer" role="dialog" aria-modal="true" aria-label="Attachment" tabindex="-1" node_ref=panel>
+                <button type="button" class="fx-icon-btn fx-viewer-close" aria-label="Close" title="Close (Esc)" on:click=move |_| on_close.run(())>
+                    "×"
+                </button>
+                <div class="fx-viewer-stage">{picture}</div>
+                <h2 class="fx-modal-title">{move || words().0}</h2>
+                <p>{move || words().1}</p>
+                <div class="fx-viewer-bar">
+                    <crate::ui::Button attr:aria-label="Previous attachment" on:click=move |_| step(-1)>"←"</crate::ui::Button>
+                    {move || {
+                        turns()
+                            .then(|| {
+                                view! {
+                                    <crate::ui::Button attr:title="Turn 90° clockwise" attr:aria-label="Rotate" on:click=move |_| turn(90)>"↻"</crate::ui::Button>
+                                }
+                            })
+                    }}
+                    <crate::ui::Button attr:aria-label="Next attachment" on:click=move |_| step(1)>"→"</crate::ui::Button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+/// The item's attachments as thumbnails with their titles; click one to see it large and to edit
+/// its words, or the "+" tile to add one.
 #[component]
 fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
-    let open = RwSignal::new(None::<usize>);
+    let preview = use_context::<Preview>();
+    let ui = use_context::<super::CanvasUi>();
+    let show_it = use_context::<super::tree::ShowAttachment>();
+    // The picture of this section that is selected.
+    let open = Memo::new(move |_| match ed.valid_sel() {
+        Sel::Media(at, i) if at == id => Some(i),
+        _ => None,
+    });
     let menu = RwSignal::new(false);
     let adding = RwSignal::new(None::<Accept>);
     // The map dialog: `Some(None)` adds one, `Some(Some(i))` edits the one at that place.
@@ -754,6 +1354,35 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
         })
         .unwrap_or_default()
     });
+    let others = Memo::new(move |_| {
+        ed.read_detail(id, |d| {
+            d.attachments
+                .iter()
+                .map(model::attachment_name)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+    });
+    let show = move |i: usize| {
+        let sel = attachment_at(ed, id, i);
+        match show_it {
+            Some(show) => show.0.run(sel),
+            None => ed.select(sel),
+        }
+        if let Some(preview) = preview.filter(|_| matches!(sel, Sel::Media(..))) {
+            preview.0.set(Some(id));
+        }
+    };
+    let caption = move |i: usize, fallback: &'static str| {
+        view! {
+            <span class="fx-tile-title">
+                {move || {
+                    let title = words_at(ed, id, i).0;
+                    if title.is_empty() { fallback.to_string() } else { title }
+                }}
+            </span>
+        }
+    };
     let tiles = move || {
         entries
             .get()
@@ -761,63 +1390,86 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
             .enumerate()
             .map(|(i, (media, map))| {
                 let src = format!("/media/{media}");
-                let video = ed
-                    .kinds
-                    .with(|k| k.0.get(&media).is_some_and(|m| m.starts_with("video/")));
+                let video = is_video(ed, media);
                 let name = if map { "Map" } else if video { "Video" } else { "Picture" };
+                let style = move || format!("transform:rotate({}deg)", face(ed, id, i).1);
                 view! {
-                    <button
-                        type="button"
-                        class="fx-tile"
-                        class:on=move || open.get() == Some(i)
-                        aria-label=format!("{name} {}", i + 1)
-                        title="Drag to reorder"
-                        draggable="true"
-                        on:dragstart=move |e| {
-                            dragged.set_value(Some(i));
-                            if let Some(data) = e.data_transfer() {
-                                let _ = data.set_data("text/plain", "media");
+                    <div class="fx-tile-cell">
+                        <button
+                            type="button"
+                            class="fx-tile"
+                            class:on=move || open.get() == Some(i)
+                            aria-label=format!("{name} {}", i + 1)
+                            title="Drag to reorder"
+                            draggable="true"
+                            on:dragstart=move |e| {
+                                dragged.set_value(Some(i));
+                                if let Some(data) = e.data_transfer() {
+                                    let _ = data.set_data("text/plain", "media");
+                                }
                             }
-                        }
-                        on:dragover=move |e| e.prevent_default()
-                        on:drop=move |e| {
-                            e.prevent_default();
-                            let Some(from) = dragged.get_value() else { return };
-                            dragged.set_value(None);
-                            if from != i {
-                                open.set(None);
-                                ed.edit_detail("", id, |d| model::move_media(d, from, i));
+                            on:dragover=move |e| e.prevent_default()
+                            on:drop=move |e| {
+                                e.prevent_default();
+                                let Some(from) = dragged.get_value() else { return };
+                                dragged.set_value(None);
+                                if from != i {
+                                    move_picture(ed, id, from, i);
+                                }
                             }
-                        }
-                        on:click=move |_| {
-                            if map {
-                                open.set(None);
-                                mapping.set(Some(Some(i)));
+                            on:click=move |_| show(i)
+                        >
+                            {if video {
+                                view! { <video src=src preload="metadata" muted=true style=style></video> }.into_any()
                             } else {
-                                open.update(|o| *o = if *o == Some(i) { None } else { Some(i) });
-                            }
-                        }
-                    >
-                        {if video {
-                            view! { <video src=src preload="metadata" muted=true></video> }.into_any()
-                        } else {
-                            view! { <img src=src alt="" draggable="false" /> }.into_any()
-                        }}
-                        {map.then(|| view! { <span class="fx-tile-map">"Map"</span> })}
-                    </button>
+                                view! { <img src=src alt="" draggable="false" style=style /> }.into_any()
+                            }}
+                            {map.then(|| view! { <span class="fx-tile-map">"Map"</span> })}
+                        </button>
+                        {caption(i, name)}
+                    </div>
                 }
             })
             .collect_view()
     };
-    let editor = move || {
-        let i = open.get().filter(|i| *i < entries.with(Vec::len))?;
-        let is_video = entries.with(|e| {
-            e.get(i).is_some_and(|(media, _)| {
-                ed.kinds
-                    .with(|k| k.0.get(media).is_some_and(|m| m.starts_with("video/")))
+    let other_tiles = move || {
+        let first = entries.with(Vec::len);
+        others
+            .get()
+            .into_iter()
+            .enumerate()
+            .map(|(n, name)| {
+                let i = first + n;
+                let preview = move || {
+                    let media = face(ed, id, i).0.filter(|m| !m.is_nil())?;
+                    let src = format!("/media/{media}");
+                    Some(if is_video(ed, media) {
+                        view! { <video src=src preload="metadata" muted=true></video> }.into_any()
+                    } else {
+                        view! { <img src=src alt="" draggable="false" /> }.into_any()
+                    })
+                };
+                view! {
+                    <div class="fx-tile-cell">
+                        <button
+                            type="button"
+                            class="fx-tile"
+                            aria-label=name
+                            on:click=move |_| show(i)
+                        >
+                            {preview}
+                        </button>
+                        {caption(i, name)}
+                    </div>
+                }
             })
-        });
-        let voice = is_video.then(|| {
+            .collect_view()
+    };
+    // Rebuilt only when another thumbnail is picked, so typing keeps its place.
+    let picked = Memo::new(move |_| open.get().and_then(|i| Some((i, thumb(ed, id, i)?))));
+    let editor = move || {
+        let (i, kind) = picked.get()?;
+        let voice = matches!(kind, Thumb::Media { video: true, .. }).then(|| {
             view! {
                 <MediaField
                     kinds=ed.kinds
@@ -837,25 +1489,39 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
                 />
             }
         });
-        Some(view! {
-            <div class="fx-list-row">
-                <Text
-                    label="Caption"
-                    value=Signal::derive(move || {
-                        ed.read_detail(id, |d| d.media.get(i).map(|m| m.caption.clone())).flatten().unwrap_or_default()
-                    })
-                    on_set=Callback::new(move |v: String| {
-                        ed.edit_detail("media_caption", id, |d| {
+        let map = matches!(kind, Thumb::Media { map: true, .. });
+        let change = move |_| {
+            if map {
+                mapping.set(Some(Some(i)));
+            } else if let Some(ui) = ui {
+                ui.picking.set(Some((id, super::PickFor::Replace(i))));
+            }
+        };
+        let rotate = (!map).then(|| {
+            view! {
+                <crate::ui::Button
+                    attr:title="Turn 90° clockwise"
+                    on:click=move |_| {
+                        ed.edit_detail("", id, |d| {
                             if let Some(m) = d.media.get_mut(i) {
-                                m.caption = v;
+                                m.rotate = (m.rotate + 90) % 360;
                             }
                         })
-                    })
-                />
+                    }
+                >
+                    "Rotate ↻"
+                </crate::ui::Button>
+            }
+        });
+        Some(view! {
+            <div class="fx-list-row">
+                {words_fields(ed, id, i)}
                 {voice}
+                <crate::ui::Button on:click=change>"Change"</crate::ui::Button>
+                {rotate}
                 <crate::ui::Button
                     on:click=move |_| {
-                        open.set(None);
+                        ed.select(Sel::Item(id));
                         ed.edit_detail("", id, |d| {
                             if i < d.media.len() {
                                 d.media.remove(i);
@@ -885,6 +1551,7 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
     view! {
         <div class="fx-tiles">
             {tiles}
+            {other_tiles}
             <div class="fx-menu-wrap fx-tile-menu">
                 <button
                     type="button"
@@ -938,15 +1605,313 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
                 .get()
                 .map(|at| {
                     view! {
-                        <super::map_dialog::MapDialog
-                            ed
-                            item=id
-                            at
-                            on_close=Callback::new(move |()| mapping.set(None))
+                        <SectionMap ed item=id at on_close=Callback::new(move |()| mapping.set(None)) />
+                    }
+                })
+        }}
+    }
+}
+
+/// What only a showcase section has above its words: its short line, filters and picture focus.
+#[component]
+fn ShowcaseFields(ed: Editor, id: Uuid) -> impl IntoView {
+    let line = Signal::derive(move || {
+        ed.frame
+            .with(|f| model::showcase_item(f, id).map(|i| i.text.clone()))
+            .unwrap_or_default()
+    });
+    let filters = Memo::new(move |_| {
+        ed.frame.with(|f| {
+            model::filters(f)
+                .iter()
+                .map(|x| (x.id, x.label.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
+    let boxes = move || {
+        let all = filters.get();
+        (!all.is_empty()).then(|| {
+            let rows = all
+                .into_iter()
+                .map(|(filter, label)| {
+                    let checked = Signal::derive(move || {
+                        ed.frame.with(|f| {
+                            model::showcase_item(f, id).is_some_and(|i| {
+                                i.filter == Some(filter) || i.more_filters.contains(&filter)
+                            })
+                        })
+                    });
+                    view! {
+                        <label class="fx-check">
+                            <input
+                                type="checkbox"
+                                prop:checked=move || checked.get()
+                                on:change=move |_| {
+                                    ed.edit("", |f| {
+                                        if let Some(i) = model::showcase_item_mut(f, id) {
+                                            model::toggle_filter(i, filter);
+                                        }
+                                    })
+                                }
+                            />
+                            <span>{label}</span>
+                        </label>
+                    }
+                })
+                .collect_view();
+            view! { <div class="fx-field"><span class="fx-label-text">"Filters"</span>{rows}</div> }
+        })
+    };
+    // Only strips fill their space with the picture.
+    let strips = Memo::new(move |_| ed.frame.with(|f| f.showcase.style == ShowcaseStyle::Strips));
+    let focus = Signal::derive(move || {
+        match ed
+            .frame
+            .with(|f| model::showcase_item(f, id).map(|i| i.picture_focus))
+        {
+            Some(PictureFocus::Left) => "left",
+            Some(PictureFocus::Right) => "right",
+            _ => "centre",
+        }
+        .to_string()
+    });
+    // A card that has a picture is changed by clicking the picture itself.
+    let ui = use_context::<super::CanvasUi>();
+    let bare = Memo::new(move |_| ed.frame.with(|f| model::cover(f, id).is_none()));
+    let add_picture = move || {
+        ui.filter(|_| bare.get()).map(|ui| {
+            view! {
+                <crate::ui::Button on:click=move |_| ui.picking.set(Some((id, super::PickFor::Cover)))>
+                    "Choose card picture"
+                </crate::ui::Button>
+            }
+        })
+    };
+    view! {
+        {add_picture}
+        <Text
+            label="Short line"
+            value=line
+            on_set=Callback::new(move |v: String| ed.edit("text", |f| model::set_text(f, id, &v)))
+        />
+        {boxes}
+        {move || {
+            strips
+                .get()
+                .then(|| {
+                    view! {
+                        <Pick
+                            label="Picture focus"
+                            value=focus
+                            options=vec![
+                                ("left".into(), "Left".into()),
+                                ("centre".into(), "Centre".into()),
+                                ("right".into(), "Right".into()),
+                            ]
+                            on_set=Callback::new(move |v: String| {
+                                ed.edit("", |f| {
+                                    if let Some(i) = model::showcase_item_mut(f, id) {
+                                        i.picture_focus = match v.as_str() {
+                                            "left" => PictureFocus::Left,
+                                            "right" => PictureFocus::Right,
+                                            _ => PictureFocus::Centre,
+                                        };
+                                    }
+                                })
+                            })
                         />
                     }
                 })
         }}
+    }
+}
+
+/// The map dialog for a section: a new map, or (with `at`) the one at that place in its pictures.
+#[component]
+pub(super) fn SectionMap(
+    ed: Editor,
+    item: Uuid,
+    at: Option<usize>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let (frame, was) = ed.frame.with_untracked(|f| {
+        let was = at.and_then(|i| model::detail(f, item).and_then(|d| d.media.get(i)?.map.clone()));
+        ((f.width, f.height, f.theme.clone()), was)
+    });
+    view! {
+        <super::map_dialog::MapDialog
+            was
+            frame
+            kinds=ed.kinds
+            on_save=Callback::new(move |(picture, map)| save_map(ed, item, at, picture, map))
+            on_remove=Callback::new(move |()| {
+                ed.edit_detail("", item, |d| {
+                    if let Some(i) = at.filter(|i| *i < d.media.len()) {
+                        d.media.remove(i);
+                    }
+                });
+            })
+            on_close
+        />
+    }
+}
+
+/// A section's map was saved: in its place, or at the end of the pictures.
+fn save_map(ed: Editor, item: Uuid, at: Option<usize>, picture: Uuid, map: frames_core::MapView) {
+    let old = at.and_then(|i| {
+        ed.read_detail(item, |d| d.media.get(i).map(|m| m.id))
+            .flatten()
+    });
+    if let Some(old) = old {
+        ed.replaced_map(old, picture);
+    }
+    ed.edit_detail("", item, |d| match at.and_then(|i| d.media.get_mut(i)) {
+        Some(m) => {
+            m.id = picture;
+            m.map = Some(map);
+        }
+        None => d.media.push(MediaRef {
+            id: picture,
+            headline: String::new(),
+            caption: String::new(),
+            voice_over: None,
+            title: String::new(),
+            rotate: 0,
+            map: Some(map),
+        }),
+    });
+}
+
+/// The key facts of a showcase section.
+#[component]
+fn SectionExtras(ed: Editor, id: Uuid) -> impl IntoView {
+    let count = Memo::new(move |_| ed.read_detail(id, |d| d.facts.len()).unwrap_or(0));
+    let fact = move |i: usize, label: bool| {
+        Signal::derive(move || {
+            ed.read_detail(id, |d| {
+                d.facts.get(i).map(|f| {
+                    if label {
+                        f.label.clone()
+                    } else {
+                        f.value.clone()
+                    }
+                })
+            })
+            .flatten()
+            .unwrap_or_default()
+        })
+    };
+    let set = move |i: usize, label: bool| {
+        Callback::new(move |v: String| {
+            ed.edit_detail(if label { "fact_label" } else { "fact_value" }, id, |d| {
+                if let Some(f) = d.facts.get_mut(i) {
+                    *(if label { &mut f.label } else { &mut f.value }) = v;
+                }
+            })
+        })
+    };
+    let swap = move |a: usize, b: usize| {
+        ed.edit_detail("", id, |d| {
+            if a < d.facts.len() && b < d.facts.len() {
+                d.facts.swap(a, b);
+            }
+        })
+    };
+    let rows = move || {
+        let n = count.get();
+        (0..n)
+            .map(|i| {
+                view! {
+                    <div class="fx-list-row">
+                        <Text label="Label" value=fact(i, true) on_set=set(i, true) />
+                        <Text label="Value" value=fact(i, false) on_set=set(i, false) />
+                        <div class="fx-button-row">
+                            <crate::ui::Button small=true attr:disabled={i == 0} attr:aria-label="Move up" attr:title="Move up" on:click=move |_| swap(i, i.saturating_sub(1))>"↑"</crate::ui::Button>
+                            <crate::ui::Button small=true attr:disabled={i + 1 >= n} attr:aria-label="Move down" attr:title="Move down" on:click=move |_| swap(i, i + 1)>"↓"</crate::ui::Button>
+                            <crate::ui::Button small=true on:click=move |_| {
+                                ed.edit_detail("", id, |d| {
+                                    if i < d.facts.len() {
+                                        d.facts.remove(i);
+                                    }
+                                })
+                            }>"Remove"</crate::ui::Button>
+                        </div>
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+    view! {
+        <h3 class="fx-props-sub">"Key facts"</h3>
+        <div class="fx-props-group">
+            {rows}
+            <crate::ui::Button on:click=move |_| ed.edit_detail("", id, |d| d.facts.push(Fact::default()))>
+                "Add fact"
+            </crate::ui::Button>
+        </div>
+    }
+}
+
+/// A timeline section's marker, chosen from a list beside the button.
+#[component]
+fn MarkerButton(id: Uuid) -> impl IntoView {
+    use_context::<super::CanvasUi>().map(|ui| {
+        view! {
+            <crate::ui::Button
+                attr:aria-haspopup="dialog"
+                on:click=move |e: leptos::ev::MouseEvent| {
+                    ui.marking.set(Some((id, e.client_x().into(), e.client_y().into())))
+                }
+            >
+                "Marker ▾"
+            </crate::ui::Button>
+        }
+    })
+}
+
+/// The body of a section. A folder shows it in two places, so it is typed in two boxes.
+#[component]
+fn BodyFields(ed: Editor, id: Uuid) -> impl IntoView {
+    let folders = Memo::new(move |_| {
+        ed.frame.with(|f| {
+            matches!(f.main, MainView::Showcase { .. })
+                && f.showcase.style == ShowcaseStyle::Folders
+        })
+    });
+    let body = move || ed.read_detail(id, |d| d.body.clone()).unwrap_or_default();
+    let halves = Memo::new(move |_| split_body(&body()));
+    move || {
+        if folders.get() {
+            view! {
+                <Text
+                    label="Body – left (points)"
+                    multiline=true
+                    value=Signal::derive(move || halves.get().0)
+                    on_set=Callback::new(move |v: String| {
+                        ed.edit_detail("points", id, |d| d.body = join_body(&v, &split_body(&d.body).1))
+                    })
+                />
+                <Text
+                    label="Body – right"
+                    multiline=true
+                    value=Signal::derive(move || halves.get().1)
+                    on_set=Callback::new(move |v: String| {
+                        ed.edit_detail("body", id, |d| d.body = join_body(&split_body(&d.body).0, &v))
+                    })
+                />
+            }
+            .into_any()
+        } else {
+            view! {
+                <Text
+                    label="Body"
+                    multiline=true
+                    value=Signal::derive(body)
+                    on_set=Callback::new(move |v: String| ed.edit_detail("body", id, |d| d.body = v))
+                />
+            }
+            .into_any()
+        }
     }
 }
 
@@ -991,67 +1956,13 @@ fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
             />
         }
     };
-    let attached = move || {
-        ed.read_detail(id, |d| {
-            d.attachments
-                .iter()
-                .map(model::attachment_name)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
-        .into_iter()
-        .enumerate()
-        .map(|(n, name)| {
-            view! {
-                <crate::ui::Button on:click=move |_| ed.select(Sel::Attach(id, n))>
-                    {format!("Edit {}", name.to_lowercase())}
-                </crate::ui::Button>
-            }
-        })
-        .collect_view()
-    };
-    // Every kind the item does not have yet; adding one switches that extra on.
-    let add_buttons = move || {
-        // Maps are added to an item's media now; the old map attachment can't be made any more.
-        let all = frames_core::Extras {
-            map: false,
-            video: true,
-            touchpoints: true,
-        };
-        ed.read_detail(id, |d| model::addable(all, d))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|kind| {
-                let label = match kind {
-                    "video" => "+ Video",
-                    _ => "+ Touchpoints",
-                };
-                view! {
-                    <crate::ui::Button
-                        on:click=move |_| {
-                            ed.edit(
-                                "",
-                                |f| match kind {
-                                    "video" => f.extras.video = true,
-                                    _ => f.extras.touchpoints = true,
-                                },
-                            );
-                            model::add_attachment(ed, id, kind);
-                        }
-                    >
-                        {label}
-                    </crate::ui::Button>
-                }
-            })
-            .collect_view()
-    };
-
     view! {
-        <h2 class="fx-props-title">"Item"</h2>
+        <h2 class="fx-props-title">"Section"</h2>
         <h3 class="fx-props-sub">{if timeline { "On the timeline" } else { "On the grid" }}</h3>
         <div class="fx-props-group">
             {if timeline {
                 view! {
+                    <MarkerButton id />
                     {label_field(ed, id)}
                     {title()}
                     <Text
@@ -1071,6 +1982,8 @@ fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
             } else {
                 title().into_any()
             }}
+            {if timeline {
+                view! {
             {move || {
                 ed.frame
                     .with(|f| !model::filters(f).is_empty())
@@ -1087,39 +2000,23 @@ fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
                         }
                     })
             }}
+                }
+                    .into_any()
+            } else {
+                view! { <ShowcaseFields ed id /> }.into_any()
+            }}
         </div>
-        <h3 class="fx-props-sub">"When tapped"</h3>
         <div class="fx-props-group">
             <Text
                 label="Subtitle"
                 value=Signal::derive(move || ed.read_detail(id, |d| d.subtitle.clone()).unwrap_or_default())
                 on_set=Callback::new(move |v: String| ed.edit_detail("subtitle", id, |d| d.subtitle = v))
             />
-            <Text
-                label="Longer text"
-                multiline=true
-                value=Signal::derive(move || ed.read_detail(id, |d| d.body.clone()).unwrap_or_default())
-                on_set=Callback::new(move |v: String| ed.edit_detail("body", id, |d| d.body = v))
-            />
+            <BodyFields ed id />
         </div>
-        <h3 class="fx-props-sub">"Pictures and videos"</h3>
-        <Pictures ed id />
         <h3 class="fx-props-sub">"Attachments"</h3>
-        <div class="fx-props-group fx-button-row">{attached} {add_buttons}</div>
-        <crate::ui::Button
-            kind=crate::ui::Kind::Text
-            small=true
-            danger=true
-            class="fx-delete-item"
-            attr:title="Delete item (Del)"
-            on:click=move |_| {
-                ed.edit("", |f| model::remove_item(f, id));
-                ed.select(Sel::Main);
-            }
-        >
-            <Icon name="trash" />
-            "Delete item"
-        </crate::ui::Button>
+        <Pictures ed id />
+        {(!timeline).then(|| view! { <SectionExtras ed id /> })}
     }
 }
 
@@ -1136,11 +2033,14 @@ fn AttachProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
         "video" => view! { <VideoProps ed id n /> }.into_any(),
         _ => view! { <TouchProps ed id n /> }.into_any(),
     };
+    let place = ed.read_detail(id, |d| d.media.len()).unwrap_or(0) + n;
+    let words = (kind != "map").then(|| words_fields(ed, id, place));
     view! {
         <h2 class="fx-props-title">{title}</h2>
         <crate::ui::Button on:click=move |_| ed.select(Sel::Item(id))>
-            "Back to the item"
+            "Back to the section"
         </crate::ui::Button>
+        {words}
         {body}
         <crate::ui::Button danger=true
             on:click=move |_| {
@@ -1698,7 +2598,7 @@ fn VideoProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
                             });
                         } else {
                             ed.edit_detail("", id, |d| {
-                                d.media.push(MediaRef { id: media, headline: String::new(), caption: String::new(), voice_over: None, map: None })
+                                d.media.push(MediaRef { id: media, headline: String::new(), caption: String::new(), voice_over: None, title: String::new(), rotate: 0, map: None })
                             });
                         }
                         slot.set(None);

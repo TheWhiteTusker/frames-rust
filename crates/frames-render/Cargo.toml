@@ -9,6 +9,7 @@ leptos.workspace = true
 web-sys.workspace = true
 js-sys.workspace = true
 send_wrapper.workspace = true
+qrcode.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

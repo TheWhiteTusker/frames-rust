@@ -3,7 +3,7 @@
 //! content underneath scrolls. Colours are named places in the brand's look, never loose values, so
 //! a brand update reaches them.
 
-use crate::{contrast_ratio, contrast_text, Align, MediaId, Theme};
+use crate::{contrast_ratio, contrast_text, touch::Touch, Align, MediaId, Theme};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -81,6 +81,8 @@ pub enum LayerKind {
     },
     /// The brand's logo.
     Logo,
+    /// A marker that opens a popup. Its `x` and `y` are its middle.
+    Touch(Box<Touch>),
     Shape {
         #[serde(default)]
         shape: LayerShape,
@@ -97,6 +99,20 @@ pub struct LayerItem {
     pub w: f32,
     pub h: f32,
     pub kind: LayerKind,
+    /// How far a picture or logo is turned, in degrees clockwise.
+    #[serde(default)]
+    pub rotate: u16,
+    /// How see-through a picture or logo is, in percent.
+    #[serde(default)]
+    pub transparency: u8,
+    /// A shape's border: 0 none, 1 thin, 2 medium, 3 thick.
+    #[serde(default)]
+    pub border: u8,
+    #[serde(default)]
+    pub border_ink: Ink,
+    /// A rectangle's corner radius; the brand's when not set.
+    #[serde(default)]
+    pub radius: Option<u16>,
 }
 
 impl LayerItem {
@@ -106,6 +122,7 @@ impl LayerItem {
             LayerKind::Text { .. } => (30.0, 8.0),
             LayerKind::Image { .. } => (24.0, 28.0),
             LayerKind::Logo => (14.0, 9.0),
+            LayerKind::Touch(_) => (0.0, 0.0),
             LayerKind::Shape {
                 shape: LayerShape::Line,
                 ..
@@ -119,11 +136,23 @@ impl LayerItem {
             w,
             h,
             kind,
+            rotate: 0,
+            transparency: 0,
+            border: 0,
+            border_ink: Ink::default(),
+            radius: None,
         }
     }
 
     /// Kept on the screen, and never too small to take hold of.
     pub fn clamp(&mut self) {
+        if let LayerKind::Touch(t) = &mut self.kind {
+            t.clamp();
+            (self.w, self.h) = (0.0, 0.0);
+            self.x = self.x.clamp(0.0, 100.0);
+            self.y = self.y.clamp(0.0, 100.0);
+            return;
+        }
         self.w = self.w.clamp(1.0, 100.0);
         self.h = self.h.clamp(1.0, 100.0);
         self.x = self.x.clamp(0.0, 100.0 - self.w);

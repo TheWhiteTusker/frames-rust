@@ -94,7 +94,7 @@ pub async fn find(pool: &PgPool, id: Uuid) -> Result<Template> {
     .await?)
 }
 
-/// Built-ins first, then the saved ones, oldest first.
+/// Built-ins first, then the saved ones, the most recently used first.
 pub async fn list(
     State(s): State<AppState>,
     Query(q): Query<ListQuery>,
@@ -118,7 +118,7 @@ pub async fn list(
          WHERE ($4 OR brand_id = $1) \
            AND ($2::text IS NULL OR kind = $2) \
            AND ($3::text IS NULL OR main_type = $3) \
-         ORDER BY created_at"
+         ORDER BY used_at DESC NULLS LAST, created_at DESC"
     ))
     .bind(q.brand_id)
     .bind(q.kind)

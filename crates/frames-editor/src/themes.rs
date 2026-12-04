@@ -433,7 +433,7 @@ pub fn ThemeEditor(brand: BrandItem, theme: ThemeItem, on_changed: Callback<()>)
                     {role("Accent", |d| d.accent.clone(), |d, c| d.accent = c)}
                 </div>
                 <h4 class="fx-props-sub">"Colour sequence"</h4>
-                <p class="fx-hint">"Used for consecutive timeline items and chart series. Empty follows the accent."</p>
+                <p class="fx-hint">"Used for consecutive timeline sections and chart series. Empty follows the accent."</p>
                 {move || {
                     let n = def.with(|d| d.sequence.len());
                     (0..n)

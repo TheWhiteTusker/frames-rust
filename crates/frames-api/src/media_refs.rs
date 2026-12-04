@@ -23,10 +23,13 @@ const MEDIA_KEYS: &[&str] = &[
     "video",
     "voice_over",
     "background_media",
+    "background",
+    "client_logo",
     "photo",
 ];
 /// Lists whose entries are `{ "id": <media id>, ... }`.
-const MEDIA_LISTS: &[&str] = &["slides", "media", "attachments"];
+/// ("pictures": touchpoints saved before their slides were called "media".)
+const MEDIA_LISTS: &[&str] = &["slides", "media", "attachments", "pictures"];
 
 /// One reference from a record to a media id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,6 +198,7 @@ mod tests {
         let doc = json!({
             "theme": { "logo": a.to_string() },
             "idle": { "slides": [{ "id": b.to_string(), "caption": "" }] },
+            "welcome": { "client_logo": a.to_string(), "background": b.to_string() },
             "main": { "items": [{
                 "id": other.to_string(),
                 "cover": c.to_string(),
@@ -224,6 +228,8 @@ mod tests {
             headline: String::new(),
             caption: String::new(),
             voice_over: None,
+            title: String::new(),
+            rotate: 0,
             map: None,
         };
         let detail = Detail {
@@ -257,20 +263,45 @@ mod tests {
                         transcript: String::new(),
                     }],
                     auto_advance: false,
+                    title: String::new(),
+                    description: String::new(),
                 },
                 Attachment::Touchpoints {
                     image: Some(id()),
                     points: Vec::new(),
+                    title: String::new(),
+                    description: String::new(),
                 },
             ],
             ..Detail::default()
         };
         let picture = |id| LayerItem::new(LayerKind::Image { media: Some(id) });
+        let popup = LayerItem::new(LayerKind::Touch(Box::new(Touch {
+            media: vec![
+                TouchMedia {
+                    id: id(),
+                    ..TouchMedia::default()
+                },
+                TouchMedia {
+                    id: id(),
+                    map: Some(MapView {
+                        photo: Some(id()),
+                        ..MapView::default()
+                    }),
+                    ..TouchMedia::default()
+                },
+            ],
+            ..Touch::default()
+        })));
         let detail = Detail {
-            layer: vec![picture(id())],
+            layer: vec![picture(id()), popup],
             ..detail
         };
         let item = ShowcaseItem {
+            text: String::new(),
+            picture_focus: Default::default(),
+            cover_rotate: 0,
+            more_filters: Vec::new(),
             id: Uuid::new_v4(),
             cover: Some(id()),
             filter: None,

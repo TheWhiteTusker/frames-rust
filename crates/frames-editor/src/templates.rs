@@ -7,10 +7,10 @@ use crate::{
     dialogs::Modal,
     icons::Icon,
     pickers::BrandOptions,
-    tabs::{new_url, FramesTabs},
+    tabs::{new_url, FramesActions},
     wizard::{presets::PRESETS, preview::themed},
 };
-use frames_core::{DesignFrame, InteractiveFrame, MainType, MainView, Theme};
+use frames_core::{DesignFrame, InteractiveFrame, MainType, MainView, ShowKind, Theme};
 use frames_render::{DesignStill, MediaKinds, Still};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{
@@ -45,7 +45,7 @@ pub struct Looks {
 }
 
 impl Looks {
-    fn of(&self, item: &TemplateItem) -> Theme {
+    pub(crate) fn of(&self, item: &TemplateItem) -> Theme {
         self.preview_in.clone().unwrap_or_else(|| {
             let own = self
                 .themes
@@ -126,6 +126,9 @@ pub fn TemplateGrid(
     #[prop(into)] size: Signal<(u32, u32)>,
     #[prop(optional, into)] selected: Signal<Option<Uuid>>,
     #[prop(optional)] on_select: Option<Callback<Uuid>>,
+    /// A click on the picture shows the template larger instead of choosing it.
+    #[prop(optional)]
+    on_preview: Option<Callback<TemplateItem>>,
     #[prop(optional)] on_action: Option<Callback<(TplAction, TemplateItem)>>,
     #[prop(optional, into)] brands: Signal<Vec<BrandItem>>,
 ) -> impl IntoView {
@@ -147,14 +150,25 @@ pub fn TemplateGrid(
                     };
                     let tag = t.builtin.then_some("Built in");
                     let thumb_item = t.clone();
+                    let large = t.clone();
                     let name = t.name.clone();
                     let editable = !t.builtin;
                     let t_use = t.clone();
                     let t_prev = t.clone();
                     let t_menu = t.clone();
                     let body = move || {
+                        let large = large.clone();
                         view! {
-                            <span class="fx-tpl-thumb">
+                            <span
+                                class="fx-tpl-thumb"
+                                title=on_preview.map(|_| "Look at it larger")
+                                on:click=move |e| {
+                                    if let Some(show) = on_preview {
+                                        e.stop_propagation();
+                                        show.run(large.clone());
+                                    }
+                                }
+                            >
                                 {move || {
                                     view! {
                                         <TemplateThumb
@@ -414,7 +428,11 @@ pub fn TemplatesTab() -> impl IntoView {
     });
 
     let ordered = Signal::derive(move || match templates.get() {
-        Some(Ok(list)) => list,
+        // Your own come first, as the server orders them: the last used one leading.
+        Some(Ok(mut list)) => {
+            list.sort_by_key(|t| t.builtin);
+            list
+        }
         _ => Vec::new(),
     });
     let section = move |title: &'static str, pick: fn(&TemplateItem) -> bool| {
@@ -465,9 +483,14 @@ pub fn TemplatesTab() -> impl IntoView {
         Some(Ok(list)) => {
             let user_any = list.iter().any(|t| !t.builtin);
             view! {
-                {section("Timeline", |t| t.builtin && t.main_type.as_deref() == Some("timeline"))}
-                {section("Product showcase", |t| t.builtin && t.main_type.as_deref() == Some("showcase"))}
                 {section("Your templates", |t| !t.builtin)}
+                {section("Timeline", |t| t.builtin && t.main_type.as_deref() == Some("timeline"))}
+                {section("Product showcase", |t| {
+                    t.builtin && t.main_type.as_deref() == Some("showcase") && t.show_kind() == ShowKind::Products
+                })}
+                {section("Case studies", |t| t.builtin && t.show_kind() == ShowKind::CaseStudies)}
+                {section("Feedback", |t| t.builtin && t.show_kind() == ShowKind::Feedback)}
+                {section("Welcome screens", |t| t.builtin && t.show_kind() == ShowKind::Welcome)}
                 {(!user_any)
                     .then(|| {
                         view! {
@@ -499,7 +522,7 @@ pub fn TemplatesTab() -> impl IntoView {
     };
 
     view! {
-        <FramesTabs active="templates" new_href />
+        <FramesActions new_href />
         <div class="fx-toolbar fx-gallery-bar fx-tpl-bar">
             <div class="fx-seg fx-seg-main" role="group" aria-label="Type">
                 {["interactive", "design"]
@@ -510,7 +533,7 @@ pub fn TemplatesTab() -> impl IntoView {
                                 aria-pressed=move || (kind.get() == k).to_string()
                                 on:click=move |_| go.run((k.to_string(), brand_param.get_untracked(), theme_param.get_untracked(), size.get_untracked()))
                             >
-                                {if k == "design" { "Design" } else { "Interactive" }}
+                                {if k == "design" { "DIY" } else { "Interactive" }}
                             </button>
                         }
                     })
@@ -849,7 +872,7 @@ fn PreviewModal(
 
 /// The template running as it would on a screen: scrolling and dragging work.
 #[component]
-fn TemplatePlayer(item: TemplateItem, theme: Theme, size: (u32, u32)) -> impl IntoView {
+pub(crate) fn TemplatePlayer(item: TemplateItem, theme: Theme, size: (u32, u32)) -> impl IntoView {
     let (width, height) = size;
     if item.kind == "design" {
         return view! { <TemplateThumb item theme size /> }.into_any();

@@ -41,6 +41,23 @@ impl ContentScale {
     }
 }
 
+/// About how many lines `text` takes when wrapped to `width` at `size`, from an average letter
+/// width a little on the wide side. Empty text takes none.
+pub fn text_lines(text: &str, width: f64, size: f64) -> usize {
+    let per = ((width / (size * 0.55)).floor() as usize).max(1);
+    let (mut lines, mut used) = (0, 0);
+    for word in text.split_whitespace() {
+        let long = word.chars().count();
+        if lines > 0 && used + 1 + long <= per {
+            used += 1 + long;
+        } else {
+            lines += long.div_ceil(per).max(1);
+            used = (long - 1) % per + 1;
+        }
+    }
+    lines
+}
+
 /// How a showcase grid is laid out: cards across, and the height of a card's picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShowcaseGrid {
@@ -89,6 +106,15 @@ mod tests {
         assert_eq!(ContentScale::of(3840, 2160).heading, hd.heading * 2.0);
         assert_eq!(ContentScale::of(1080, 1920), hd);
         assert!(hd.heading / hd.card_title < 2.0 && hd.card_title > hd.card_text);
+    }
+
+    #[test]
+    fn long_text_is_given_more_lines() {
+        assert_eq!(text_lines("", 300.0, 24.0), 0);
+        assert_eq!(text_lines("Short", 300.0, 24.0), 1);
+        let long = "Every brief is a problem to explore, not an instruction to follow.";
+        assert!(text_lines(long, 300.0, 24.0) >= 3);
+        assert_eq!(text_lines(long, 3000.0, 24.0), 1);
     }
 
     #[test]

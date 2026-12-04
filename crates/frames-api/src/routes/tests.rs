@@ -1414,7 +1414,7 @@ async fn built_ins_have_a_brand_and_their_imported_pictures(pool: PgPool) {
         .unwrap();
     let work = list
         .iter()
-        .find(|t| t["name"] == "Showcase · Selected work")
+        .find(|t| t["name"] == "Grid · Selected work")
         .unwrap();
     let (status, frame) = call(
         &app,
@@ -1452,12 +1452,12 @@ async fn demo_frames_are_made_once(pool: PgPool) {
         "pictures come first"
     );
     crate::media_import::run(&pool, true).await.unwrap();
-    assert_eq!(crate::demo::run(&state).await.unwrap(), Some(12));
+    assert_eq!(crate::demo::run(&state).await.unwrap(), Some(19));
 
     let app = app(pool);
     let (_, list) = call(&app, Method::GET, "/api/frames", None).await;
     let frames = list.as_array().unwrap();
-    assert_eq!(frames.len(), 12);
+    assert_eq!(frames.len(), 19);
     assert_eq!(frames[0]["name"], "White Tusker · Cards · How we work");
     assert!(frames
         .iter()
@@ -1472,7 +1472,7 @@ async fn demo_frames_are_made_once(pool: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(crate::demo::run(&state).await.unwrap(), None);
     let (_, list) = call(&app, Method::GET, "/api/frames", None).await;
-    assert_eq!(list.as_array().unwrap().len(), 11);
+    assert_eq!(list.as_array().unwrap().len(), 18);
 }
 
 /// Counts what is asked of it, and always finds the same place.

@@ -16,6 +16,30 @@ impl MediaKinds {
     }
 }
 
+/// `MediaView` turned by `rotate` degrees, still shown whole. `class` goes on the box it fills,
+/// which has to get its size from the layout around it.
+#[component]
+pub fn Turned(id: MediaId, rotate: u16, #[prop(into)] class: String) -> impl IntoView {
+    if rotate.is_multiple_of(360) {
+        return view! { <MediaView id class /> }.into_any();
+    }
+    view! {
+        <div class=format!("{class} {}", turn_class(rotate)) style=format!("--turn:{rotate}deg")>
+            <MediaView id />
+        </div>
+    }
+    .into_any()
+}
+
+/// The classes of a box whose picture or video is turned.
+pub(crate) fn turn_class(rotate: u16) -> &'static str {
+    match rotate % 360 {
+        0 => "",
+        180 => "turned",
+        _ => "turned turned-side",
+    }
+}
+
 /// Provided under Auto-play: while it runs, an item's video plays once and says when it is over.
 #[derive(Clone, Copy)]
 pub(crate) struct PlayOnce {

@@ -18,6 +18,7 @@ tower-http = { version = "0.6", features = ["fs", "trace", "cors"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "time", "json", "migrate", "macros"] }
 dotenvy = "0.15"
 web-sys = { version = "0.3", features = ["Window", "Document", "Element", "DomTokenList", "HtmlElement", "NodeList", "DomRect", "KeyboardEvent", "ResizeObserver", "Location", "HtmlInputElement", "FormData", "File", "FileList", "Blob", "DataTransfer", "DragEvent", "PointerEvent", "MouseEvent", "WheelEvent", "Storage", "HtmlMediaElement", "HtmlVideoElement", "HtmlAudioElement", "Node", "Selection", "HtmlImageElement", "Range", "HtmlIFrameElement"] }
+qrcode = { version = "0.14", default-features = false }
 send_wrapper = "0.6"
 leptos_router = "0.8"
 js-sys = "0.3"

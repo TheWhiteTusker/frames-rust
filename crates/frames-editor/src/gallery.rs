@@ -62,7 +62,7 @@ fn shape_label(shape: &str) -> &'static str {
 fn meta_line(item: &FrameItem) -> String {
     let mut parts = vec![match item.kind {
         FrameKind::Interactive => "Interactive".to_string(),
-        FrameKind::Design => "Design".to_string(),
+        FrameKind::Design => "DIY".to_string(),
     }];
     if let Some(main) = item.main_type {
         parts.push(
@@ -252,7 +252,7 @@ pub fn GalleryPage() -> impl IntoView {
             if visible.is_empty() && !filtering {
                 let k = kind.get();
                 let (label, noun) = if k == "design" {
-                    ("design", "a design page")
+                    ("DIY", "a DIY page")
                 } else {
                     ("interactive", "an interactive frame")
                 };
@@ -310,7 +310,7 @@ pub fn GalleryPage() -> impl IntoView {
 
     let new_href = Signal::derive(move || crate::tabs::new_url(&kind.get(), None, None));
     view! {
-        <crate::tabs::FramesTabs active="frames" new_href />
+        <crate::tabs::FramesActions new_href />
         <FilterBar kind shape brand q go />
         {move || {
             notice
@@ -442,7 +442,7 @@ fn FilterBar(
                 />
             </label>
             <div class="fx-seg fx-seg-main" role="group" aria-label="Type">
-                {tab("Interactive", "interactive")} {tab("Design", "design")}
+                {tab("Interactive", "interactive")} {tab("DIY", "design")}
             </div>
             <div class="fx-bar-right fx-menu-wrap">
                 <crate::ui::Button class="fx-filters-btn"

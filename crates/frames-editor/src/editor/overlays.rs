@@ -124,7 +124,7 @@ pub fn TemplateDialog(
                                 })}
                         </div>
                         <p class="fx-hint">
-                            "The template keeps this frame's items and welcome loop as they are now."
+                            "The template keeps this frame's sections and welcome loop as they are now."
                         </p>
                         {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
                         <div class="fx-actions">

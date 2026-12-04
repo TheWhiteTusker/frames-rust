@@ -62,6 +62,29 @@ pub fn WizardPage() -> impl IntoView {
                 .position(|p| p.width == width && p.height == height),
         );
     }
+    // The address says the size that is chosen, so a reload or a copied link keeps it.
+    Effect::new(move |_| {
+        let (width, height) = w.size.get();
+        let Some(window) = leptos::web_sys::window() else {
+            return;
+        };
+        let location = window.location();
+        let (Ok(path), Ok(search), Ok(history)) =
+            (location.pathname(), location.search(), window.history())
+        else {
+            return;
+        };
+        let mut parts: Vec<String> = search
+            .trim_start_matches('?')
+            .split('&')
+            .filter(|p| !p.is_empty() && !p.starts_with("size="))
+            .map(str::to_string)
+            .collect();
+        parts.push(format!("size={width}x{height}"));
+        let url = format!("{path}?{}", parts.join("&"));
+        let state = history.state().unwrap_or_default();
+        let _ = history.replace_state_with_url(&state, "", Some(&url));
+    });
     spawn_local(async move {
         match api::brand_groups().await {
             Ok(groups) => {
