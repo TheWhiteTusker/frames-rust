@@ -496,3 +496,4 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   doesn't treat them as Rust functions); `web/build.sh` builds the crate with trunk into that folder. Fixed for Vercel's
   image: trunk goes in `~/.local/bin`, and the toolchain install retries when the two builds collide. Player build checked
   locally; the user pushes.
+- **2026-12-04:** Vercel: trunk's gnu build needs glibc 2.35 (Vercel has older); `web/build.sh` now downloads the static musl build.

@@ -21,7 +21,8 @@ done
 if ! command -v trunk >/dev/null 2>&1; then
   bin="$HOME/.local/bin"
   mkdir -p "$bin"
-  curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz \
+  # The musl build is static: Vercel's image has an older glibc than the gnu build needs.
+  curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-musl.tar.gz \
     | tar -xz -C "$bin"
   export PATH="$bin:$PATH"
 fi
