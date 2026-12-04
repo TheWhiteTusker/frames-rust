@@ -7,7 +7,7 @@ use crate::{
     dialogs::Modal,
     icons::Icon,
     pickers::BrandOptions,
-    tabs::{new_url, FramesActions},
+    tabs::{new_url, FramesTabs},
     wizard::{presets::PRESETS, preview::themed},
 };
 use frames_core::{DesignFrame, InteractiveFrame, MainType, MainView, ShowKind, Theme};
@@ -522,7 +522,7 @@ pub fn TemplatesTab() -> impl IntoView {
     };
 
     view! {
-        <FramesActions new_href />
+        <FramesTabs active="templates" new_href />
         <div class="fx-toolbar fx-gallery-bar fx-tpl-bar">
             <div class="fx-seg fx-seg-main" role="group" aria-label="Type">
                 {["interactive", "design"]

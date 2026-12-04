@@ -5,7 +5,7 @@ use crate::{
     api::{self, BrandItem, CompanyItem, ThemeItem},
     dialogs::Modal,
     icons::Icon,
-    tabs::FramesActions,
+    tabs::FramesTabs,
 };
 use leptos::{ev, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
@@ -451,7 +451,7 @@ pub fn BrandsTab() -> impl IntoView {
     };
 
     view! {
-        <FramesActions new_company=Callback::new(move |()| dialog.set(Some(Dialog::NewCompany))) />
+        <FramesTabs active="brands" new_company=Callback::new(move |()| dialog.set(Some(Dialog::NewCompany))) />
         {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
         {body}
         {move || {

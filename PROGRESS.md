@@ -474,3 +474,9 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-04:** case studies: split view (wheel 45% left, or along the bottom; the case opens beside it, × or 60 s returns), no
   separate screen; no arrows on screen, upright cards, few cards repeated, band for the progress bar. Feedback cards got a floating
   bar (Duplicate, Delete, ⋯). Render and editor tests, fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen.
+- **2026-12-04:** left navigation: Frames group (Templates, Brands, Your frames), tab row removed, breadcrumbs also in the editor
+  (hidden under 1200 px). Side panels' grids and fields follow the panel width; touchpoint slides show an icon, not a broken image.
+- **2026-12-04:** welcome screens (a fourth showcase kind, `frames-core/src/welcome.rs`, `frames-render/src/welcome.rs`): guests
+  are the sections; built-ins 110–112 (Spotlight, Split, Together); `Theme.brand_name` added. No migration, dev data not touched.
+  Tests (core, render, editor, api), fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen; restart needed.
+- **2026-12-04:** Frames sub-pages moved out of the sidebar back to a tab row (Templates, Brands, Your frames) beside "+ New"; sidebar has one Frames item. Editor tests, fmt, clippy pass; editor built. Not checked on screen.

@@ -1354,7 +1354,9 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                         at + 1 >= count,
                                         Callback::new(move |()| move_by(id, 1)),
                                     )}
-                                    {row("Open section", false, Callback::new(move |()| open_details(id)))}
+                                    // A guest has no screen of their own.
+                                    {(!ed.frame.with_untracked(model::is_welcome))
+                                        .then(|| row("Open section", false, Callback::new(move |()| open_details(id))))}
                                     {row("Duplicate (Ctrl+D)", false, Callback::new(move |()| duplicate(id)))}
                                     {row(
                                         "Delete (Del)",

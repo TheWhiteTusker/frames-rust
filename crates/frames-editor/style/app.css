@@ -75,16 +75,6 @@
 }
 .fx-nav-item:hover { background: var(--surface-hover); color: var(--text); }
 .fx-nav-item[aria-current="page"] { background: var(--nav-active-bg); color: var(--nav-active-text); }
-.fx-nav-group { display: flex; align-items: center; }
-.fx-nav-group .fx-nav-item { flex: 1; }
-.fx-nav-toggle .fx-icon { width: 1rem; height: 1rem; transform: rotate(90deg); transition: transform var(--transition); }
-.fx-nav-toggle.closed .fx-icon { transform: none; }
-/* The sub-pages are indented under Frames; their icons show only when the sidebar is narrow. */
-.fx-nav-sub { padding-left: calc(var(--space-4) + 1.75rem); }
-.fx-nav-sub .fx-icon { display: none; }
-.fx-collapsed .fx-nav-sub { padding-left: var(--space-4); }
-.fx-collapsed .fx-nav-sub .fx-icon { display: block; }
-.fx-collapsed .fx-nav-toggle { display: none; }
 
 .fx-collapsed .fx-label,
 .fx-collapsed .fx-nav-label,
@@ -500,7 +490,7 @@
 /* ---------- Design canvas ---------- */
 
 /* ---------- Tabs: Your frames / Templates / Brands ---------- */
-.fx-tabs-row { display: flex; align-items: flex-end; justify-content: flex-end; gap: var(--space-4); border-bottom: 1px solid var(--border); margin-bottom: var(--space-5); }
+.fx-tabs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); border-bottom: 1px solid var(--border); margin-bottom: var(--space-5); }
 .fx-tabs { display: flex; gap: var(--space-5); }
 .fx-tab { padding: var(--space-3) var(--space-1); color: var(--text-muted); text-decoration: none; font-size: var(--text-body); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .fx-tab:hover { color: var(--text); }

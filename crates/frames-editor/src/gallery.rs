@@ -310,7 +310,7 @@ pub fn GalleryPage() -> impl IntoView {
 
     let new_href = Signal::derive(move || crate::tabs::new_url(&kind.get(), None, None));
     view! {
-        <crate::tabs::FramesActions new_href />
+        <crate::tabs::FramesTabs active="frames" new_href />
         <FilterBar kind shape brand q go />
         {move || {
             notice
