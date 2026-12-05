@@ -33,3 +33,7 @@ backups/
 # Database dumps are never committed; the migrations are the only SQL that belongs here.
 *.sql
 !migrations/*.sql
+
+# Database export for the Neon hand-over
+db_backup.dump
+db_backup.sql

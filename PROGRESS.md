@@ -481,3 +481,10 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Tests (core, render, editor, api), fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen; restart needed.
 - **2026-12-04:** Frames sub-pages moved out of the sidebar back to a tab row (Templates, Brands, Your frames) beside "+ New"; sidebar has one Frames item. Editor tests, fmt, clippy pass; editor built. Not checked on screen.
 - **2026-12-04:** testing fixes: Brands button beside "+ New" (tab removed); type cards trimmed; touchpoint size L; media chips and pictures-only Photo picker; confirm buttons focused, Enter submits no form (wizard: Next); wizard preselects a template of the chosen showcase kind; DIY picture-frame tiles removed. Core and editor tests, fmt, clippy pass; both web apps built. Not checked on screen.
+- **2026-12-05:** deleted the `review/` screenshots (186 JPGs) at the user's request; older entries still mention them. Not committed.
+- **2026-12-05:** exported the dev database for Neon (read only): `db_backup.dump` and `db_backup.sql` (both ignored by git) and
+  `DB_RESTORE.md`. Not restored anywhere. The app needs a TLS feature on `sqlx` (root `Cargo.toml`) before it can use Neon; not
+  changed.
+- **2026-12-05:** added `tls-rustls-ring-webpki` to `sqlx` (not committed). Both dumps restored into a temporary postgres:16 container
+  and matched row counts and media bytes; `DB_RESTORE.md` updated. TLS not tried against Neon. The container `frames-restore-test`
+  is for the user to remove.
