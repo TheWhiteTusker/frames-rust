@@ -100,8 +100,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(other) => return Err(format!("unknown command {other}").into()),
     }
 
-    // On Vercel (which sets VERCEL) the router runs as one function per request, with no
-    // background tasks; everywhere else it is a normal long-running server.
+    // On Vercel (which sets VERCEL) the server only runs while requests come in, so the hourly
+    // sweep is left out there.
     let on_vercel = std::env::var_os("VERCEL").is_some();
 
     // Unused media is removed now and then every hour.
@@ -144,15 +144,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .fallback_service(editor)
         .layer(TraceLayer::new_for_http());
 
-    if on_vercel {
-        let app = tower::ServiceBuilder::new()
-            .layer(vercel_runtime::axum::VercelLayer::new())
-            .service(app);
-        vercel_runtime::run(app).await.map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-
-    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    // BIND_ADDR (from .env) locally; hosts such as Vercel instead give the port to listen on in PORT.
+    let addr = std::env::var("BIND_ADDR")
+        .ok()
+        .or_else(|| std::env::var("PORT").ok().map(|p| format!("0.0.0.0:{p}")))
+        .unwrap_or_else(|| "127.0.0.1:3000".into());
     tracing::info!("listening on http://{addr}");
     axum::serve(tokio::net::TcpListener::bind(&addr).await?, app).await?;
     Ok(())

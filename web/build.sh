@@ -10,10 +10,12 @@ if ! command -v cargo >/dev/null 2>&1; then
   [ -f "$HOME/.cargo/env" ] || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
   . "$HOME/.cargo/env"
 fi
-# Vercel builds the editor and player at the same time, and both install the toolchain named in
-# rust-toolchain.toml into the same folder; if they collide, wait and try again.
+# Vercel builds the API, editor and player at the same time, and each installs the toolchain named
+# in rust-toolchain.toml. Sharing one folder makes the downloads collide, so each web app gets its
+# own; and if a download still fails, wait and try again.
+if [ -n "${VERCEL:-}" ]; then export RUSTUP_HOME="$HOME/.rustup-$crate"; fi
 for try in 1 2 3 4 5; do
-  rustup target add wasm32-unknown-unknown && break
+  rustup toolchain install && rustup target add wasm32-unknown-unknown && break
   [ "$try" = 5 ] && exit 1
   sleep 15
 done
