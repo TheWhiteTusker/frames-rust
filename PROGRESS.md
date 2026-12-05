@@ -511,3 +511,9 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   is for the user to remove.
 - **2026-12-05:** merged the remote Vercel work: conflicts in `.gitignore`, `Cargo.toml`, `Cargo.lock`, `PROGRESS.md` resolved
   (both sides kept; `sqlx` keeps `tls-rustls-ring-webpki`). The user commits.
+- **2026-12-05:** checked `.env` pointing at Neon (read only). TLS connects. Neon holds only seeded brands (no frames or media: our
+  dump is not loaded) and its migration checksums are from CRLF files, so the app stops with `VersionMismatch(1)`. Nothing
+  changed on Neon; waiting for the user.
+- **2026-12-05:** restored `db_backup.dump` into a new Neon database `frames` (row counts, media bytes and migration records match
+  local); `neondb` untouched. `.env` points at `frames` with `FRAMES_SEED=0`; added `.gitattributes` (not committed). App start against
+  Neon not tried. Do not run `cargo test` with this `.env`.
