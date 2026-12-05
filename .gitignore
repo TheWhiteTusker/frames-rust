@@ -33,3 +33,6 @@ backups/
 # Database dumps are never committed; the migrations are the only SQL that belongs here.
 *.sql
 !migrations/*.sql
+
+# Vercel CLI link and local build cache
+.vercel/

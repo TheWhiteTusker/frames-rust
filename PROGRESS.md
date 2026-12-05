@@ -488,3 +488,17 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-04:** Vercel: draft `vercel.json` only (three services, public rewrites, no bindings: the web apps call the
   API from the browser on the same domain). No app code changed, nothing deployed. Waiting for the user: service names
   and paths, how to run the API (Vercel Rust function, container, or elsewhere), hosted Postgres, map tiles provider.
+- **2026-12-04:** Vercel build failed: Rust service needs an `entrypoint`. Set it to `src/main.rs` (a guess; Vercel's docs
+  don't say the format). `main.rs` now runs the same router through `vercel_runtime` (axum layer) when `VERCEL` is set, and
+  skips the hourly media sweep there; sqlx gained `tls-rustls` for hosted Postgres. Local server unchanged. 37 api tests,
+  fmt, clippy pass. Not committed or pushed yet. Still needed on Vercel: a hosted `DATABASE_URL`; uploads over 4.5 MB fail.
+- **2026-12-04:** Vercel web apps: services now point at `web/editor` and `web/player` (no Cargo.toml there, so Vercel
+  doesn't treat them as Rust functions); `web/build.sh` builds the crate with trunk into that folder. Fixed for Vercel's
+  image: trunk goes in `~/.local/bin`, and the toolchain install retries when the two builds collide. Player build checked
+  locally; the user pushes.
+- **2026-12-04:** Vercel: trunk's gnu build needs glibc 2.35 (Vercel has older); `web/build.sh` now downloads the static musl build.
+- **2026-12-05:** Vercel, not pushed (user said don't push): API runs as a plain server on `$PORT` (Vercel's builder runs a
+  binary without `vercel_runtime` as a standalone server), `vercel_runtime` removed, reqwest on rustls (no OpenSSL). Faster
+  builds: compiled output goes to `.vercel/cache` (kept between successful builds; API via `crates/frames-api/.cargo/config.toml`,
+  web apps via `web/build.sh`), incremental release builds there; each web app gets its own toolchain and trunk folder (the
+  parallel builds collided: "text file busy", exit 126). Code split not needed: already 5 crates. 37 api tests, fmt, clippy pass.

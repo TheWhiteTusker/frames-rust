@@ -1,0 +1,7 @@
+# Read only when cargo runs inside crates/frames-api, as Vercel's Rust builder does (locally the
+# commands run from the repo root and keep using target/). Vercel keeps .vercel/cache between
+# successful builds, so later builds only recompile what changed.
+[build]
+target-dir = "../../.vercel/cache/api-target"
+# Release builds normally recompile the whole crate on any change; incremental keeps the rest.
+incremental = true
