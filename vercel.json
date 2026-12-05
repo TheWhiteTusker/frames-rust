@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
+  "git": { "deploymentEnabled": { "shrutha": false } },
   "services": {
     "frames-api": {
       "root": "crates/frames-api",

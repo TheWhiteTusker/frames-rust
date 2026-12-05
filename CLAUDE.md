@@ -8,6 +8,16 @@ line under "History". Record only what was actually done and checked.
 
 Build and run instructions are in [README.md](README.md).
 
+## Git rules for the UX redesign (these override everything else)
+
+- All redesign work goes on the branch `shrutha`.
+- The redesign on `shrutha` must **never** reach `master`: no merge, rebase, cherry-pick or pull request.
+  `master` is production and stays as it is.
+- Never commit or push to `master`.
+- Before any `git commit` or `git push`, check the current branch (`git branch --show-current`) and
+  stop if it is `master`.
+- Commit and push only `shrutha`. Do not open a pull request from it.
+
 ## How we work on Frames
 
 Frames is the Rust rebuild of the Nex Frames feature: interactive experiences (timelines, showcases)
