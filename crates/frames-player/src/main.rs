@@ -33,7 +33,7 @@ enum Load {
     },
 }
 
-/// The slug in `/play/{slug}`.
+/// The slug in `/play/{slug}`. The editor previews a template as `template:{id}`.
 fn slug_from_url() -> Option<String> {
     let path = leptos::web_sys::window()?.location().pathname().ok()?;
     let slug = path.strip_prefix("/play/")?.trim_matches('/');
@@ -41,7 +41,11 @@ fn slug_from_url() -> Option<String> {
 }
 
 async fn load(slug: &str) -> Result<Load, String> {
-    let resp = Request::get(&format!("/api/play/{slug}"))
+    let url = match slug.strip_prefix("template:") {
+        Some(id) => format!("/api/templates/{id}"),
+        None => format!("/api/play/{slug}"),
+    };
+    let resp = Request::get(&url)
         .send()
         .await
         .map_err(|e| format!("Could not reach the server: {e}"))?;

@@ -20,7 +20,6 @@ mod tree;
 use crate::{
     api::{self, FrameDoc, FrameItem},
     dialogs::PushDialog,
-    icons::Icon,
 };
 use frames_core::{FrameKind, InteractiveFrame, LayerItem, LayerKind, TextStyle};
 use frames_render::{EditCtx, Field, NodePath, Still, StillScreen};
@@ -107,8 +106,8 @@ fn carries_media(e: &ev::DragEvent) -> bool {
         .is_some_and(|d| d.types().includes(&DRAGGED_MEDIA.into(), 0))
 }
 
-/// The card picture under the pointer: its section, and the spot beside it.
-fn card_picture(e: &ev::MouseEvent, ed: Editor) -> Option<(uuid::Uuid, f64, f64)> {
+/// The section whose card picture is under the pointer.
+fn card_picture(e: &ev::MouseEvent, ed: Editor) -> Option<uuid::Uuid> {
     let target = e.target()?.dyn_into::<web_sys::Element>().ok()?;
     let shown = target.closest("img, video").ok()??;
     // The pictures on the details screen have their own tools.
@@ -120,8 +119,16 @@ fn card_picture(e: &ev::MouseEvent, ed: Editor) -> Option<(uuid::Uuid, f64, f64)
     if shown.get_attribute("src")? != frames_render::media_url(picture) {
         return None;
     }
-    let at = shown.get_bounding_client_rect();
-    Some((id, at.right(), at.top()))
+    Some(id)
+}
+
+/// Whether the section is the selection, or something in it is.
+fn section_selected(ed: Editor, id: uuid::Uuid) -> bool {
+    ed.layer.get_untracked().is_none()
+        && matches!(
+            ed.sel_now(),
+            Sel::Item(at) | Sel::Media(at, _) | Sel::Attach(at, _) if at == id
+        )
 }
 
 /// What the right button was pressed on.
@@ -292,7 +299,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             previewing.set(true);
         }
     });
-    let open_preview = move |_| {
+    let open_preview = move |()| {
         want_preview.set(true);
         if ed.save.get_untracked() != Save::Saved {
             ed.save_now();
@@ -310,9 +317,8 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let mapping = RwSignal::new(None::<(uuid::Uuid, Option<usize>)>);
     let layer_picking = RwSignal::new(None::<uuid::Uuid>);
     let typing_style = RwSignal::new(TextStyle::default());
-    let context = RwSignal::new(None::<(f64, f64, Pointed)>);
-    // The section whose picture was clicked, and where to show what can be done with it.
-    let picture_menu = RwSignal::new(None::<(uuid::Uuid, f64, f64)>);
+    // Where the menu opens (`[left, top, bottom]` on the window), and for what.
+    let context = RwSignal::new(None::<([f64; 3], Pointed)>);
     let clipboard = StoredValue::new(None::<LayerItem>);
     let extent = RwSignal::new((0.0f64, 0.0f64));
     let revealed = RwSignal::new(None::<uuid::Uuid>);
@@ -388,6 +394,17 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     Effect::new(move |_| {
         if let Some(path) = editing.get() {
             typing_style.set(style_now(path));
+        }
+    });
+    Effect::new(move |_| {
+        let Some(NodePath::ItemField(id, _)) = editing.get() else {
+            return;
+        };
+        let picture = ed.cover_picked.get_untracked()
+            || matches!(ed.sel_now(), Sel::Media(at, _) if at == id);
+        // On the details screen the selection says which picture is shown, so it stays.
+        if picture && !details.get_untracked() {
+            ed.select(Sel::Item(id));
         }
     });
     // The field being typed in: the content as it was, to apply each change to and to go back to.
@@ -721,11 +738,11 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             }
             ed.layer.set(id);
         }),
-        on_layer_menu: Callback::new(move |(id, x, y): (uuid::Uuid, f64, f64)| {
-            context.set(Some((x, y, Pointed::Layer(id))));
+        on_layer_menu: Callback::new(move |(id, at): (uuid::Uuid, [f64; 3])| {
+            context.set(Some((at, Pointed::Layer(id))));
         }),
-        on_item_menu: Callback::new(move |(id, x, y): (uuid::Uuid, f64, f64)| {
-            context.set(Some((x, y, Pointed::Item(id))));
+        on_item_menu: Callback::new(move |(id, at): (uuid::Uuid, [f64; 3])| {
+            context.set(Some((at, Pointed::Item(id))));
         }),
         on_layer_rect: Callback::new(move |(id, at): (uuid::Uuid, frames_render::Box4)| {
             ed.edit("", |f| {
@@ -863,9 +880,12 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             context.set(None);
             return;
         }
-        if e.key() == "Escape" && panel.get_untracked().is_some() {
-            panel.set(None);
-            e.prevent_default();
+        // With the card picture selected, keys must not move or delete its section.
+        if ed.cover_picked.get_untracked() {
+            if e.key() == "Escape" {
+                ed.cover_picked.set(false);
+                e.prevent_default();
+            }
             return;
         }
         // With an attachment selected, keys must not move or delete its whole section.
@@ -876,7 +896,13 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             }
             return;
         }
-        let Some(id) = selected_item() else { return };
+        let Some(id) = selected_item() else {
+            if e.key() == "Escape" && panel.get_untracked().is_some() {
+                panel.set(None);
+                e.prevent_default();
+            }
+            return;
+        };
         let ids: Vec<_> = ed
             .frame
             .with(|f| model::items(f).into_iter().map(|x| x.0).collect());
@@ -949,105 +975,35 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         height: 0,
         preview: serde_json::Value::Null,
     };
-    let play_slug = doc.slug.clone();
+    // A template has no address of its own, so the player is told its id.
+    let play_slug = if ed.template {
+        format!("template:{}", doc.id)
+    } else {
+        doc.slug.clone()
+    };
     let brand_id = doc.brand_id;
     let size_text = move || ed.frame.with(|f| format!("{} × {}", f.width, f.height));
 
-    // Edit | Preview, above the canvas and again above the preview that covers it. A template has
-    // no screen of its own to preview.
-    let template = ed.template;
     let switch = move || {
-        (!template).then(|| {
-            view! {
-                <div class="fx-switch" role="group" aria-label="Edit or preview">
-                    <button
-                        type="button"
-                        title=move || previewing.get().then_some("Close preview (Esc)")
-                        class:on=move || !previewing.get() && !want_preview.get()
-                        on:click=move |_| {
-                            want_preview.set(false);
-                            previewing.set(false);
-                        }
-                    >
-                        "Edit"
-                    </button>
-                    <button type="button" class:on=move || previewing.get() on:click=open_preview>
-                        "Preview"
-                    </button>
-                </div>
-            }
-        })
+        view! { <overlays::ViewSwitch previewing want_preview on_preview=Callback::new(open_preview) /> }
     };
 
     view! {
         <div class="fx-editor">
-            <header class="fx-editor-bar fx-v2">
-                <div class="fx-bar-start">
-                    <a
-                        class="fx-icon-btn"
-                        href=if ed.template { "/frames/templates" } else { "/frames" }
-                        title=if ed.template { "Back to templates" } else { "Back to frames" }
-                        aria-label=if ed.template { "Back to templates" } else { "Back to frames" }
-                    >
-                        <Icon name="back" />
-                    </a>
-                    <crate::shell::EditorCrumbs template=ed.template />
-                    <crate::ui::Input class="fx-editor-name"
-                        attr:aria-label="Frame name"
-                        attr:placeholder="Untitled"
-                        attr:title=move || name.get()
-                        prop:value=move || name.get()
-                        on:input=move |e| {
-                            name.set(event_target_value(&e));
-                            type_name();
-                        }
-                        on:change=move |_| rename() {..} type="text" />
-                    <button
-                        type="button"
-                        class="fx-icon-btn"
-                        title="Undo (Ctrl+Z)"
-                        aria-label="Undo"
-                        disabled=move || !ed.can_undo()
-                        on:click=move |_| ed.undo()
-                    >
-                        <Icon name="undo" />
-                    </button>
-                    <button
-                        type="button"
-                        class="fx-icon-btn"
-                        title="Redo (Ctrl+Shift+Z or Ctrl+Y)"
-                        aria-label="Redo"
-                        disabled=move || !ed.can_redo()
-                        on:click=move |_| ed.redo()
-                    >
-                        <Icon name="redo" />
-                    </button>
-                </div>
-                <div class="fx-bar-end">
-                    <span
-                        class="fx-save-icon"
-                        class:fx-error=move || ed.save.get() == Save::Failed
-                        role="status"
-                    >
-                        {move || save_label(ed.save.get())}
-                    </span>
-                    {move || {
-                        (ed.save.get() == Save::Failed)
-                            .then(|| {
-                                view! {
-                                    <crate::ui::Button on:click=move |_| ed.save_now()>
-                                        "Try again"
-                                    </crate::ui::Button>
-                                }
-                            })
-                    }}
-                    <overlays::BarActions
-                        template=ed.template
-                        on_save_template=Callback::new(move |()| templating.set(true))
-                        on_push=Callback::new(move |()| pushing.set(true))
-                    />
-                </div>
-            </header>
+            <overlays::EditorHeader
+                template=ed.template
+                name
+                on_type=Callback::new(move |()| type_name())
+                on_rename=Callback::new(move |()| rename())
+                can_undo=Signal::derive(move || ed.can_undo())
+                can_redo=Signal::derive(move || ed.can_redo())
+                on_undo=Callback::new(move |()| ed.undo())
+                on_redo=Callback::new(move |()| ed.redo())
+                save=ed.save
+                on_retry=Callback::new(move |()| ed.save_now())
+                on_save_template=Callback::new(move |()| templating.set(true))
+                on_push=Callback::new(move |()| pushing.set(true))
+            />
             {ed.template.then(|| view! { <overlays::TemplateBanner /> })}
             {move || {
                 ed.save_error.get().or(name_error.get()).map(|e| view! { <p class="fx-error fx-bar-error" role="alert">{e}</p> })
@@ -1066,10 +1022,28 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                         </toolbar::Toolbar>
                         <div
                             class="fx-preview-stage"
+                            // Looked at before the card selects itself: only the picture of a
+                            // section that already is selected gets selected.
                             on:click:capture=move |e| {
-                                if let Some(found) = card_picture(&e, ed) {
-                                    picture_menu.set(Some(found));
-                                }
+                                let Some(id) = card_picture(&e, ed).filter(|id| section_selected(ed, *id))
+                                else {
+                                    return;
+                                };
+                                set_timeout(
+                                    move || {
+                                        let timeline = ed.frame.with_untracked(|f| {
+                                            matches!(f.main, frames_core::MainView::Timeline { .. })
+                                        });
+                                        editing.set(None);
+                                        if timeline {
+                                            ed.select(Sel::Media(id, 0));
+                                        } else {
+                                            ed.select(Sel::Item(id));
+                                            ed.cover_picked.set(true);
+                                        }
+                                    },
+                                    std::time::Duration::ZERO,
+                                );
                             }
                             on:click=move |e| {
                                 ed.layer.set(None);
@@ -1109,7 +1083,8 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                     Pointed::Layer(id) => ed.layer.set(Some(id)),
                                     Pointed::Canvas => {}
                                 }
-                                context.set(Some((e.client_x().into(), e.client_y().into(), pointed)));
+                                let (x, y) = (e.client_x().into(), e.client_y().into());
+                                context.set(Some(([x, y, y], pointed)));
                             }
                             on:dragover=move |e| {
                                 if carries_media(&e) && under(&e, "data-item").is_some() {
@@ -1180,26 +1155,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                     />
                                 }
                             })}
-                        <div class="fx-preview-caption">
-                            <span>{size_text}</span>
-                            <span class="fx-seg fx-zoom" role="group" aria-label="Zoom">
-                                {[("Fit", None), ("50%", Some(0.5)), ("100%", Some(1.0))]
-                                    .into_iter()
-                                    .map(|(label, z)| {
-                                        view! {
-                                            <button
-                                                type="button"
-                                                class="fx-zoom-btn"
-                                                class:on=move || zoom.get() == z
-                                                on:click=move |_| zoom.set(z)
-                                            >
-                                                {label}
-                                            </button>
-                                        }
-                                    })
-                                    .collect_view()}
-                            </span>
-                        </div>
+                        <overlays::ZoomBar zoom size=Signal::derive(size_text) />
                     </section>
                     <aside class="fx-pane fx-pane-props" aria-label="Properties">
                         <Props ed />
@@ -1248,45 +1204,6 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     })
             }}
             {move || {
-                picture_menu
-                    .get()
-                    .map(|(id, x, y)| {
-                        let close = Callback::new(move |()| picture_menu.set(None));
-                        let row = move |words: &'static str, run: Callback<()>| {
-                            view! {
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| {
-                                        picture_menu.set(None);
-                                        run.run(());
-                                    }
-                                >
-                                    {words}
-                                </button>
-                            }
-                        };
-                        let turn = move |by: u16| {
-                            Callback::new(move |()| ed.edit("", |f| model::turn_cover(f, id, by)))
-                        };
-                        view! {
-                            <span style=format!("position:fixed;left:{x:.0}px;top:{y:.0}px")>
-                                <crate::ui::Menu on_close=close>
-                                    {row(
-                                        "Change picture",
-                                        Callback::new(move |()| picking.set(Some((id, PickFor::Cover)))),
-                                    )}
-                                    {row("Rotate ↻", turn(90))}
-                                    {row(
-                                        "Remove",
-                                        Callback::new(move |()| ed.edit("", |f| model::remove_cover(f, id))),
-                                    )}
-                                </crate::ui::Menu>
-                            </span>
-                        }
-                    })
-            }}
-            {move || {
                 marking
                     .get()
                     .map(|(id, x, y)| {
@@ -1310,7 +1227,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             {move || {
                 context
                     .get()
-                    .map(|(x, y, pointed)| {
+                    .map(|(at, pointed)| {
                         let close = Callback::new(move |()| context.set(None));
                         let row = move |words: &'static str, off: bool, run: Callback<()>| {
                             view! {
@@ -1398,14 +1315,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                     .into_any()
                             }
                         };
-                        view! {
-                            <div
-                                class="fx-menu-wrap"
-                                style=format!("position:fixed;left:{x}px;top:{y}px;width:192px;height:0")
-                            >
-                                <crate::ui::Menu on_close=close>{rows}</crate::ui::Menu>
-                            </div>
-                        }
+                        view! { <crate::ui::Menu on_close=close at>{rows}</crate::ui::Menu> }
                     })
             }}
             {move || {

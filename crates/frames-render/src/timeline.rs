@@ -197,13 +197,10 @@ fn Card(
             (Some(media), Some(ctx)) => view! {
                 <div
                     class="tl2-img"
+                    // The editor then selects the picture, if the section already was selected.
                     on:click=move |e| {
                         e.stop_propagation();
-                        if ctx.selected.get_untracked().and_then(NodePath::item) == Some(id) {
-                            ctx.on_pick_media.run(NodePath::Item(id));
-                        } else {
-                            ctx.on_select.run(Some(NodePath::Item(id)));
-                        }
+                        ctx.on_select.run(Some(NodePath::Item(id)));
                     }
                 >
                     <Turned id=media rotate=item.cover_turn() class="tl2-media" />

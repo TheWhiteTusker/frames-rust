@@ -53,6 +53,7 @@ pub fn Props(ed: Editor) -> impl IntoView {
             }
         })
     };
+    let cover = Memo::new(move |_| ed.cover_picked.get());
     let panel = move || match sel.get() {
         _ if free.get().is_some() => free
             .get()
@@ -67,6 +68,7 @@ pub fn Props(ed: Editor) -> impl IntoView {
             .into_any(),
         Sel::Welcome => view! { <WelcomeProps ed /> }.into_any(),
         Sel::Main => view! { <MainProps ed /> }.into_any(),
+        Sel::Item(id) if cover.get() => view! { <CoverProps ed id /> }.into_any(),
         Sel::Item(id) => match ed.frame.with_untracked(|f| f.showcase.kind) {
             ShowKind::Products => view! { <ItemProps ed id /> }.into_any(),
             ShowKind::CaseStudies => view! { <CaseProps ed id /> }.into_any(),
@@ -134,6 +136,33 @@ fn MediaProps(ed: Editor, id: Uuid, i: usize) -> impl IntoView {
             "Back to the section"
         </crate::ui::Button>
         <Pictures ed id />
+    }
+}
+
+/// The settings of a showcase card's own picture.
+#[component]
+fn CoverProps(ed: Editor, id: Uuid) -> impl IntoView {
+    let ui = use_context::<super::CanvasUi>();
+    view! {
+        <h2 class="fx-props-title">"Picture"</h2>
+        <crate::ui::Button on:click=move |_| ed.select(Sel::Item(id))>
+            "Back to the section"
+        </crate::ui::Button>
+        <crate::ui::Button on:click=move |_| {
+            if let Some(ui) = ui {
+                ui.picking.set(Some((id, super::PickFor::Cover)));
+            }
+        }>"Change"</crate::ui::Button>
+        <crate::ui::Button
+            attr:title="Turn 90° clockwise"
+            on:click=move |_| ed.edit("", |f| model::turn_cover(f, id, 90))
+        >
+            "Rotate ↻"
+        </crate::ui::Button>
+        <crate::ui::Button on:click=move |_| {
+            ed.select(Sel::Item(id));
+            ed.edit("", |f| model::remove_cover(f, id));
+        }>"Remove"</crate::ui::Button>
     }
 }
 

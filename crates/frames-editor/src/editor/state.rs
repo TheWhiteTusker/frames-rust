@@ -148,6 +148,8 @@ pub struct Editor {
     pub sel: RwSignal<Sel>,
     /// The selected free-hand item of the screen being shown.
     pub layer: RwSignal<Option<Uuid>>,
+    /// The card picture of the selected showcase section is what is selected.
+    pub cover_picked: RwSignal<bool>,
     /// The tree row the pointer is over; the preview outlines that part.
     pub hover: RwSignal<Option<Sel>>,
     /// The item being dragged in the tree.
@@ -172,6 +174,7 @@ impl Editor {
             frame: RwSignal::new(frame),
             sel: RwSignal::new(Sel::Main),
             layer: RwSignal::new(None),
+            cover_picked: RwSignal::new(false),
             hover: RwSignal::new(None),
             dragging: RwSignal::new(None),
             save: RwSignal::new(Save::Saved),
@@ -269,6 +272,7 @@ impl Editor {
     /// Select a part, or the whole main view if it no longer exists.
     pub fn select(&self, sel: Sel) {
         self.layer.set(None);
+        self.cover_picked.set(false);
         self.sel.set(sel);
     }
 

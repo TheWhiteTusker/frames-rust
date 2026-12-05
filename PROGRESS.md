@@ -543,3 +543,13 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Production runs in iad1, database in Singapore: `vercel.json` now asks for sin1. `/api/media` was slowest (6-7.5 s): thumbnails
   now ask `?usage=false`. Pool timeouts set; the missing-media check is skipped on Vercel. Media caching already worked.
   38 api and 29 editor tests, fmt, clippy pass; editor built. Not measured in production after the change.
+- **2026-12-05:** editor consistency (not committed): one outlined button style (toolbar `.fx-tool` included); shared header, Edit |
+  Preview and zoom bar; DIY pages bar like the screens bar; template preview (player takes `template:{id}`); click order section →
+  picture/text, Esc steps up; Nex scroll bars, none in the player; Touchpoint first. Grid cards can now be typed on. Section floating
+  bar not re-added. Editor, render, player tests, fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen.
+- **2026-12-05:** menus under the floating bar's ⋯ and at the pointer share `ui::Menu` with `at` (root level); DIY mini bar uses icons;
+  DIY has the right panel (shape, picture, video, logo, icon, table, several, animation, touchpoint), toolbar keeps text and page
+  settings, Rotate added for pictures; template header shows the badge before "Saved". Editor and render tests, fmt, clippy pass;
+  both web apps built. Not checked on screen.
+- **2026-12-05:** at the user's request, DIY object settings moved from the right panel to the row right of Edit | Preview; the right
+  panel shows only for touchpoints. Interactive unchanged. Editor tests, fmt, clippy pass; editor built. Not checked on screen.

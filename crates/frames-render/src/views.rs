@@ -410,6 +410,20 @@ pub fn Browse(
 #[component]
 fn CardBody(item: Item) -> impl IntoView {
     let turn = item.cover_turn();
+    let (title, line) = (item.detail.title.clone(), short_line(&item));
+    // In the editor the words are typed on the card itself.
+    let (title, line) = if edit_ctx().is_some() {
+        let field = |field, value: String, placeholder| {
+            let path = NodePath::ItemField(item.id, field);
+            view! { <EditText path value placeholder class="card-words" /> }.into_any()
+        };
+        (
+            field(Field::Title, title, "Add a title"),
+            field(Field::Text, line, "Add a short line"),
+        )
+    } else {
+        (title.into_any(), line.into_any())
+    };
     view! {
         <div class="tl-card">
             {item
@@ -418,8 +432,8 @@ fn CardBody(item: Item) -> impl IntoView {
                                         view! { <Turned id rotate=turn class="cover" /> }
                 })}
             <div class="card-body">
-                <h3>{item.detail.title.clone()}</h3>
-                <p>{short_line(&item)}</p>
+                <h3>{title}</h3>
+                <p>{line}</p>
             </div>
         </div>
     }

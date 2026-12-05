@@ -97,10 +97,7 @@ pub fn Field(
 /// wholly inside the window.
 fn place(el: &web_sys::HtmlElement, anchor: &web_sys::DomRect) {
     const GAP: f64 = 8.0;
-    let size = |v: Result<leptos::wasm_bindgen::JsValue, leptos::wasm_bindgen::JsValue>| {
-        v.ok().and_then(|v| v.as_f64()).unwrap_or(0.0)
-    };
-    let (vw, vh) = (size(window().inner_width()), size(window().inner_height()));
+    let (vw, vh) = window_size();
     let (w, h) = (f64::from(el.offset_width()), f64::from(el.offset_height()));
     let below = anchor.bottom() + GAP;
     let above = anchor.top() - GAP - h;
@@ -112,6 +109,37 @@ fn place(el: &web_sys::HtmlElement, anchor: &web_sys::DomRect) {
         (vh - GAP - h).max(GAP)
     };
     let left = (anchor.right() - w).clamp(GAP, (vw - GAP - w).max(GAP));
+    show(el, left, top);
+}
+
+/// Puts a floating box under the rectangle `[left, top, bottom]` of the window, its left side on
+/// `left`; above when there is no room, and always wholly inside the window. A rectangle of no
+/// height is the pointer.
+fn place_at(el: &web_sys::HtmlElement, [x, top, bottom]: [f64; 3]) {
+    const EDGE: f64 = 8.0;
+    let (vw, vh) = window_size();
+    let (w, h) = (f64::from(el.offset_width()), f64::from(el.offset_height()));
+    let gap = if bottom > top { 4.0 } else { 0.0 };
+    let below = bottom + gap;
+    let above = top - gap - h;
+    let y = if below + h <= vh - EDGE {
+        below
+    } else if above >= EDGE {
+        above
+    } else {
+        (vh - EDGE - h).max(EDGE)
+    };
+    show(el, x.clamp(EDGE, (vw - EDGE - w).max(EDGE)), y);
+}
+
+fn window_size() -> (f64, f64) {
+    let size = |v: Result<leptos::wasm_bindgen::JsValue, leptos::wasm_bindgen::JsValue>| {
+        v.ok().and_then(|v| v.as_f64()).unwrap_or(0.0)
+    };
+    (size(window().inner_width()), size(window().inner_height()))
+}
+
+fn show(el: &web_sys::HtmlElement, left: f64, top: f64) {
     let style = web_sys::HtmlElement::style(el);
     let _ = style.set_property("left", &format!("{left:.0}px"));
     let _ = style.set_property("top", &format!("{top:.0}px"));
@@ -126,6 +154,7 @@ fn Floating(
     role: &'static str,
     #[prop(optional, into)] label: String,
     on_close: Callback<()>,
+    at: Option<[f64; 3]>,
     children: Children,
 ) -> impl IntoView {
     let panel = NodeRef::<html::Div>::new();
@@ -139,10 +168,12 @@ fn Floating(
         let Some(el) = panel.get() else { return };
         // After this turn, so the contents have their size.
         request_animation_frame(move || {
-            if let Some(anchor) = el.parent_element() {
-                place(&el, &anchor.get_bounding_client_rect());
-                focus_first_in(&el);
+            match (at, el.parent_element()) {
+                (Some(at), _) => place_at(&el, at),
+                (None, Some(anchor)) => place(&el, &anchor.get_bounding_client_rect()),
+                (None, None) => return,
             }
+            focus_first_in(&el);
         });
     });
     view! {
@@ -176,10 +207,19 @@ fn Floating(
     }
 }
 
-/// A list of actions. Put it inside a `fx-menu-wrap` together with the button that opens it.
+/// A list of actions. Either put it inside a `fx-menu-wrap` together with the button that opens it,
+/// or give it `at` (`[left, top, bottom]` on the window) and put it outside anything scaled or
+/// clipped.
 #[component]
-pub fn Menu(on_close: Callback<()>, children: Children) -> impl IntoView {
-    view! { <Floating class="fx-menu" role="menu" on_close>{children()}</Floating> }
+pub fn Menu(
+    on_close: Callback<()>,
+    #[prop(optional)] at: Option<[f64; 3]>,
+    children: Children,
+) -> impl IntoView {
+    match at {
+        Some(at) => view! { <Floating class="fx-menu" role="menu" on_close at=Some(at)>{children()}</Floating> }.into_any(),
+        None => view! { <Floating class="fx-menu" role="menu" on_close at=None>{children()}</Floating> }.into_any(),
+    }
 }
 
 /// A small panel of controls, placed like a menu.
@@ -190,7 +230,7 @@ pub fn Popover(
     children: Children,
 ) -> impl IntoView {
     view! {
-        <Floating class="fx-popover" role="dialog" label on_close>
+        <Floating class="fx-popover" role="dialog" label on_close at=None>
             {children()}
         </Floating>
     }

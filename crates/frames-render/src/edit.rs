@@ -167,10 +167,29 @@ pub struct EditCtx {
     pub on_touch_moved: Callback<(Uuid, Box4, Option<frames_core::TouchPin>)>,
     /// Start typing in a free-hand text item.
     pub on_layer_type: Callback<Uuid>,
-    /// Open a free-hand item's menu at this place on the window.
-    pub on_layer_menu: Callback<(Uuid, f64, f64)>,
-    /// Open a section's menu at this place on the window.
-    pub on_item_menu: Callback<(ItemId, f64, f64)>,
+    /// Open a free-hand item's menu under this rectangle of the window (`[left, top, bottom]`).
+    pub on_layer_menu: Callback<(Uuid, [f64; 3])>,
+    /// Open a section's menu under this rectangle.
+    pub on_item_menu: Callback<(ItemId, [f64; 3])>,
+}
+
+/// Where the pressed button is on the window: `[left, top, bottom]`.
+pub(crate) fn button_rect(e: &web_sys::MouseEvent) -> [f64; 3] {
+    use leptos::wasm_bindgen::JsCast;
+    e.target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .and_then(|t| t.closest("button").ok().flatten())
+        .map_or(
+            [
+                e.client_x().into(),
+                e.client_y().into(),
+                e.client_y().into(),
+            ],
+            |b| {
+                let r = b.get_bounding_client_rect();
+                [r.left(), r.top(), r.bottom()]
+            },
+        )
 }
 
 /// Provided around a preview that sits inside the editor but must not be editable itself.
@@ -304,6 +323,19 @@ pub fn EditText(
                 } else {
                     ctx.on_select.run(owner.map(NodePath::Item));
                 }
+            }
+            // Straight to typing, also in a section that was not selected.
+            on:dblclick=move |e| {
+                if matches!(path, NodePath::Layer(_)) || ctx.editing.get_untracked() == Some(path) {
+                    return;
+                }
+                e.stop_propagation();
+                caret::set_press(Some(caret::Press {
+                    x: e.client_x().into(),
+                    y: e.client_y().into(),
+                    word: true,
+                }));
+                ctx.editing.set(Some(path));
             }
             on:keydown=move |e| {
                 if !active() {

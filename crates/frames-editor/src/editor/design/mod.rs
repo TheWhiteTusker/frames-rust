@@ -12,13 +12,12 @@ mod toolbar;
 
 use super::{
     fields::{Accept, MediaPicker},
-    overlays, save_label,
+    overlays,
     state::{follow_name, leave_doc, queue_name, send_name, Save},
 };
 use crate::{
     api::{FrameDoc, FrameItem},
     dialogs::PushDialog,
-    icons::Icon,
 };
 use frames_core::{Align, DesignFrame, ElementKind};
 use geom::Edge;
@@ -196,7 +195,8 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
 
     let panel = RwSignal::new(Some(panels::Panel::Elements));
     let widths = super::edges::widths();
-    let context = RwSignal::new(None::<(f64, f64)>);
+    // Where the menu opens, and whether it is the short one under the mini bar's ⋯.
+    let context = RwSignal::new(None::<([f64; 3], bool)>);
     let picking = RwSignal::new(None::<Target>);
     let touch = Memo::new(move |_| match ed.selected().as_slice() {
         [e] if matches!(e.kind, frames_core::ElementKind::Touch(_)) => Some(e.id),
@@ -227,7 +227,7 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
         if typing || busy {
             return;
         }
-        if (e.ctrl_key() || e.meta_key()) && e.key() == "Enter" && !ed.template {
+        if (e.ctrl_key() || e.meta_key()) && e.key() == "Enter" {
             e.prevent_default();
             open_preview();
             return;
@@ -258,10 +258,15 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
         height: 0,
         preview: serde_json::Value::Null,
     };
-    let play_slug = doc.slug.clone();
+    // A template has no address of its own, so the player is told its id.
+    let play_slug = if ed.template {
+        format!("template:{}", doc.id)
+    } else {
+        doc.slug.clone()
+    };
     let brand_id = doc.brand_id;
 
-    let menu = move |(x, y): (f64, f64)| {
+    let menu = move |(at, more): ([f64; 3], bool)| {
         let close = Callback::new(move |()| context.set(None));
         let row = move |words: &'static str, off: bool, run: fn(DEd)| {
             view! {
@@ -281,9 +286,19 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
         let none = ed.sel.with_untracked(Vec::is_empty);
         let several = ed.sel.with_untracked(Vec::len) > 1;
         let locked = ed.all_locked();
+        if more {
+            return view! {
+                <crate::ui::Menu on_close=close at>
+                    {row(if locked { "Unlock (Ctrl+L)" } else { "Lock (Ctrl+L)" }, false, |ed| ed.toggle_lock())}
+                    {row("Bring to front (Ctrl+])", false, |ed| ed.restack(true))}
+                    {row("Send to back (Ctrl+[)", false, |ed| ed.restack(false))}
+                    {row("Hide or show (Ctrl+Shift+H)", false, |ed| ed.toggle_hidden())}
+                </crate::ui::Menu>
+            }
+            .into_any();
+        }
         view! {
-            <div class="fx-menu-wrap" style=format!("position:fixed;left:{x}px;top:{y}px;width:220px;height:0")>
-                <crate::ui::Menu on_close=close>
+                <crate::ui::Menu on_close=close at>
                     {row("Duplicate (Ctrl+D)", none, |ed| ed.duplicate())}
                     {row("Copy (Ctrl+C)", none, |ed| ed.copy())}
                     {row("Paste (Ctrl+V)", !ed.has_clipboard(), |ed| ed.paste())}
@@ -299,8 +314,8 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
                     {row("Group (Ctrl+G)", !several, |ed| ed.group())}
                     {row("Ungroup (Ctrl+Shift+G)", none, |ed| ed.ungroup())}
                 </crate::ui::Menu>
-            </div>
         }
+        .into_any()
     };
 
     let chooser = move |target: Target| {
@@ -334,118 +349,60 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
         }
     };
 
+    let switch = move || {
+        view! {
+            <overlays::ViewSwitch
+                previewing
+                want_preview
+                on_preview=Callback::new(move |()| open_preview())
+            />
+        }
+    };
+
     view! {
         <div class="fx-editor">
-            <header class="fx-editor-bar fx-v2">
-                <div class="fx-bar-start">
-                    <a
-                        class="fx-icon-btn"
-                        href=if ed.template { "/frames/templates" } else { "/frames" }
-                        title=if ed.template { "Back to templates" } else { "Back to frames" }
-                        aria-label=if ed.template { "Back to templates" } else { "Back to frames" }
-                    >
-                        <Icon name="back" />
-                    </a>
-                    <crate::shell::EditorCrumbs template=ed.template />
-                    <crate::ui::Input class="fx-editor-name"
-                        attr:aria-label="Frame name"
-                        attr:placeholder="Untitled"
-                        prop:value=move || name.get()
-                        on:input=move |e| {
-                            name.set(event_target_value(&e));
-                            type_name();
-                        }
-                        on:change=move |_| rename() {..} type="text" />
-                    <button
-                        type="button"
-                        class="fx-icon-btn"
-                        title="Undo (Ctrl+Z)"
-                        aria-label="Undo"
-                        disabled=move || !ed.can_undo()
-                        on:click=move |_| ed.undo()
-                    >
-                        <Icon name="undo" />
-                    </button>
-                    <button
-                        type="button"
-                        class="fx-icon-btn"
-                        title="Redo (Ctrl+Shift+Z or Ctrl+Y)"
-                        aria-label="Redo"
-                        disabled=move || !ed.can_redo()
-                        on:click=move |_| ed.redo()
-                    >
-                        <Icon name="redo" />
-                    </button>
-                </div>
-                // A template has no screen of its own to preview.
-                {(!ed.template)
-                    .then(|| {
-                        view! {
-                            <div class="fx-switch" role="group" aria-label="Edit or preview">
-                                <button
-                                    type="button"
-                                    title=move || previewing.get().then_some("Close preview (Esc)")
-                                    class:on=move || !previewing.get() && !want_preview.get()
-                                    on:click=move |_| {
-                                        want_preview.set(false);
-                                        previewing.set(false);
-                                    }
-                                >
-                                    "Edit"
-                                </button>
-                                <button
-                                    type="button"
-                                    title="Preview (Ctrl+Enter)"
-                                    class:on=move || previewing.get()
-                                    on:click=move |_| open_preview()
-                                >
-                                    "Preview"
-                                </button>
-                            </div>
-                        }
-                    })}
-                <div class="fx-bar-end">
-                    <span
-                        class="fx-save-icon"
-                        class:fx-error=move || ed.save.get() == Save::Failed
-                        role="status"
-                    >
-                        {move || save_label(ed.save.get())}
-                    </span>
-                    {move || {
-                        (ed.save.get() == Save::Failed)
-                            .then(|| {
-                                view! {
-                                    <crate::ui::Button on:click=move |_| ed.save_now()>"Try again"</crate::ui::Button>
-                                }
-                            })
-                    }}
-                    <overlays::BarActions
-                        template=ed.template
-                        on_save_template=Callback::new(move |()| templating.set(true))
-                        on_push=Callback::new(move |()| pushing.set(true))
-                    />
-                </div>
-            </header>
+            <overlays::EditorHeader
+                template=ed.template
+                name
+                on_type=Callback::new(move |()| type_name())
+                on_rename=Callback::new(move |()| rename())
+                can_undo=Signal::derive(move || ed.can_undo())
+                can_redo=Signal::derive(move || ed.can_redo())
+                on_undo=Callback::new(move |()| ed.undo())
+                on_redo=Callback::new(move |()| ed.redo())
+                save=ed.save
+                on_retry=Callback::new(move |()| ed.save_now())
+                on_save_template=Callback::new(move |()| templating.set(true))
+                on_push=Callback::new(move |()| pushing.set(true))
+            />
             {ed.template.then(|| view! { <overlays::TemplateBanner /> })}
             {move || {
                 ed.save_error.get().or(name_error.get()).map(|e| view! { <p class="fx-error fx-bar-error" role="alert">{e}</p> })
             }}
             <div class="fx-editor-body">
-                <div class="fx-editor-panes fx-v2 dc-panes" class:fx-no-panel=move || panel.get().is_none()
-                    class:dc-with-touch=move || touch.get().is_some()
+                <div class="fx-editor-panes fx-v2" class:fx-no-panel=move || panel.get().is_none()
+                    class:dc-no-right=move || touch.get().is_none()
                     style=move || widths.get().style()>
                     <panels::Rail open=panel />
                     {move || panel.get().map(|p| view! { <panels::RailPanel ed panel=p /> })}
                     <section class="fx-pane fx-pane-preview" aria-label="Canvas">
-                        <toolbar::Toolbar ed picking />
+                        <div class="dc-top">
+                            <div class="fx-context-bar">
+                                <div></div>
+                                <div class="fx-tool-middle">{switch()}</div>
+                                <div class="fx-tool-side" role="toolbar" aria-label="Settings for what is selected">
+                                    <toolbar::Options ed picking />
+                                </div>
+                            </div>
+                            <toolbar::Toolbar ed picking />
+                        </div>
                         <canvas::Canvas ed context picking />
                         <pages::PagesBar ed />
                     </section>
                     // Only a touchpoint has a panel here; everything else is set above the canvas.
                     {move || {
                         touch.get().map(|id| view! {
-                            <aside class="fx-pane dc-touch-pane" aria-label="Touchpoint settings">
+                            <aside class="fx-pane fx-pane-props" aria-label="Touchpoint settings">
                                 <panels::TouchPane ed id />
                             </aside>
                         })
@@ -461,10 +418,13 @@ pub fn DesignWorkspace(doc: FrameDoc) -> impl IntoView {
                         .get()
                         .then(|| {
                             view! {
-                                <overlays::PreviewFrame
-                                    slug=play_slug.clone()
-                                    on_close=Callback::new(move |()| previewing.set(false))
-                                />
+                                <div class="fx-preview-over">
+                                    <div class="fx-preview-top">{switch()}</div>
+                                    <overlays::PreviewFrame
+                                        slug=play_slug.clone()
+                                        on_close=Callback::new(move |()| previewing.set(false))
+                                    />
+                                </div>
                             }
                         })
                 }}

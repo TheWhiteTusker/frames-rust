@@ -22,6 +22,9 @@
   --surface-raised: #1d222c;  /* thumbnail area, menus, dialogs */
   --surface-hover: #242a36;
   --border: #272d39;
+  --button-border: rgba(154, 163, 178, 0.4);   /* outlined buttons */
+  --scroll-thumb: rgba(154, 163, 178, 0.35);
+  --scroll-thumb-hover: rgba(154, 163, 178, 0.65);
 
   --danger: #ff6b6b;
   --chip-active-bg: var(--accent);   /* selected tabs and chips */

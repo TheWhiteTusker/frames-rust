@@ -698,6 +698,7 @@ fn Add(ui: CanvasUi) -> impl IntoView {
             ink: Ink::Auto,
         };
         let list = vec![
+            add("Touchpoint", LayerKind::Touch(Box::default())),
             add(
                 "Text",
                 LayerKind::Text {
@@ -712,7 +713,6 @@ fn Add(ui: CanvasUi) -> impl IntoView {
             add("Rectangle", shape(LayerShape::Rect)),
             add("Circle", shape(LayerShape::Circle)),
             add("Line", shape(LayerShape::Line)),
-            add("Touchpoint", LayerKind::Touch(Box::default())),
         ];
         list
     });

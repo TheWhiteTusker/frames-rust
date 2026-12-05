@@ -546,7 +546,7 @@ pub(crate) fn Layer(
                                     "🗑"
                                 </button>
                                 <button type="button" title="More" aria-label="More" aria-haspopup="menu"
-                                    on:click=move |e| ctx.on_layer_menu.run((id, e.client_x().into(), e.client_y().into()))>
+                                    on:click=move |e| ctx.on_layer_menu.run((id, crate::edit::button_rect(&e)))>
                                     "⋯"
                                 </button>
                             </div>
