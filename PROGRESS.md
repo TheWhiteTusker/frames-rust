@@ -497,3 +497,8 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   image: trunk goes in `~/.local/bin`, and the toolchain install retries when the two builds collide. Player build checked
   locally; the user pushes.
 - **2026-12-04:** Vercel: trunk's gnu build needs glibc 2.35 (Vercel has older); `web/build.sh` now downloads the static musl build.
+- **2026-12-05:** Vercel, not pushed (user said don't push): API runs as a plain server on `$PORT` (Vercel's builder runs a
+  binary without `vercel_runtime` as a standalone server), `vercel_runtime` removed, reqwest on rustls (no OpenSSL). Faster
+  builds: compiled output goes to `.vercel/cache` (kept between successful builds; API via `crates/frames-api/.cargo/config.toml`,
+  web apps via `web/build.sh`), incremental release builds there; each web app gets its own toolchain and trunk folder (the
+  parallel builds collided: "text file busy", exit 126). Code split not needed: already 5 crates. 37 api tests, fmt, clippy pass.
