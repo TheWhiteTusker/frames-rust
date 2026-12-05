@@ -514,3 +514,14 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   (`neondb`); stopped. Neon plugin (skills + MCP) installed for Claude Code, skills for Gemini/Copilot/Antigravity. Not deployed.
 - **2026-12-05:** at the user's request, one `.env`: Neon's addresses are now active there, the local address is kept as a
   comment, `.env.neon` deleted. The server now uses the (empty) Neon database; frames and media are still only local.
+- **2026-12-05:** deleted the `review/` screenshots (186 JPGs) at the user's request; older entries still mention them. Not committed.
+- **2026-12-05:** exported the dev database for Neon (read only): `db_backup.dump` and `db_backup.sql` (both ignored by git) and
+  `DB_RESTORE.md`. Not restored anywhere. The app needs a TLS feature on `sqlx` (root `Cargo.toml`) before it can use Neon; not
+  changed.
+- **2026-12-05:** added `tls-rustls-ring-webpki` to `sqlx` (not committed). Both dumps restored into a temporary postgres:16 container
+  and matched row counts and media bytes; `DB_RESTORE.md` updated. TLS not tried against Neon. The container `frames-restore-test`
+  is for the user to remove.
+- **2026-12-05:** merged the remote Vercel work: conflicts in `.gitignore`, `Cargo.toml`, `Cargo.lock`, `PROGRESS.md` resolved
+  (both sides kept; `sqlx` keeps `tls-rustls-ring-webpki`). The user commits.
+- **2026-12-05:** merged `origin/master` (`9e14ea7`: review screenshots deleted, `DB_RESTORE.md`, `sqlx` TLS feature) into the
+  local Neon commits; the only conflict was `PROGRESS.md` (both sides' entries kept). The user commits.

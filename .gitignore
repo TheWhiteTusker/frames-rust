@@ -34,6 +34,10 @@ backups/
 *.sql
 !migrations/*.sql
 
+# Database export for the Neon hand-over
+db_backup.dump
+db_backup.sql
+
 # Vercel CLI link and local build cache
 .vercel/
 .neon
