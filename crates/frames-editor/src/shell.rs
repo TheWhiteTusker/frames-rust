@@ -8,19 +8,12 @@ use leptos_router::hooks::use_location;
 
 /// (label, link) pairs for the breadcrumb; the last has no link.
 fn breadcrumb(path: &str) -> Vec<(String, Option<&'static str>)> {
-    let mut crumbs = vec![("Dashboard".to_string(), None)];
+    let mut crumbs = Vec::new();
     let mut parts = path.trim_matches('/').split('/');
     let first = parts.next().unwrap_or("");
     let second = parts.next().unwrap_or("");
     match (first, second) {
-        ("frames", "") => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            crumbs.push(("Your frames".into(), None));
-        }
-        ("frames", "templates") => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            crumbs.push(("Templates".into(), None));
-        }
+        ("frames", "") => crumbs.push(("Frames".into(), None)),
         ("frames", "brands") => {
             crumbs.push(("Frames".into(), Some("/frames")));
             // On one brand's page the same word leads back to the list.
@@ -74,19 +67,10 @@ fn NavItem(
 
 /// The way back from the editor, in its own top bar: the frame's name follows it.
 #[component]
-pub fn EditorCrumbs(template: bool) -> impl IntoView {
-    let (href, label) = if template {
-        ("/frames/templates", "Templates")
-    } else {
-        ("/frames", "Your frames")
-    };
+pub fn EditorCrumbs() -> impl IntoView {
     view! {
         <nav class="fx-crumbs fx-crumbs-editor" aria-label="Breadcrumb">
-            <span>"Dashboard"</span>
-            <Icon name="chevron-right" />
             <a href="/frames">"Frames"</a>
-            <Icon name="chevron-right" />
-            <a href=href>{label}</a>
             <Icon name="chevron-right" />
         </nav>
     }
@@ -165,6 +149,7 @@ pub fn Shell(children: Children) -> impl IntoView {
                     </button>
                     <span class="fx-divider"></span>
                     <nav class="fx-crumbs" aria-label="Breadcrumb">
+                        <Icon name="frames" />
                         {crumbs}
                     </nav>
                 </header>

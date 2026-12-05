@@ -1,43 +1,23 @@
-//! The tab row at the top of Templates, Brands and Your frames. Brands is reached by its button. The tab is the address, so a
-//! refresh or a shared link lands on the same tab. "+ New" always starts the wizard.
+//! The buttons at the top right of the home page and the Brands page.
 
 use crate::icons::Icon;
 use leptos::prelude::*;
 
 #[component]
-pub fn FramesTabs(
-    /// `templates`, `brands` or `frames`.
-    active: &'static str,
-    /// Where "+ New" goes: the wizard, with whatever the tab's filters can prefill.
+pub fn PageActions(
+    /// Where "+ New" goes: the wizard, with whatever the page's choices can prefill.
     #[prop(optional, into)]
     new_href: Option<Signal<String>>,
     /// On the Brands page the button adds a company instead.
     #[prop(optional, into)]
     new_company: Option<Callback<()>>,
 ) -> impl IntoView {
-    let tab = move |id: &'static str, label: &'static str, href: &'static str| {
-        view! {
-            <a
-                class="fx-tab"
-                href=href
-                role="tab"
-                aria-selected=(active == id).to_string()
-                aria-current=(active == id).then_some("page")
-            >
-                {label}
-            </a>
-        }
-    };
     view! {
-        <div class="fx-tabs-row">
-            <nav class="fx-tabs" role="tablist" aria-label="Frames">
-                {tab("templates", "Templates", "/frames/templates")}
-                {tab("frames", "Your frames", "/frames")}
-            </nav>
+        <div class="fx-page-actions">
             {match (new_company, new_href) {
                 (Some(add), _) => {
                     view! {
-                        <crate::ui::Button kind=crate::ui::Kind::Primary class="fx-new" on:click=move |_| add.run(())>
+                        <crate::ui::Button kind=crate::ui::Kind::Primary on:click=move |_| add.run(())>
                             <Icon name="plus" />
                             "New company"
                         </crate::ui::Button>
@@ -46,13 +26,11 @@ pub fn FramesTabs(
                 }
                 (None, href) => {
                     view! {
-                        <span class="fx-tabs-actions">
-                            <a class="fx-btn fx-btn-primary" href="/frames/brands">"Brands"</a>
-                            <a class="fx-btn fx-btn-primary fx-new" href=move || href.map(|h| h.get()).unwrap_or_default()>
-                                <Icon name="plus" />
-                                "New"
-                            </a>
-                        </span>
+                        <a class="fx-btn" href="/frames/brands">"Brands"</a>
+                        <a class="fx-btn fx-btn-primary" href=move || href.map(|h| h.get()).unwrap_or_default()>
+                            <Icon name="plus" />
+                            "New"
+                        </a>
                     }
                         .into_any()
                 }

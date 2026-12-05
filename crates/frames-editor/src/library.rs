@@ -64,7 +64,7 @@ pub fn MediaPage() -> impl IntoView {
             .into_iter()
             .filter(|m| !m.template_asset)
             .map(|m| {
-                let src = format!("/media/{}", m.id);
+                let src = frames_render::api_url(&format!("/media/{}", m.id));
                 let preview = if m.mime.starts_with("audio/") {
                     view! { <audio class="fx-media-thumb" src=src controls=true preload="metadata"></audio> }
                         .into_any()

@@ -242,7 +242,11 @@ fn send_past_the_page(url: &str, body: &str) -> bool {
     js_sys::Reflect::get(&window(), &"fetch".into())
         .ok()
         .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
-        .is_some_and(|fetch| fetch.call2(&window(), &url.into(), &init).is_ok())
+        .is_some_and(|fetch| {
+            fetch
+                .call2(&window(), &frames_render::api_url(url).into(), &init)
+                .is_ok()
+        })
 }
 
 /// Sends everything unsaved as the page goes. True if the person should be asked to stay: a save

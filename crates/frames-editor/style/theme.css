@@ -74,6 +74,11 @@
   --thumb-height: 17.5rem;
   --card-min-width: 17rem;          /* about 6 columns on a typical laptop screen */
   --transition: 150ms ease;
+  /* Home page cards */
+  --card-radius: var(--radius-md);
+  --home-card-min: 14.5rem;         /* about 6 across on a wide screen */
+  --home-thumb-height: 10rem;
+  --home-type-width: 15rem;
 
   /* Scale the whole UI (everything is in rem): 1 = normal. */
   --ui-scale: 0.8;

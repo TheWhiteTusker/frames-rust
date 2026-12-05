@@ -361,7 +361,7 @@ pub fn ExtrasStep(w: Wizard) -> impl IntoView {
                 };
                 let thumb = match &u.state {
                     UploadState::Done(id, mime) if mime.starts_with("image/") => Some(
-                        view! { <img class="fx-upload-thumb" src=format!("/media/{id}") alt="" /> },
+                        view! { <img class="fx-upload-thumb" src=frames_render::api_url(&format!("/media/{id}")) alt="" /> },
                     ),
                     _ => None,
                 };

@@ -238,7 +238,7 @@ pub fn EditTemplatePage() -> impl IntoView {
     });
     move || match doc.get() {
         None => loading(),
-        Some(Err(e)) => load_failed(e, "/frames/templates"),
+        Some(Err(e)) => load_failed(e, "/frames"),
         Some(Ok(d)) => open_doc(d),
     }
 }
@@ -974,6 +974,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         width: 0,
         height: 0,
         preview: serde_json::Value::Null,
+        updated_at: String::new(),
     };
     // A template has no address of its own, so the player is told its id.
     let play_slug = if ed.template {

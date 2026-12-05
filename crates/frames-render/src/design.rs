@@ -276,7 +276,7 @@ pub fn design_content(
             let style = format!("object-fit:{fit};border-radius:{corner}");
             match media {
                 Some(id) => view! {
-                    <img class="dz-media" src=media_url(*id) alt="" draggable="false" style=style />
+                    <img class="dz-media" src=media_url(*id) alt="" draggable="false" loading=crate::media::small_pictures().then_some("lazy") style=style />
                 }
                 .into_any(),
                 None => empty("Drop a picture here"),
@@ -315,7 +315,7 @@ pub fn design_content(
         }
         ElementKind::Logo => match theme.logo {
             Some(id) => view! {
-                <img class="dz-media" src=media_url(id) alt="" draggable="false" style="object-fit:contain" />
+                <img class="dz-media" src=media_url(id) alt="" draggable="false" loading=crate::media::small_pictures().then_some("lazy") style="object-fit:contain" />
             }
             .into_any(),
             None => empty("This brand has no logo"),
@@ -335,7 +335,7 @@ pub fn design_background(page: &Page, kinds: &MediaKinds, live: bool) -> AnyView
             }
             .into_any()
         } else {
-            view! { <img class=class src=media_url(id) alt="" draggable="false" /> }.into_any()
+            view! { <img class=class src=media_url(id) alt="" draggable="false" loading=crate::media::small_pictures().then_some("lazy") /> }.into_any()
         }
     };
     view! {

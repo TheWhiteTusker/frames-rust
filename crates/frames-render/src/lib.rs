@@ -40,7 +40,7 @@ pub use edit::{edit_ctx, EditCtx, EditOff, EditText, Field, NodePath};
 pub use icons::{icon_path, MarkerIcon};
 pub use items::layout_of;
 pub use layer::Box4;
-pub use media::{media_url, MediaKinds};
+pub use media::{api_url, media_url, MediaKinds, SmallPictures};
 pub use player::Player;
 pub use stage::{theme_vars, Stage};
 pub use still::{Still, StillScreen, Styles};

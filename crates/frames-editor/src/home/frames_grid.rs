@@ -1,5 +1,6 @@
-//! The Frames gallery: filter bar, card grid and the actions on each card.
+//! "Your Frames": heading with search and filters, the card grid and the actions on each card.
 
+use super::{use_set_query, SetQuery};
 use crate::{
     api::{self, FrameItem},
     dialogs::{DeleteDialog, PushDialog, RenameDialog},
@@ -7,7 +8,7 @@ use crate::{
     pickers::BrandOptions,
 };
 use frames_core::{FrameKind, InteractiveFrame, MainType};
-use frames_render::{DesignStill, MediaKinds, Still};
+use frames_render::{DesignStill, MediaKinds, SmallPictures, Still};
 use leptos::{ev, prelude::*, task::spawn_local};
 use leptos_router::{
     hooks::{use_navigate, use_query_map},
@@ -78,42 +79,37 @@ fn meta_line(item: &FrameItem) -> String {
     parts.join(" · ")
 }
 
-fn encode(s: &str) -> String {
-    js_sys::encode_uri_component(s)
-        .as_string()
-        .unwrap_or_default()
+/// How long ago something was, in the words a card uses.
+fn edited(seconds: f64) -> String {
+    let minutes = (seconds / 60.0).floor().max(0.0) as u64;
+    let (n, unit) = match minutes {
+        0 => return "Edited just now".to_string(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        1440..43_200 => (minutes / 1440, "day"),
+        43_200..525_600 => (minutes / 43_200, "month"),
+        _ => (minutes / 525_600, "year"),
+    };
+    let s = if n == 1 { "" } else { "s" };
+    format!("Edited {n} {unit}{s} ago")
 }
 
-/// The gallery's address, so filters and search survive a refresh.
-fn gallery_url(kind: &str, shape: &str, brand: &str, q: &str) -> String {
-    let mut parts = Vec::new();
-    if kind == "design" {
-        parts.push("type=design".to_string());
-    }
-    if !brand.is_empty() {
-        parts.push(format!("brand={brand}"));
-    }
-    if !shape.is_empty() {
-        parts.push(format!("shape={shape}"));
-    }
-    if !q.is_empty() {
-        parts.push(format!("q={}", encode(q)));
-    }
-    if parts.is_empty() {
-        "/frames".to_string()
-    } else {
-        format!("/frames?{}", parts.join("&"))
-    }
+/// "Edited …" for a time the server sent; nothing if it can't be read.
+fn edited_line(updated_at: &str) -> Option<String> {
+    let at = js_sys::Date::parse(updated_at);
+    at.is_finite()
+        .then(|| edited((js_sys::Date::now() - at) / 1000.0))
 }
 
 #[component]
-pub fn GalleryPage() -> impl IntoView {
+pub fn FramesGrid(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView {
     let query = use_query_map();
+    // Empty means both kinds.
     let kind = Memo::new(move |_| {
         query
             .with(|q| q.get("type"))
-            .filter(|k| k == "design")
-            .unwrap_or_else(|| "interactive".to_string())
+            .filter(|k| k == "design" || k == "interactive")
+            .unwrap_or_default()
     });
     let brand = Memo::new(move |_| query.with(|q| q.get("brand")).unwrap_or_default());
     let shape = Memo::new(move |_| {
@@ -123,19 +119,7 @@ pub fn GalleryPage() -> impl IntoView {
             .unwrap_or_default()
     });
     let q = Memo::new(move |_| query.with(|q| q.get("q")).unwrap_or_default());
-
-    let navigate = use_navigate();
-    let go = Callback::new(
-        move |(kind, shape, brand, q): (String, String, String, String)| {
-            navigate(
-                &gallery_url(&kind, &shape, &brand, &q),
-                NavigateOptions {
-                    replace: true,
-                    ..Default::default()
-                },
-            );
-        },
-    );
+    let set = use_set_query();
 
     // ---- Data ----
     let state = RwSignal::new(Load::Loading);
@@ -236,8 +220,10 @@ pub fn GalleryPage() -> impl IntoView {
         }
         .into_any(),
         Load::Ready { items, kinds } => {
-            let filtering =
-                !q.get().is_empty() || !shape.get().is_empty() || !brand.get().is_empty();
+            let filtering = !q.get().is_empty()
+                || !kind.get().is_empty()
+                || !shape.get().is_empty()
+                || !brand.get().is_empty();
             let wanted = shape.get();
             let wanted_brand = brand.get();
             let visible: Vec<FrameItem> = items
@@ -250,22 +236,13 @@ pub fn GalleryPage() -> impl IntoView {
                 })
                 .collect();
             if visible.is_empty() && !filtering {
-                let k = kind.get();
-                let (label, noun) = if k == "design" {
-                    ("DIY", "a DIY page")
-                } else {
-                    ("interactive", "an interactive frame")
-                };
                 view! {
                     <div class="fx-state">
-                        <h2>{format!("Create your first {label} frame")}</h2>
-                        <p>{format!("Start {noun} from scratch, or begin from a template.")}</p>
+                        <h2>"Create your first frame"</h2>
+                        <p>"Start from scratch, or pick a template above."</p>
                         <div class="fx-button-row">
-                            <a class="fx-btn fx-btn-primary" href=format!("/new?type={k}")>
+                            <a class="fx-btn fx-btn-primary" href="/new">
                                 "+ New"
-                            </a>
-                            <a class="fx-btn" href="/frames/templates">
-                                "Browse templates"
                             </a>
                         </div>
                     </div>
@@ -278,12 +255,12 @@ pub fn GalleryPage() -> impl IntoView {
                         <p>"Try a different search, or clear the filters."</p>
                         <crate::ui::Button
                             on:click=move |_| {
-                                go.run((
-                                    kind.get_untracked(),
-                                    String::new(),
-                                    String::new(),
-                                    String::new(),
-                                ))
+                                set.run(vec![
+                                    ("type", String::new()),
+                                    ("shape", String::new()),
+                                    ("brand", String::new()),
+                                    ("q", String::new()),
+                                ])
                             }
                         >
                             "Clear filters"
@@ -308,10 +285,12 @@ pub fn GalleryPage() -> impl IntoView {
         }
     };
 
-    let new_href = Signal::derive(move || crate::tabs::new_url(&kind.get(), None, None));
     view! {
-        <crate::tabs::FramesTabs active="frames" new_href />
-        <FilterBar kind shape brand q go />
+        <section class="fx-home-section" aria-labelledby="fx-home-frames">
+        <div class="fx-home-head">
+            <h2 class="fx-home-title" id="fx-home-frames">"Your Frames"</h2>
+            <FilterBar kind shape brand q set groups />
+        </div>
         {move || {
             notice
                 .get()
@@ -326,7 +305,7 @@ pub fn GalleryPage() -> impl IntoView {
                     }
                 })
         }}
-        {body}
+        <SmallPictures>{body}</SmallPictures>
         {move || {
             dialog
                 .get()
@@ -344,6 +323,7 @@ pub fn GalleryPage() -> impl IntoView {
                     }
                 })
         }}
+        </section>
     }
 }
 
@@ -353,40 +333,14 @@ fn FilterBar(
     shape: Memo<String>,
     brand: Memo<String>,
     q: Memo<String>,
-    go: Callback<(String, String, String, String)>,
+    set: SetQuery,
+    groups: RwSignal<Vec<api::BrandGroup>>,
 ) -> impl IntoView {
-    let brands = RwSignal::new(Vec::<api::BrandGroup>::new());
-    spawn_local(async move {
-        if let Ok(list) = api::brand_groups().await {
-            brands.set(list);
-        }
-    });
     let open = RwSignal::new(false);
-    let active =
-        move || usize::from(!shape.get().is_empty()) + usize::from(!brand.get().is_empty());
-    let set_kind = move |k: &'static str| {
-        go.run((
-            k.to_string(),
-            shape.get_untracked(),
-            brand.get_untracked(),
-            q.get_untracked(),
-        ))
-    };
-    let set_shape = move |s: String| {
-        go.run((
-            kind.get_untracked(),
-            s,
-            brand.get_untracked(),
-            q.get_untracked(),
-        ))
-    };
-    let set_brand = move |b: String| {
-        go.run((
-            kind.get_untracked(),
-            shape.get_untracked(),
-            b,
-            q.get_untracked(),
-        ))
+    let active = move || {
+        usize::from(!kind.get().is_empty())
+            + usize::from(!shape.get().is_empty())
+            + usize::from(!brand.get().is_empty())
     };
 
     // The box shows what is typed right away; the address (and the search) follows after a pause.
@@ -405,32 +359,14 @@ fn FilterBar(
             previous.clear();
         }
         let handle = set_timeout_with_handle(
-            move || {
-                go.run((
-                    kind.get_untracked(),
-                    shape.get_untracked(),
-                    brand.get_untracked(),
-                    value.trim().to_string(),
-                ))
-            },
+            move || set.run(vec![("q", value.trim().to_string())]),
             SEARCH_DEBOUNCE,
         );
         timer.set_value(handle.ok());
     };
 
-    let tab = move |label: &'static str, value: &'static str| {
-        view! {
-            <button
-                aria-pressed=move || (kind.get() == value).to_string()
-                on:click=move |_| set_kind(value)
-            >
-                {label}
-            </button>
-        }
-    };
-
     view! {
-        <div class="fx-toolbar fx-gallery-bar" role="toolbar" aria-label="Filter frames">
+        <div class="fx-home-controls" role="toolbar" aria-label="Filter frames">
             <label class="fx-search">
                 <Icon name="search" />
                 <input
@@ -441,9 +377,6 @@ fn FilterBar(
                     on:input=on_input
                 />
             </label>
-            <div class="fx-seg fx-seg-main" role="group" aria-label="Type">
-                {tab("Interactive", "interactive")} {tab("DIY", "design")}
-            </div>
             <div class="fx-bar-right fx-menu-wrap">
                 <crate::ui::Button class="fx-filters-btn"
                     attr:aria-haspopup="true"
@@ -464,10 +397,20 @@ fn FilterBar(
                                     label="Filters"
                                     on_close=Callback::new(move |()| open.set(false))
                                 >
+                                    <crate::ui::Field label="Type">
+                                        <crate::ui::Select
+                                            prop:value=move || kind.get()
+                                            on:change=move |e| set.run(vec![("type", event_target_value(&e))])
+                                        >
+                                            <option value="">"All types"</option>
+                                            <option value="interactive">"Interactive"</option>
+                                            <option value="design">"DIY"</option>
+                                        </crate::ui::Select>
+                                    </crate::ui::Field>
                                     <crate::ui::Field label="Layout">
                                         <crate::ui::Select
                                             prop:value=move || shape.get()
-                                            on:change=move |e| set_shape(event_target_value(&e))
+                                            on:change=move |e| set.run(vec![("shape", event_target_value(&e))])
                                         >
                                             <option value="">"All layouts"</option>
                                             <option value="landscape">"Landscape"</option>
@@ -477,11 +420,11 @@ fn FilterBar(
                                     <crate::ui::Field label="Brand">
                                         <crate::ui::Select
                                             prop:value=move || brand.get()
-                                            on:change=move |e| set_brand(event_target_value(&e))
+                                            on:change=move |e| set.run(vec![("brand", event_target_value(&e))])
                                         >
                                             <option value="">"All brands"</option>
                                             <option value="none">"No brand"</option>
-                                            <BrandOptions groups=brands selected=brand />
+                                            <BrandOptions groups selected=brand />
                                         </crate::ui::Select>
                                     </crate::ui::Field>
                                     <crate::ui::Button
@@ -489,12 +432,11 @@ fn FilterBar(
                                         small=true
                                         attr:disabled=move || active() == 0
                                         on:click=move |_| {
-                                            go.run((
-                                                kind.get_untracked(),
-                                                String::new(),
-                                                String::new(),
-                                                q.get_untracked(),
-                                            ))
+                                            set.run(vec![
+                                                ("type", String::new()),
+                                                ("shape", String::new()),
+                                                ("brand", String::new()),
+                                            ])
                                         }
                                     >
                                         "Clear filters"
@@ -552,6 +494,7 @@ fn FrameCard(
     };
 
     let meta = meta_line(&item);
+    let when = edited_line(&item.updated_at);
     let item_for_push = item.clone();
     let push_label = format!("Push {title} to a screen");
     let menu_label = format!("More actions for {title}");
@@ -565,6 +508,7 @@ fn FrameCard(
                 <div class="fx-card-info">
                     <h3 class="fx-card-name">{title.clone()}</h3>
                     <p class="fx-card-meta">{meta}</p>
+                    {when.map(|when| view! { <p class="fx-card-meta">{when}</p> })}
                     {item
                         .brand_name
                         .clone()
@@ -638,5 +582,20 @@ fn CardMenu(
                 "Delete"
             </button>
         </crate::ui::Menu>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_times_read_as_words() {
+        assert_eq!(edited(-5.0), "Edited just now");
+        assert_eq!(edited(60.0), "Edited 1 minute ago");
+        assert_eq!(edited(2.0 * 3600.0), "Edited 2 hours ago");
+        assert_eq!(edited(3.0 * 86_400.0), "Edited 3 days ago");
+        assert_eq!(edited(65.0 * 86_400.0), "Edited 2 months ago");
+        assert_eq!(edited(800.0 * 86_400.0), "Edited 2 years ago");
     }
 }

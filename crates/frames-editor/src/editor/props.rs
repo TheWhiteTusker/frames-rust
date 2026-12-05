@@ -1298,7 +1298,7 @@ fn Viewer(
         let Some(media) = media.filter(|m| !m.is_nil()) else {
             return Some(view! { <p class="fx-hint">"Nothing to show yet."</p> }.into_any());
         };
-        let src = format!("/media/{media}");
+        let src = frames_render::api_url(&format!("/media/{media}"));
         let style = move || format!("transform:rotate({}deg)", face(ed, id, i).1);
         Some(if is_video(ed, media) {
             view! { <video src=src controls=true style=style></video> }.into_any()
@@ -1418,7 +1418,7 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
             .into_iter()
             .enumerate()
             .map(|(i, (media, map))| {
-                let src = format!("/media/{media}");
+                let src = frames_render::api_url(&format!("/media/{media}"));
                 let video = is_video(ed, media);
                 let name = if map { "Map" } else if video { "Video" } else { "Picture" };
                 let style = move || format!("transform:rotate({}deg)", face(ed, id, i).1);
@@ -1471,7 +1471,7 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
                 let i = first + n;
                 let preview = move || {
                     let media = face(ed, id, i).0.filter(|m| !m.is_nil())?;
-                    let src = format!("/media/{media}");
+                    let src = frames_render::api_url(&format!("/media/{media}"));
                     Some(if is_video(ed, media) {
                         view! { <video src=src preload="metadata" muted=true></video> }.into_any()
                     } else {

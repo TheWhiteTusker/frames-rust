@@ -1,5 +1,5 @@
-//! The Templates tab (/frames/templates) and the grid of template cards the creation wizard
-//! shares. Every thumbnail is drawn live, in the template's own brand unless another is chosen to
+//! The grid of template cards and the template dialogs, shared by the home page and the creation
+//! wizard. Every thumbnail is drawn live, in the template's own brand unless another is chosen to
 //! preview in, and at the size chosen above it.
 
 use crate::{
@@ -7,16 +7,12 @@ use crate::{
     dialogs::Modal,
     icons::Icon,
     pickers::BrandOptions,
-    tabs::{new_url, FramesTabs},
     wizard::{presets::PRESETS, preview::themed},
 };
-use frames_core::{DesignFrame, InteractiveFrame, MainType, MainView, ShowKind, Theme};
+use frames_core::{DesignFrame, InteractiveFrame, MainType, MainView, Theme};
 use frames_render::{DesignStill, MediaKinds, Still};
 use leptos::{prelude::*, task::spawn_local};
-use leptos_router::{
-    hooks::{use_navigate, use_query_map},
-    NavigateOptions,
-};
+use leptos_router::{hooks::use_navigate, NavigateOptions};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -286,433 +282,15 @@ pub fn TemplateGrid(
     }
 }
 
-enum Dialog {
-    Use(TemplateItem),
-    Preview(usize),
-    Rename(TemplateItem),
-    Delete(TemplateItem),
-}
-
-fn parse_size(s: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_size(s: &str) -> Option<(u32, u32)> {
     let (a, b) = s.split_once('x')?;
     Some((a.parse().ok()?, b.parse().ok()?))
-}
-
-#[component]
-pub fn TemplatesTab() -> impl IntoView {
-    let query = use_query_map();
-    let navigate = use_navigate();
-    let kind = Memo::new(move |_| {
-        query
-            .with(|q| q.get("type"))
-            .filter(|k| k == "design")
-            .unwrap_or_else(|| "interactive".to_string())
-    });
-    let brand_param = Memo::new(move |_| query.with(|q| q.get("brand")).unwrap_or_default());
-    let theme_param = Memo::new(move |_| query.with(|q| q.get("theme")).unwrap_or_default());
-    let size = Memo::new(move |_| {
-        query
-            .with(|q| q.get("size"))
-            .and_then(|s| parse_size(&s))
-            .unwrap_or((PRESETS[0].width, PRESETS[0].height))
-    });
-
-    let brands = RwSignal::new(Vec::<BrandItem>::new());
-    let templates = RwSignal::new(None::<Result<Vec<TemplateItem>, String>>);
-    let reload = RwSignal::new(0u32);
-    let dialog = RwSignal::new(None::<Dialog>);
-    let notice = RwSignal::new(None::<String>);
-    let groups = RwSignal::new(Vec::<api::BrandGroup>::new());
-    spawn_local(async move {
-        if let Ok(list) = api::brands().await {
-            brands.set(list);
-        }
-        if let Ok(list) = api::brand_groups().await {
-            groups.set(list);
-        }
-    });
-    Effect::new(move |_| {
-        let kind = kind.get();
-        reload.track();
-        spawn_local(async move { templates.set(Some(api::all_templates(&kind).await)) });
-    });
-
-    // The brand to preview every template in; none shows each in its own.
-    let brand = Memo::new(move |_| {
-        brand_param
-            .get()
-            .parse::<Uuid>()
-            .ok()
-            .filter(|id| brands.with(|l| l.iter().any(|b| b.id == *id)))
-    });
-    // That brand's themes; the chosen one, else its default theme.
-    let themes = RwSignal::new(Vec::<api::ThemeItem>::new());
-    Effect::new(move |_| {
-        let Some(id) = brand.get() else {
-            themes.set(Vec::new());
-            return;
-        };
-        spawn_local(async move {
-            if let Ok(list) = api::themes(id).await {
-                if brand.get_untracked() == Some(id) {
-                    themes.set(list);
-                }
-            }
-        });
-    });
-    let theme_id = Memo::new(move |_| {
-        let wanted = theme_param.get().parse::<Uuid>().ok();
-        themes.with(|l| {
-            wanted
-                .filter(|id| l.iter().any(|t| t.id == *id))
-                .or_else(|| l.iter().find(|t| t.is_default).map(|t| t.id))
-        })
-    });
-    // The themes the templates themselves belong to.
-    let own = RwSignal::new(Vec::<ThemeItem>::new());
-    Effect::new(move |_| {
-        let Some(Ok(list)) = templates.get() else {
-            return;
-        };
-        spawn_local(async move {
-            own.set(own_themes(&list).await);
-        });
-    });
-    let looks = Signal::derive(move || Looks {
-        preview_in: brand.get().and_then(|id| {
-            theme_id
-                .get()
-                .and_then(|t| {
-                    themes.with(|l| l.iter().find(|x| x.id == t).map(|x| x.resolved.clone()))
-                })
-                .or_else(|| brands.with(|l| l.iter().find(|b| b.id == id).map(BrandItem::theme)))
-        }),
-        themes: own.get(),
-    });
-    let size_sig = Signal::derive(move || size.get());
-
-    let go = {
-        let navigate = navigate.clone();
-        Callback::new(
-            move |(kind, brand, theme, size): (String, String, String, (u32, u32))| {
-                let mut parts = Vec::new();
-                if kind == "design" {
-                    parts.push("type=design".to_string());
-                }
-                if !brand.is_empty() {
-                    parts.push(format!("brand={brand}"));
-                }
-                if !theme.is_empty() {
-                    parts.push(format!("theme={theme}"));
-                }
-                parts.push(format!("size={}x{}", size.0, size.1));
-                navigate(
-                    &format!("/frames/templates?{}", parts.join("&")),
-                    NavigateOptions {
-                        replace: true,
-                        ..Default::default()
-                    },
-                );
-            },
-        )
-    };
-    // How many of the choices differ from what the tab starts with.
-    let active = move || {
-        usize::from(brand.get().is_some())
-            + usize::from(size.get() != (PRESETS[0].width, PRESETS[0].height))
-    };
-
-    let new_href = Signal::derive(move || {
-        let picked = brand_param.get().parse::<Uuid>().ok();
-        new_url(&kind.get(), picked, Some(size.get()))
-    });
-
-    let ordered = Signal::derive(move || match templates.get() {
-        // Your own come first, as the server orders them: the last used one leading.
-        Some(Ok(mut list)) => {
-            list.sort_by_key(|t| t.builtin);
-            list
-        }
-        _ => Vec::new(),
-    });
-    let section = move |title: &'static str, pick: fn(&TemplateItem) -> bool| {
-        let items = Signal::derive(move || {
-            ordered.with(|l| l.iter().filter(|t| pick(t)).cloned().collect::<Vec<_>>())
-        });
-        (!items.with(Vec::is_empty)).then(|| {
-            let n = items.with(Vec::len);
-            view! {
-                <section class="fx-tpl-section">
-                    <h2 class="fx-tpl-title">
-                        {title}
-                        <span class="fx-tpl-count">
-                            {format!(" · {n} template{}", if n == 1 { "" } else { "s" })}
-                        </span>
-                    </h2>
-                    <TemplateGrid
-                        items
-                        looks
-                        size=size_sig
-                        brands
-                        on_action=Callback::new(move |(action, t): (TplAction, TemplateItem)| match action {
-                            TplAction::Use => dialog.set(Some(Dialog::Use(t))),
-                            TplAction::Preview => {
-                                let at = ordered
-                                    .with(|l| l.iter().position(|x| x.id == t.id))
-                                    .unwrap_or(0);
-                                dialog.set(Some(Dialog::Preview(at)));
-                            }
-                            TplAction::Rename => dialog.set(Some(Dialog::Rename(t))),
-                            TplAction::Delete => dialog.set(Some(Dialog::Delete(t))),
-                            TplAction::Edit => {
-                                use_navigate()(
-                                    &format!("/frames/templates/{}/edit", t.id),
-                                    NavigateOptions::default(),
-                                );
-                            }
-                        })
-                    />
-                </section>
-            }
-        })
-    };
-
-    let body = move || match templates.get() {
-        None => view! { <p class="fx-hint" role="status">"Loading templates…"</p> }.into_any(),
-        Some(Err(e)) => view! { <p class="fx-error" role="alert">{e}</p> }.into_any(),
-        Some(Ok(list)) => {
-            let user_any = list.iter().any(|t| !t.builtin);
-            view! {
-                {section("Your templates", |t| !t.builtin)}
-                {section("Timeline", |t| t.builtin && t.main_type.as_deref() == Some("timeline"))}
-                {section("Product showcase", |t| {
-                    t.builtin && t.main_type.as_deref() == Some("showcase") && t.show_kind() == ShowKind::Products
-                })}
-                {section("Case studies", |t| t.builtin && t.show_kind() == ShowKind::CaseStudies)}
-                {section("Feedback", |t| t.builtin && t.show_kind() == ShowKind::Feedback)}
-                {section("Welcome screens", |t| t.builtin && t.show_kind() == ShowKind::Welcome)}
-                {(!user_any)
-                    .then(|| {
-                        view! {
-                            <p class="fx-hint">
-                                "Templates you save from a frame (editor menu, Save as template) appear here."
-                            </p>
-                        }
-                    })}
-            }
-            .into_any()
-        }
-    };
-
-    let size_options = move || {
-        let (w, h) = size.get();
-        let mut opts: Vec<(String, String)> = PRESETS
-            .iter()
-            .map(|p| {
-                (
-                    format!("{}x{}", p.width, p.height),
-                    format!("{} × {} · {}", p.width, p.height, p.name),
-                )
-            })
-            .collect();
-        if !PRESETS.iter().any(|p| p.width == w && p.height == h) {
-            opts.insert(0, (format!("{w}x{h}"), format!("{w} × {h}")));
-        }
-        opts
-    };
-
-    view! {
-        <FramesTabs active="templates" new_href />
-        <div class="fx-toolbar fx-gallery-bar fx-tpl-bar">
-            <div class="fx-seg fx-seg-main" role="group" aria-label="Type">
-                {["interactive", "design"]
-                    .into_iter()
-                    .map(|k| {
-                        view! {
-                            <button
-                                aria-pressed=move || (kind.get() == k).to_string()
-                                on:click=move |_| go.run((k.to_string(), brand_param.get_untracked(), theme_param.get_untracked(), size.get_untracked()))
-                            >
-                                {if k == "design" { "DIY" } else { "Interactive" }}
-                            </button>
-                        }
-                    })
-                    .collect_view()}
-            </div>
-        </div>
-        <div class="fx-toolbar fx-tpl-filters" role="group" aria-label="Preview settings">
-            <crate::ui::Field inline=true label="Preview in">
-                                        <crate::ui::Select
-                                            attr:aria-label="Brand to preview in"
-                                            prop:value=move || {
-                                                groups.track();
-                                                brand.get().map_or_else(String::new, |b| b.to_string())
-                                            }
-                                            on:change=move |e| go.run((kind.get_untracked(), event_target_value(&e), String::new(), size.get_untracked()))
-                                        >
-                                            <option value="" selected=move || brand.get().is_none()>"Template's brand"</option>
-                                            <BrandOptions
-                                                groups
-                                                selected=Signal::derive(move || brand.get().map(|b| b.to_string()).unwrap_or_default())
-                                            />
-                                        </crate::ui::Select>
-                                    </crate::ui::Field>
-                                    {move || {
-                                        (crate::pickers::SHOW_THEMES && themes.with(Vec::len) > 1)
-                                            .then(|| {
-                                                view! {
-                                                    <crate::ui::Field inline=true label="Theme">
-                                                        <crate::ui::Select
-                                                            attr:aria-label="Theme to preview in"
-                                                            on:change=move |e| {
-                                                                go.run((
-                                                                    kind.get_untracked(),
-                                                                    brand_param.get_untracked(),
-                                                                    event_target_value(&e),
-                                                                    size.get_untracked(),
-                                                                ))
-                                                            }
-                                                        >
-                                                            {themes
-                                                                .get()
-                                                                .into_iter()
-                                                                .map(|t| {
-                                                                    let on = theme_id.get_untracked() == Some(t.id);
-                                                                    view! { <option value=t.id.to_string() selected=on>{t.name}</option> }
-                                                                })
-                                                                .collect_view()}
-                                                        </crate::ui::Select>
-                                                    </crate::ui::Field>
-                                                }
-                                            })
-                                    }}
-                                    <crate::ui::Field inline=true label="Size">
-                                        <crate::ui::Select
-                                            attr:aria-label="Size to preview at"
-                                            on:change=move |e| {
-                                                if let Some(s) = parse_size(&event_target_value(&e)) {
-                                                    go.run((kind.get_untracked(), brand_param.get_untracked(), theme_param.get_untracked(), s));
-                                                }
-                                            }
-                                        >
-                                            {move || {
-                                                let (w, h) = size.get();
-                                                let current = format!("{w}x{h}");
-                                                size_options()
-                                                    .into_iter()
-                                                    .map(|(v, l)| {
-                                                        let on = v == current;
-                                                        view! { <option value=v selected=on>{l}</option> }
-                                                    })
-                                                    .collect_view()
-                                            }}
-                                        </crate::ui::Select>
-                                    </crate::ui::Field>
-            <crate::ui::Button
-                kind=crate::ui::Kind::Text
-                attr:disabled=move || active() == 0
-                on:click=move |_| {
-                    go.run((
-                        kind.get_untracked(),
-                        String::new(),
-                        String::new(),
-                        (PRESETS[0].width, PRESETS[0].height),
-                    ))
-                }
-            >
-                "Clear"
-            </crate::ui::Button>
-        </div>
-        {move || notice.get().map(|m| view! { <p class="fx-error" role="alert">{m}</p> })}
-        {body}
-        {move || {
-            dialog
-                .with(|d| match d {
-                    None => None,
-                    Some(Dialog::Use(t)) => {
-                        Some(
-                            view! {
-                                <UseDialog
-                                    item=t.clone()
-                                    groups
-                                    size=size.get_untracked()
-                                    on_close=Callback::new(move |()| dialog.set(None))
-                                />
-                            }
-                                .into_any(),
-                        )
-                    }
-                    Some(Dialog::Preview(at)) => {
-                        Some(
-                            view! {
-                                <PreviewModal
-                                    items=ordered
-                                    start=*at
-                                    looks
-                                    size=size_sig
-                                    on_use=Callback::new(move |t: TemplateItem| dialog.set(Some(Dialog::Use(t))))
-                                    on_close=Callback::new(move |()| dialog.set(None))
-                                />
-                            }
-                                .into_any(),
-                        )
-                    }
-                    Some(Dialog::Rename(t)) => {
-                        Some(
-                            view! {
-                                <RenameTemplate
-                                    item=t.clone()
-                                    on_close=Callback::new(move |()| dialog.set(None))
-                                    on_done=Callback::new(move |()| {
-                                        dialog.set(None);
-                                        reload.update(|n| *n += 1);
-                                    })
-                                />
-                            }
-                                .into_any(),
-                        )
-                    }
-                    Some(Dialog::Delete(t)) => {
-                        let id = t.id;
-                        let name = t.name.clone();
-                        Some(
-                            view! {
-                                <Modal title="Delete this template?" on_close=Callback::new(move |()| dialog.set(None))>
-                                    <p>
-                                        {format!("“{name}” will be removed. Frames already made from it are not affected.")}
-                                    </p>
-                                    <div class="fx-actions">
-                                        <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| dialog.set(None)>
-                                            "Cancel"
-                                        </crate::ui::Button>
-                                        <crate::ui::Button danger=true attr:data-confirm=""
-                                            on:click=move |_| {
-                                                spawn_local(async move {
-                                                    match api::delete_template(id).await {
-                                                        Ok(()) => reload.update(|n| *n += 1),
-                                                        Err(e) => notice.set(Some(e)),
-                                                    }
-                                                    dialog.set(None);
-                                                });
-                                            }
-                                        >
-                                            "Delete"
-                                        </crate::ui::Button>
-                                    </div>
-                                </Modal>
-                            }
-                                .into_any(),
-                        )
-                    }
-                })
-        }}
-    }
 }
 
 /// "Use template": name, screen size and brand (the template's own to start with), then a new
 /// frame is made from a copy.
 #[component]
-fn UseDialog(
+pub(crate) fn UseDialog(
     item: TemplateItem,
     groups: RwSignal<Vec<api::BrandGroup>>,
     size: (u32, u32),
@@ -821,7 +399,7 @@ fn UseDialog(
 
 /// A large preview, with next and previous through the templates.
 #[component]
-fn PreviewModal(
+pub(crate) fn PreviewModal(
     items: Signal<Vec<TemplateItem>>,
     start: usize,
     looks: Signal<Looks>,
@@ -894,7 +472,7 @@ pub(crate) fn TemplatePlayer(item: TemplateItem, theme: Theme, size: (u32, u32))
 }
 
 #[component]
-fn RenameTemplate(
+pub(crate) fn RenameTemplate(
     item: TemplateItem,
     on_close: Callback<()>,
     on_done: Callback<()>,

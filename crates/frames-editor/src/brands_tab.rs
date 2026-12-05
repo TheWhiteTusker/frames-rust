@@ -5,7 +5,7 @@ use crate::{
     api::{self, BrandItem, CompanyItem, ThemeItem},
     dialogs::Modal,
     icons::Icon,
-    tabs::FramesTabs,
+    tabs::PageActions,
 };
 use leptos::{ev, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
@@ -143,7 +143,7 @@ pub fn BrandsTab() -> impl IntoView {
                 r.text
             );
             let mark = match logo {
-                Some(m) => view! { <img class="fx-bcard-logo" src=format!("/media/{m}") alt=b.name.clone() /> }
+                Some(m) => view! { <img class="fx-bcard-logo" src=frames_render::api_url(&format!("/media/{m}")) alt=b.name.clone() /> }
                     .into_any(),
                 None => view! { <span class="fx-bcard-name" style=heading.clone()>{b.name.clone()}</span> }.into_any(),
             };
@@ -451,7 +451,7 @@ pub fn BrandsTab() -> impl IntoView {
     };
 
     view! {
-        <FramesTabs active="brands" new_company=Callback::new(move |()| dialog.set(Some(Dialog::NewCompany))) />
+        <PageActions new_company=Callback::new(move |()| dialog.set(Some(Dialog::NewCompany))) />
         {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
         {body}
         {move || {

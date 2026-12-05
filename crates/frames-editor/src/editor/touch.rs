@@ -35,11 +35,11 @@ fn slide_thumb(id: MediaId, map: bool, kinds: RwSignal<MediaKinds>) -> impl Into
         let tries = failed.get();
         let next = move |_| failed.update(|n| *n += 1);
         if tries == 0 && !video {
-            view! { <img class="fx-media-thumb-sm" src=format!("/media/{id}") alt="" draggable="false" on:error=next /> }
+            view! { <img class="fx-media-thumb-sm" src=frames_render::api_url(&format!("/media/{id}")) alt="" draggable="false" on:error=next /> }
                 .into_any()
         } else if !map && tries < if video { 1 } else { 2 } {
             view! {
-                <video class="fx-media-thumb-sm" src=format!("/media/{id}#t=0.1") preload="metadata"
+                <video class="fx-media-thumb-sm" src=frames_render::api_url(&format!("/media/{id}#t=0.1")) preload="metadata"
                     muted=true playsinline=true on:error=next></video>
             }
             .into_any()

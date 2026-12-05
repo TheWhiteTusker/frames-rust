@@ -167,7 +167,7 @@ pub fn EditorHeader(
     on_push: Callback<()>,
 ) -> impl IntoView {
     let back = if template {
-        ("/frames/templates", "Back to templates")
+        ("/frames", "Back to templates")
     } else {
         ("/frames", "Back to frames")
     };
@@ -177,7 +177,7 @@ pub fn EditorHeader(
                 <a class="fx-icon-btn" href=back.0 title=back.1 aria-label=back.1>
                     <Icon name="back" />
                 </a>
-                <crate::shell::EditorCrumbs template />
+                <crate::shell::EditorCrumbs />
                 <crate::ui::Input class="fx-editor-name"
                     attr:aria-label="Frame name"
                     attr:placeholder="Untitled"

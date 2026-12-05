@@ -2,11 +2,10 @@ use crate::{
     brands::BrandPage,
     brands_tab::BrandsTab,
     editor::{EditPage, EditTemplatePage},
-    gallery::GalleryPage,
+    home::HomePage,
     library::MediaPage,
     pages::{NotFound, OldCompanyAddress},
     shell::Shell,
-    templates::TemplatesTab,
     wizard::WizardPage,
 };
 use frames_render::Styles;
@@ -22,8 +21,8 @@ pub fn FramesRoutes() -> impl IntoView {
     view! {
         <Routes fallback=NotFound>
             <Route path=path!("/") view=|| view! { <Redirect path="/frames" /> } />
-            <Route path=path!("/frames") view=GalleryPage />
-            <Route path=path!("/frames/templates") view=TemplatesTab />
+            <Route path=path!("/frames") view=HomePage />
+            <Route path=path!("/frames/templates") view=|| view! { <Redirect path="/frames" /> } />
             <Route path=path!("/frames/templates/:id/edit") view=EditTemplatePage />
             <Route path=path!("/frames/brands") view=BrandsTab />
             <Route path=path!("/frames/brands/:id") view=BrandPage />
@@ -34,7 +33,7 @@ pub fn FramesRoutes() -> impl IntoView {
             <Route path=path!("/c/:company/*any") view=OldCompanyAddress />
             <Route path=path!("/companies") view=|| view! { <Redirect path="/frames/brands" /> } />
             <Route path=path!("/brands") view=|| view! { <Redirect path="/frames/brands" /> } />
-            <Route path=path!("/templates") view=|| view! { <Redirect path="/frames/templates" /> } />
+            <Route path=path!("/templates") view=|| view! { <Redirect path="/frames" /> } />
             <Route path=path!("/media") view=|| view! { <Redirect path="/frames/media" /> } />
         </Routes>
     }
