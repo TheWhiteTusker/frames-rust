@@ -36,3 +36,5 @@ backups/
 
 # Vercel CLI link and local build cache
 .vercel/
+.neon
+node_modules/

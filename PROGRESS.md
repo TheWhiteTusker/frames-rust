@@ -502,3 +502,15 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   builds: compiled output goes to `.vercel/cache` (kept between successful builds; API via `crates/frames-api/.cargo/config.toml`,
   web apps via `web/build.sh`), incremental release builds there; each web app gets its own toolchain and trunk folder (the
   parallel builds collided: "text file busy", exit 126). Code split not needed: already 5 crates. 37 api tests, fmt, clippy pass.
+- **2026-12-05:** at the user's request, merged `vercel-setup` into `master` (`a417672`) and pushed: Vercel production build triggered. Needs a hosted `DATABASE_URL` before the API works online.
+- **2026-12-05:** Neon instead of Docker: migrations use `DATABASE_URL_UNPOOLED` when set (Neon's direct address; the pooled one
+  can't hold the migration lock), everything else `DATABASE_URL`; `docker-compose.yml` removed; README and `.env.example` describe
+  Neon; `smoke.ps1` uses `psql` and an optional `TEST_DATABASE_URL`. 37 api tests, fmt, clippy pass; API started with the direct
+  address (migrations ran). Not committed. CLAUDE.md's restart block still says `docker compose up -d db` (left for the user).
+- **2026-12-05:** Neon project linked: `frames` (`calm-glitter-66025775`, org `org-odd-feather-68411587`, branch `production`,
+  region ap-southeast-1) with `neon init --services postgres`. Added `.neon`, `neon.ts` (starter, no services), `package.json`,
+  `package-lock.json`; `.gitignore` gained `.neon`, `node_modules/`. Neon's values are in `.env.neon` (ignored); `.env` restored
+  to the local database (backup `backups/.env.before-neon`). API started on Neon at :3011: migrations ran, `/api/health` ok
+  (`neondb`); stopped. Neon plugin (skills + MCP) installed for Claude Code, skills for Gemini/Copilot/Antigravity. Not deployed.
+- **2026-12-05:** at the user's request, one `.env`: Neon's addresses are now active there, the local address is kept as a
+  comment, `.env.neon` deleted. The server now uses the (empty) Neon database; frames and media are still only local.
