@@ -14,7 +14,7 @@ mod test_db;
 use routes::AppState;
 use services::{LogPublisher, MockScreenProvider};
 use sqlx::postgres::PgPoolOptions;
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 use tower_http::{
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
@@ -30,8 +30,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let db_url = std::env::var("DATABASE_URL")?;
+    // On Vercel (which sets VERCEL) the server only runs while requests come in.
+    let on_vercel = std::env::var_os("VERCEL").is_some();
+    // For the logs; the address itself holds the password and is never printed.
+    tracing::info!(
+        "database address: {}; region: {}",
+        if db_url.contains("-pooler.") {
+            "pooled"
+        } else {
+            "direct"
+        },
+        std::env::var("VERCEL_REGION").unwrap_or_else(|_| "local".into())
+    );
+    // Few connections per instance (Neon's pooler shares them out), none held while idle, and
+    // idle ones dropped well before Neon suspends and closes them itself.
     let pool = PgPoolOptions::new()
         .max_connections(5)
+        .min_connections(0)
+        .acquire_timeout(Duration::from_secs(10))
+        .idle_timeout(Duration::from_secs(60))
+        .max_lifetime(Duration::from_secs(30 * 60))
         .connect(&db_url)
         .await?;
     // Migrations hold a session lock, which a pooled address (Neon's DATABASE_URL) can't keep:
@@ -47,14 +65,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Err(_) => sqlx::migrate!("../../migrations").run(&pool).await?,
     }
-    // A migration or delete that removed media still in use shows up here at once.
-    for r in media_refs::missing(&pool).await? {
-        tracing::warn!(
-            "{} {} refers to missing media {}",
-            r.source,
-            r.owner,
-            r.media_id
-        );
+    // A migration or delete that removed media still in use shows up here at once. It reads all
+    // stored content, so it is left out on Vercel, where it would slow every cold start.
+    if !on_vercel {
+        for r in media_refs::missing(&pool).await? {
+            tracing::warn!(
+                "{} {} refers to missing media {}",
+                r.source,
+                r.owner,
+                r.media_id
+            );
+        }
     }
     // Development data (companies and brands to try the UI with); FRAMES_SEED=0 turns it off.
     let seed_dev = std::env::var("FRAMES_SEED").map_or(cfg!(debug_assertions), |v| v != "0");
@@ -114,11 +135,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(other) => return Err(format!("unknown command {other}").into()),
     }
 
-    // On Vercel (which sets VERCEL) the server only runs while requests come in, so the hourly
-    // sweep is left out there.
-    let on_vercel = std::env::var_os("VERCEL").is_some();
-
-    // Unused media is removed now and then every hour.
+    // Unused media is removed now and then every hour (not on Vercel).
     let sweep_pool = pool.clone();
     if !on_vercel {
         tokio::spawn(async move {

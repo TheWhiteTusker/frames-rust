@@ -539,3 +539,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-05:** `neondb` backed up (`backups/neondb-before-restore-2026-12-05.dump`, listed and read back), then our data restored
   into it: row counts, content, media bytes and migration records match local. Vercel API answers from `neondb` (not checked in a
   browser). The Neon `frames` database is kept until the user says to delete it.
+- **2026-12-05:** speed, on branch `shrutha`, **not committed** (`master` deploys to production; do not change it unasked).
+  Production runs in iad1, database in Singapore: `vercel.json` now asks for sin1. `/api/media` was slowest (6-7.5 s): thumbnails
+  now ask `?usage=false`. Pool timeouts set; the missing-media check is skipped on Vercel. Media caching already worked.
+  38 api and 29 editor tests, fmt, clippy pass; editor built. Not measured in production after the change.

@@ -6,12 +6,12 @@ use crate::{
 };
 use axum::{
     body::Body,
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::Response,
     Json,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -26,13 +26,27 @@ pub struct Listed {
     only_deleted_frames: bool,
 }
 
-pub async fn list(State(s): State<AppState>) -> Result<Json<Vec<Listed>>> {
+#[derive(Deserialize)]
+pub struct ListQuery {
+    /// `false` leaves out how files are used (`only_deleted_frames` is then false). Working that
+    /// out reads the content of everything stored, and thumbnails only need each file's type.
+    usage: Option<bool>,
+}
+
+pub async fn list(
+    State(s): State<AppState>,
+    Query(q): Query<ListQuery>,
+) -> Result<Json<Vec<Listed>>> {
     let rows: Vec<MediaMeta> = sqlx::query_as(&format!(
         "SELECT {MEDIA_COLS} FROM media ORDER BY created_at DESC"
     ))
     .fetch_all(&s.pool)
     .await?;
-    let refs = media_refs::referenced(&s.pool).await?;
+    let refs = if q.usage.unwrap_or(true) {
+        media_refs::referenced(&s.pool).await?
+    } else {
+        Vec::new()
+    };
     Ok(Json(
         rows.into_iter()
             .map(|meta| {

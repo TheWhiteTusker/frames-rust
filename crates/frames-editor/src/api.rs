@@ -88,7 +88,9 @@ pub async fn list_frames(kind: &str, q: &str) -> Result<Vec<FrameItem>, String> 
 
 /// Which media are videos, so thumbnails draw them correctly. Thumbnails still draw without it.
 pub async fn media_kinds() -> MediaKinds {
-    let rows: Vec<MediaRow> = match Request::get("/api/media").send().await {
+    // Types only: working out how each file is used is slow and not needed here.
+    let request = Request::get("/api/media").query([("usage", "false")]);
+    let rows: Vec<MediaRow> = match request.send().await {
         Ok(resp) => read(resp).await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };
