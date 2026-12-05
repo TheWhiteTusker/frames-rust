@@ -5,14 +5,25 @@ param([string]$Base)
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "temp-db.ps1")
 
-# cargo and docker report progress on stderr, so judge them by their exit code.
+# cargo and psql report progress on stderr, so judge them by their exit code.
 function Invoke-Tool($what, [scriptblock]$run) {
     $ErrorActionPreference = "Continue"
     & $run
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" }
 }
+# The server the temporary database is made on: TEST_DATABASE_URL (environment or .env) if set,
+# otherwise the dev server. Needs psql (it comes with PostgreSQL) on the PATH.
+function Get-TestServerUrl {
+    if ($env:TEST_DATABASE_URL) { return $env:TEST_DATABASE_URL }
+    $line = Get-Content (Join-Path $Root ".env") -ErrorAction SilentlyContinue |
+        Where-Object { $_ -match '^\s*TEST_DATABASE_URL=' } | Select-Object -First 1
+    if ($line) { return ($line -replace '^\s*TEST_DATABASE_URL=', '').Trim().Trim('"') }
+    return Get-DevDatabaseUrl
+}
 function Invoke-Sql($sql) {
-    Invoke-Tool "database command" { docker compose exec -T db psql -U frames -d frames -q -c $sql }
+    if (-not (Get-Command psql -ErrorAction SilentlyContinue)) { throw "psql is not on the PATH (it comes with PostgreSQL)." }
+    $url = Get-TestServerUrl
+    Invoke-Tool "database command" { psql $url -q -c $sql }
 }
 
 $server = $null
@@ -35,14 +46,15 @@ try {
         if ($busy) { throw "Something already answers on port 3010. Stop it first." }
 
         $saved = @{}
-        foreach ($n in "DATABASE_URL", "BIND_ADDR", "CARGO_TARGET_DIR") { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+        foreach ($n in "DATABASE_URL", "DATABASE_URL_UNPOOLED", "BIND_ADDR", "CARGO_TARGET_DIR") { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
         try {
             # Its own build folder: a running dev server locks the usual one.
             $env:CARGO_TARGET_DIR = "target\verify"
             Write-Host "Building the API..."
             Invoke-Tool "cargo build" { cargo build -q -p frames-api }
             Invoke-Sql "create database $database"
-            $env:DATABASE_URL = (Get-DevDatabaseUrl) -replace '/[^/?]+(\?.*)?$', "/$database`$1"
+            $env:DATABASE_URL = (Get-TestServerUrl) -replace '/[^/?]+(\?.*)?$', "/$database`$1"
+            $env:DATABASE_URL_UNPOOLED = $env:DATABASE_URL
             $env:BIND_ADDR = "127.0.0.1:3010"
             # Template pictures: one tiny local image stands in for each, nothing is downloaded.
             Invoke-Tool "picture fixture" { & (Join-Path $Root "target/verify/debug/frames-api.exe") seed-media --fixture | Out-Null }

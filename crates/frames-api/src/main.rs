@@ -32,7 +32,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .max_connections(5)
         .connect(&db_url)
         .await?;
-    sqlx::migrate!("../../migrations").run(&pool).await?;
+    // Migrations hold a session lock, which a pooled address (Neon's DATABASE_URL) can't keep:
+    // run them over the direct address when there is one (Neon's DATABASE_URL_UNPOOLED).
+    match std::env::var("DATABASE_URL_UNPOOLED") {
+        Ok(direct) => {
+            let direct = PgPoolOptions::new()
+                .max_connections(1)
+                .connect(&direct)
+                .await?;
+            sqlx::migrate!("../../migrations").run(&direct).await?;
+            direct.close().await;
+        }
+        Err(_) => sqlx::migrate!("../../migrations").run(&pool).await?,
+    }
     // A migration or delete that removed media still in use shows up here at once.
     for r in media_refs::missing(&pool).await? {
         tracing::warn!(

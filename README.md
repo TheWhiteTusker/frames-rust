@@ -5,9 +5,13 @@ the editor and the full-screen player, sharing one renderer. See [ARCHITECTURE.m
 
 ## Run it
 
+The database is [Neon](https://neon.tech) (hosted Postgres; no Docker). First time only: make a Neon
+project, open **Connect**, and put its two addresses in `.env` (the pooled one as `DATABASE_URL`, the
+direct one as `DATABASE_URL_UNPOOLED`; see `.env.example`). On Vercel, connecting Neon under
+**Storage** sets both.
+
 ```powershell
-docker compose up -d db            # Postgres (Docker Desktop must be running)
-copy .env.example .env             # first time only
+copy .env.example .env             # first time only, then fill in the Neon addresses
 
 # build the two web apps (the API serves their dist folders)
 cd crates\frames-player; trunk build; cd ..\..
@@ -100,7 +104,14 @@ Keep the API running, then in `crates\frames-editor` run `trunk serve` and open
 ```powershell
 cargo fmt --all
 cargo clippy --workspace --all-targets
-cargo test --workspace             # API tests need Postgres running (each test gets its own database)
+cargo test --workspace             # API tests make (and drop) one database each on DATABASE_URL's server
+```
+
+To keep test databases off Neon, point the tests at another Postgres for that one command (for example a
+local one, or a separate Neon project):
+
+```powershell
+$env:DATABASE_URL = "postgres://frames:frames@localhost:5432/frames"; cargo test -p frames-api; Remove-Item Env:DATABASE_URL
 ```
 
 ## Editor theme

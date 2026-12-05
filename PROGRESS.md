@@ -502,6 +502,18 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   builds: compiled output goes to `.vercel/cache` (kept between successful builds; API via `crates/frames-api/.cargo/config.toml`,
   web apps via `web/build.sh`), incremental release builds there; each web app gets its own toolchain and trunk folder (the
   parallel builds collided: "text file busy", exit 126). Code split not needed: already 5 crates. 37 api tests, fmt, clippy pass.
+- **2026-12-05:** at the user's request, merged `vercel-setup` into `master` (`a417672`) and pushed: Vercel production build triggered. Needs a hosted `DATABASE_URL` before the API works online.
+- **2026-12-05:** Neon instead of Docker: migrations use `DATABASE_URL_UNPOOLED` when set (Neon's direct address; the pooled one
+  can't hold the migration lock), everything else `DATABASE_URL`; `docker-compose.yml` removed; README and `.env.example` describe
+  Neon; `smoke.ps1` uses `psql` and an optional `TEST_DATABASE_URL`. 37 api tests, fmt, clippy pass; API started with the direct
+  address (migrations ran). Not committed. CLAUDE.md's restart block still says `docker compose up -d db` (left for the user).
+- **2026-12-05:** Neon project linked: `frames` (`calm-glitter-66025775`, org `org-odd-feather-68411587`, branch `production`,
+  region ap-southeast-1) with `neon init --services postgres`. Added `.neon`, `neon.ts` (starter, no services), `package.json`,
+  `package-lock.json`; `.gitignore` gained `.neon`, `node_modules/`. Neon's values are in `.env.neon` (ignored); `.env` restored
+  to the local database (backup `backups/.env.before-neon`). API started on Neon at :3011: migrations ran, `/api/health` ok
+  (`neondb`); stopped. Neon plugin (skills + MCP) installed for Claude Code, skills for Gemini/Copilot/Antigravity. Not deployed.
+- **2026-12-05:** at the user's request, one `.env`: Neon's addresses are now active there, the local address is kept as a
+  comment, `.env.neon` deleted. The server now uses the (empty) Neon database; frames and media are still only local.
 - **2026-12-05:** deleted the `review/` screenshots (186 JPGs) at the user's request; older entries still mention them. Not committed.
 - **2026-12-05:** exported the dev database for Neon (read only): `db_backup.dump` and `db_backup.sql` (both ignored by git) and
   `DB_RESTORE.md`. Not restored anywhere. The app needs a TLS feature on `sqlx` (root `Cargo.toml`) before it can use Neon; not
@@ -517,3 +529,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-05:** restored `db_backup.dump` into a new Neon database `frames` (row counts, media bytes and migration records match
   local); `neondb` untouched. `.env` points at `frames` with `FRAMES_SEED=0`; added `.gitattributes` (not committed). App start against
   Neon not tried. Do not run `cargo test` with this `.env`.
+- **2026-12-05:** merged `origin/master` (`9e14ea7`: review screenshots deleted, `DB_RESTORE.md`, `sqlx` TLS feature) into the
+  local Neon commits; the only conflict was `PROGRESS.md` (both sides' entries kept). The user commits.
+- **2026-12-05:** merged the teammate's move to Neon; only `PROGRESS.md` conflicted (both kept). 37 api tests (local database),
+  fmt, clippy pass. The user commits.
