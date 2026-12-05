@@ -8,6 +8,8 @@ mod models;
 mod routes;
 mod seed;
 mod services;
+#[cfg(test)]
+mod test_db;
 
 use routes::AppState;
 use services::{LogPublisher, MockScreenProvider};

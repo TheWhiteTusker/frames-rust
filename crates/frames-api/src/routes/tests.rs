@@ -1,5 +1,5 @@
 //! API tests. Each one gets its own throw-away database (sqlx::test), migrated from /migrations,
-//! so they need Postgres running (docker compose up -d db) and DATABASE_URL set (.env is read).
+//! so they need the local Postgres running (docker start frames-rust-db-1). See `test_db.rs`.
 
 use super::{api, AppState};
 use crate::geo::{Geocoder, Place, TileSource};

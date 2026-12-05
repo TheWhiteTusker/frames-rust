@@ -533,3 +533,9 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   local Neon commits; the only conflict was `PROGRESS.md` (both sides' entries kept). The user commits.
 - **2026-12-05:** merged the teammate's move to Neon; only `PROGRESS.md` conflicted (both kept). 37 api tests (local database),
   fmt, clippy pass. The user commits.
+- **2026-12-05:** `.env`: both Neon addresses point at `frames`; added `TEST_DATABASE_URL` (local). Tests replace `DATABASE_URL`
+  with it and refuse any server not on this machine (`crates/frames-api/src/test_db.rs`, `ctor`); `smoke.ps1` the same (not
+  run). 38 api tests, fmt, clippy pass. Local database: `docker start frames-rust-db-1`. Not committed.
+- **2026-12-05:** `neondb` backed up (`backups/neondb-before-restore-2026-12-05.dump`, listed and read back), then our data restored
+  into it: row counts, content, media bytes and migration records match local. Vercel API answers from `neondb` (not checked in a
+  browser). The Neon `frames` database is kept until the user says to delete it.

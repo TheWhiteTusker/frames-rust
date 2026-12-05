@@ -104,15 +104,13 @@ Keep the API running, then in `crates\frames-editor` run `trunk serve` and open
 ```powershell
 cargo fmt --all
 cargo clippy --workspace --all-targets
-cargo test --workspace             # API tests make (and drop) one database each on DATABASE_URL's server
+cargo test --workspace             # API tests use a database on this machine, never Neon
 ```
 
-To keep test databases off Neon, point the tests at another Postgres for that one command (for example a
-local one, or a separate Neon project):
-
-```powershell
-$env:DATABASE_URL = "postgres://frames:frames@localhost:5432/frames"; cargo test -p frames-api; Remove-Item Env:DATABASE_URL
-```
+The API tests (and `scripts/smoke.ps1`) make and drop their own databases on `TEST_DATABASE_URL`,
+or on `postgres://frames:frames@localhost:5432/frames` when it is not set. `DATABASE_URL` is ignored
+by the tests, and a server that is not on this machine is refused. Start a local Postgres first (for
+an existing Docker container: `docker start frames-rust-db-1`).
 
 ## Editor theme
 

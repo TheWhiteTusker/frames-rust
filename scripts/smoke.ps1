@@ -11,14 +11,22 @@ function Invoke-Tool($what, [scriptblock]$run) {
     & $run
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" }
 }
-# The server the temporary database is made on: TEST_DATABASE_URL (environment or .env) if set,
-# otherwise the dev server. Needs psql (it comes with PostgreSQL) on the PATH.
+# The server the temporary database is made on: TEST_DATABASE_URL (environment or .env), otherwise
+# the local Docker database. Only this machine is accepted, so checks never reach Neon.
+# Needs psql (it comes with PostgreSQL) on the PATH.
 function Get-TestServerUrl {
-    if ($env:TEST_DATABASE_URL) { return $env:TEST_DATABASE_URL }
-    $line = Get-Content (Join-Path $Root ".env") -ErrorAction SilentlyContinue |
-        Where-Object { $_ -match '^\s*TEST_DATABASE_URL=' } | Select-Object -First 1
-    if ($line) { return ($line -replace '^\s*TEST_DATABASE_URL=', '').Trim().Trim('"') }
-    return Get-DevDatabaseUrl
+    $url = $env:TEST_DATABASE_URL
+    if (-not $url) {
+        $line = Get-Content (Join-Path $Root ".env") -ErrorAction SilentlyContinue |
+            Where-Object { $_ -match '^\s*TEST_DATABASE_URL=' } | Select-Object -First 1
+        if ($line) { $url = ($line -replace '^\s*TEST_DATABASE_URL=', '').Trim().Trim('"') }
+    }
+    if (-not $url) { $url = "postgres://frames:frames@localhost:5432/frames" }
+    $hostName = ([Uri]$url).Host
+    if ($hostName -notin "localhost", "127.0.0.1", "[::1]" -or $url -match '[?&]host(addr)?=') {
+        throw "Refusing to run: TEST_DATABASE_URL must be a database on this machine."
+    }
+    return $url
 }
 function Invoke-Sql($sql) {
     if (-not (Get-Command psql -ErrorAction SilentlyContinue)) { throw "psql is not on the PATH (it comes with PostgreSQL)." }
