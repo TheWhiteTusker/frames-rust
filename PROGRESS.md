@@ -481,6 +481,27 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Tests (core, render, editor, api), fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen; restart needed.
 - **2026-12-04:** Frames sub-pages moved out of the sidebar back to a tab row (Templates, Brands, Your frames) beside "+ New"; sidebar has one Frames item. Editor tests, fmt, clippy pass; editor built. Not checked on screen.
 - **2026-12-04:** testing fixes: Brands button beside "+ New" (tab removed); type cards trimmed; touchpoint size L; media chips and pictures-only Photo picker; confirm buttons focused, Enter submits no form (wizard: Next); wizard preselects a template of the chosen showcase kind; DIY picture-frame tiles removed. Core and editor tests, fmt, clippy pass; both web apps built. Not checked on screen.
+- **2026-12-04:** set up on a second machine (`D:\Github\frames-rust`, no Docker): portable PostgreSQL 16.11 in
+  `C:\Users\Kushal\tools\pgsql` (data `C:\Users\Kushal\tools\pgdata`, user/password/db `frames`, port 5432) instead of
+  `docker compose`. `.env` copied from the example; both web apps and the API built; API running on :3000, migrations
+  applied to the new empty database. No code changed; seeds not run.
+- **2026-12-04:** Vercel: draft `vercel.json` only (three services, public rewrites, no bindings: the web apps call the
+  API from the browser on the same domain). No app code changed, nothing deployed. Waiting for the user: service names
+  and paths, how to run the API (Vercel Rust function, container, or elsewhere), hosted Postgres, map tiles provider.
+- **2026-12-04:** Vercel build failed: Rust service needs an `entrypoint`. Set it to `src/main.rs` (a guess; Vercel's docs
+  don't say the format). `main.rs` now runs the same router through `vercel_runtime` (axum layer) when `VERCEL` is set, and
+  skips the hourly media sweep there; sqlx gained `tls-rustls` for hosted Postgres. Local server unchanged. 37 api tests,
+  fmt, clippy pass. Not committed or pushed yet. Still needed on Vercel: a hosted `DATABASE_URL`; uploads over 4.5 MB fail.
+- **2026-12-04:** Vercel web apps: services now point at `web/editor` and `web/player` (no Cargo.toml there, so Vercel
+  doesn't treat them as Rust functions); `web/build.sh` builds the crate with trunk into that folder. Fixed for Vercel's
+  image: trunk goes in `~/.local/bin`, and the toolchain install retries when the two builds collide. Player build checked
+  locally; the user pushes.
+- **2026-12-04:** Vercel: trunk's gnu build needs glibc 2.35 (Vercel has older); `web/build.sh` now downloads the static musl build.
+- **2026-12-05:** Vercel, not pushed (user said don't push): API runs as a plain server on `$PORT` (Vercel's builder runs a
+  binary without `vercel_runtime` as a standalone server), `vercel_runtime` removed, reqwest on rustls (no OpenSSL). Faster
+  builds: compiled output goes to `.vercel/cache` (kept between successful builds; API via `crates/frames-api/.cargo/config.toml`,
+  web apps via `web/build.sh`), incremental release builds there; each web app gets its own toolchain and trunk folder (the
+  parallel builds collided: "text file busy", exit 126). Code split not needed: already 5 crates. 37 api tests, fmt, clippy pass.
 - **2026-12-05:** deleted the `review/` screenshots (186 JPGs) at the user's request; older entries still mention them. Not committed.
 - **2026-12-05:** exported the dev database for Neon (read only): `db_backup.dump` and `db_backup.sql` (both ignored by git) and
   `DB_RESTORE.md`. Not restored anywhere. The app needs a TLS feature on `sqlx` (root `Cargo.toml`) before it can use Neon; not
@@ -488,3 +509,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-05:** added `tls-rustls-ring-webpki` to `sqlx` (not committed). Both dumps restored into a temporary postgres:16 container
   and matched row counts and media bytes; `DB_RESTORE.md` updated. TLS not tried against Neon. The container `frames-restore-test`
   is for the user to remove.
+- **2026-12-05:** merged the remote Vercel work: conflicts in `.gitignore`, `Cargo.toml`, `Cargo.lock`, `PROGRESS.md` resolved
+  (both sides kept; `sqlx` keeps `tls-rustls-ring-webpki`). The user commits.

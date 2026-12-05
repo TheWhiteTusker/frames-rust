@@ -100,22 +100,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(other) => return Err(format!("unknown command {other}").into()),
     }
 
+    // On Vercel (which sets VERCEL) the server only runs while requests come in, so the hourly
+    // sweep is left out there.
+    let on_vercel = std::env::var_os("VERCEL").is_some();
+
     // Unused media is removed now and then every hour.
     let sweep_pool = pool.clone();
-    tokio::spawn(async move {
-        let mut hourly = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
-        loop {
-            hourly.tick().await;
-            match media_refs::sweep(&sweep_pool).await {
-                Ok(gone) => {
-                    for (id, name) in gone {
-                        tracing::info!("removed unused media {id} ({name})");
+    if !on_vercel {
+        tokio::spawn(async move {
+            let mut hourly = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+            loop {
+                hourly.tick().await;
+                match media_refs::sweep(&sweep_pool).await {
+                    Ok(gone) => {
+                        for (id, name) in gone {
+                            tracing::info!("removed unused media {id} ({name})");
+                        }
                     }
+                    Err(e) => tracing::warn!("could not remove unused media: {e}"),
                 }
-                Err(e) => tracing::warn!("could not remove unused media: {e}"),
             }
-        }
-    });
+        });
+    }
 
     // /play/{slug} serves the player app for any slug; the app fetches /api/play/{slug} itself.
     let player_dist: PathBuf = std::env::var("PLAYER_DIST")
@@ -138,7 +144,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .fallback_service(editor)
         .layer(TraceLayer::new_for_http());
 
-    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    // BIND_ADDR (from .env) locally; hosts such as Vercel instead give the port to listen on in PORT.
+    let addr = std::env::var("BIND_ADDR")
+        .ok()
+        .or_else(|| std::env::var("PORT").ok().map(|p| format!("0.0.0.0:{p}")))
+        .unwrap_or_else(|| "127.0.0.1:3000".into());
     tracing::info!("listening on http://{addr}");
     axum::serve(tokio::net::TcpListener::bind(&addr).await?, app).await?;
     Ok(())

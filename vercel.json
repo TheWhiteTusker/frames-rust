@@ -1,0 +1,29 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "frames-api": {
+      "root": "crates/frames-api",
+      "runtime": "rust",
+      "entrypoint": "src/main.rs"
+    },
+    "frames-editor": {
+      "root": "web/editor",
+      "buildCommand": "sh build.sh",
+      "outputDirectory": "dist",
+      "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+    },
+    "frames-player": {
+      "root": "web/player",
+      "buildCommand": "sh build.sh",
+      "outputDirectory": "dist",
+      "rewrites": [{ "source": "/play/(.*)", "destination": "/play/index.html" }]
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "frames-api" } },
+    { "source": "/media/(.*)", "destination": { "service": "frames-api" } },
+    { "source": "/maps/(.*)", "destination": { "service": "frames-api" } },
+    { "source": "/play/(.*)", "destination": { "service": "frames-player" } },
+    { "source": "/(.*)", "destination": { "service": "frames-editor" } }
+  ]
+}
