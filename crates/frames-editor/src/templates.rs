@@ -2,6 +2,7 @@
 //! wizard. Every thumbnail is drawn live, in the template's own brand unless another is chosen to
 //! preview in, and at the size chosen above it.
 
+use crate::editor::PreviewFrame;
 use crate::{
     api::{self, BrandItem, TemplateItem, ThemeItem},
     dialogs::Modal,
@@ -9,8 +10,10 @@ use crate::{
     pickers::BrandOptions,
     wizard::{presets::PRESETS, preview::themed},
 };
+use frames_core::Interaction;
 use frames_core::{DesignFrame, InteractiveFrame, MainType, MainView, Theme};
-use frames_render::{DesignStill, MediaKinds, Still};
+use frames_render::{DesignStill, MediaKinds, Still, STEP_NEXT, STEP_PREVIOUS};
+use leptos::wasm_bindgen::JsCast;
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use uuid::Uuid;
@@ -397,7 +400,37 @@ pub(crate) fn UseDialog(
     }
 }
 
-/// A large preview, with next and previous through the templates.
+/// Hands a template, as it is drawn here, to the player. False if it can't be played.
+fn leave_draft(item: &TemplateItem, theme: Theme, size: (u32, u32)) -> bool {
+    let Some(main) = main_of(item).filter(|_| item.kind != "design") else {
+        return false;
+    };
+    let mut frame = restyled(item, main, size, theme);
+    // Looked through by hand: no auto-play and no welcome loop.
+    frame.interaction = Interaction::Touch;
+    frame.idle.off = true;
+    let body = serde_json::json!({ "name": item.name, "kind": "interactive", "content": frame });
+    web_sys::window()
+        .and_then(|w| w.session_storage().ok().flatten())
+        .is_some_and(|s| s.set_item("frames-draft", &body.to_string()).is_ok())
+}
+
+/// Asks the player inside the preview to move a screen.
+fn step_player(message: &str) {
+    let player = document()
+        .query_selector(".fx-tpl-preview iframe")
+        .ok()
+        .flatten()
+        .and_then(|f| f.dyn_into::<web_sys::HtmlIFrameElement>().ok())
+        .and_then(|f| f.content_window());
+    if let Some(player) = player {
+        let origin = web_sys::window().and_then(|w| w.location().origin().ok());
+        let _ = player.post_message(&message.into(), &origin.unwrap_or_else(|| "/".into()));
+    }
+}
+
+/// A large preview of one template, running as on a screen: tapping a section opens it, and
+/// Previous and Next move through its screens.
 #[component]
 pub(crate) fn PreviewModal(
     items: Signal<Vec<TemplateItem>>,
@@ -407,36 +440,34 @@ pub(crate) fn PreviewModal(
     on_use: Callback<TemplateItem>,
     on_close: Callback<()>,
 ) -> impl IntoView {
-    let at = RwSignal::new(start);
-    let count = move || items.with(Vec::len).max(1);
-    let current = move || items.with(|l| l.get(at.get()).cloned());
-    let step = move |delta: isize| {
-        at.update(|a| *a = (*a as isize + delta).rem_euclid(count() as isize) as usize)
-    };
+    // Fixed for as long as the popup is open.
+    let chosen = items.with_untracked(|l| l.get(start).cloned());
+    let name = chosen.as_ref().map(|t| t.name.clone()).unwrap_or_default();
+    let stage = chosen.clone().map(|t| {
+        let theme = looks.with_untracked(|l| l.of(&t));
+        let size = size.get_untracked();
+        if leave_draft(&t, theme.clone(), size) {
+            view! { <PreviewFrame slug="draft".to_string() on_close /> }.into_any()
+        } else {
+            view! { <TemplatePlayer item=t theme size /> }.into_any()
+        }
+    });
     view! {
         <Modal title="Preview" on_close>
-            <div class="fx-tpl-preview">
-                {move || {
-                    current()
-                        .map(|t| {
-                            let theme = looks.with(|l| l.of(&t));
-                            view! { <TemplatePlayer item=t theme size=size.get() /> }
-                        })
-                }}
-            </div>
+            <div class="fx-tpl-preview">{stage}</div>
             <div class="fx-tpl-preview-bar">
-                <crate::ui::Button attr:aria-label="Previous template" on:click=move |_| step(-1)>
+                <crate::ui::Button attr:aria-label="Previous screen" on:click=move |_| step_player(STEP_PREVIOUS)>
                     "‹ Previous"
                 </crate::ui::Button>
-                <strong>{move || current().map(|t| t.name).unwrap_or_default()}</strong>
-                <crate::ui::Button attr:aria-label="Next template" on:click=move |_| step(1)>
+                <strong>{name}</strong>
+                <crate::ui::Button attr:aria-label="Next screen" on:click=move |_| step_player(STEP_NEXT)>
                     "Next ›"
                 </crate::ui::Button>
                 <span class="fx-bar-spacer"></span>
                 <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>"Close"</crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary
                     on:click=move |_| {
-                        if let Some(t) = current() {
+                        if let Some(t) = chosen.clone() {
                             on_use.run(t);
                         }
                     }

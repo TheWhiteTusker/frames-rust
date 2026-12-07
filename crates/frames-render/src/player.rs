@@ -92,6 +92,10 @@ fn without_welcome(mut steps: Vec<Step>, welcome: bool) -> Vec<Step> {
     steps
 }
 
+/// Sent to the player's window by a page showing it, to move to the next or previous screen.
+pub const STEP_NEXT: &str = "frames:next";
+pub const STEP_PREVIOUS: &str = "frames:previous";
+
 /// Plays an interactive frame: welcome loop, then the main view, then an item's detail. After a
 /// set time with no input it returns to the welcome loop. Touch, Auto-play and Remote differ only
 /// in how people (or nobody) move through it.
@@ -295,6 +299,49 @@ pub fn Player(
         attach.set(None);
         screen.set(Screen::Main);
     });
+
+    // A page showing this player inside it (the template preview) moves through the screens:
+    // the main view, then each section's own.
+    {
+        let count = items.len();
+        let in_place = matches!(
+            look.style,
+            frames_core::ShowcaseStyle::Strips | frames_core::ShowcaseStyle::Folders
+        ) && !is_timeline;
+        let no_details = matches!(
+            look.kind,
+            frames_core::ShowKind::Feedback | frames_core::ShowKind::Welcome
+        );
+        let sections = if no_details { 0 } else { count };
+        window_event_listener(leptos::ev::message, move |e| {
+            let delta: isize = match e.data().as_string().as_deref() {
+                Some(STEP_NEXT) => 1,
+                Some(STEP_PREVIOUS) => -1,
+                _ => return,
+            };
+            quiet_secs.set(0);
+            // 0 is the main view; n is the nth section.
+            let at = match (screen.get_untracked(), shows.open.get_untracked()) {
+                (Screen::Detail(ix), _) => ix + 1,
+                (Screen::Main, Some(ix)) => ix + 1,
+                _ => 0,
+            };
+            let to = (at as isize + delta).rem_euclid(sections as isize + 1) as usize;
+            attach.set(None);
+            shows.attach.set(None);
+            match to.checked_sub(1) {
+                None => {
+                    shows.open.set(None);
+                    screen.set(Screen::Main);
+                }
+                Some(ix) if in_place => {
+                    screen.set(Screen::Main);
+                    shows.open.set(Some(ix));
+                }
+                Some(ix) => go(Screen::Detail(ix)),
+            }
+        });
+    }
 
     // Remote: arrows move focus, OK (Enter) activates the focused button, Back goes up a level.
     let back = move || {

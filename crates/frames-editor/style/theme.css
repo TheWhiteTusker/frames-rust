@@ -78,6 +78,7 @@
   --card-radius: var(--radius-md);
   --home-card-min: 14.5rem;         /* about 6 across on a wide screen */
   --home-thumb-height: 10rem;
+  --home-card-height: 23.5rem;      /* template and frame cards */
   --home-type-width: 15rem;
 
   /* Scale the whole UI (everything is in rem): 1 = normal. */

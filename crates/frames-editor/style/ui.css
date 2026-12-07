@@ -294,3 +294,5 @@ a.fx-card:hover, button.fx-card:hover, .fx-card:has(.fx-card-link):hover { backg
 /* Small pictures of a screen show none. */
 .fx-strip-thumb * { scrollbar-width: none; }
 .fx-strip-thumb *::-webkit-scrollbar { display: none; }
+
+.fx-tpl-preview { position: relative; }

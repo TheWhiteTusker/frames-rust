@@ -11,6 +11,7 @@ gloo-net.workspace = true
 console_error_panic_hook.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+web-sys.workspace = true
 
 [lints]
 workspace = true

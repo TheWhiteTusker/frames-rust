@@ -33,7 +33,15 @@ enum Load {
     },
 }
 
-/// The slug in `/play/{slug}`. The editor previews a template as `template:{id}`.
+/// The frame the editor left for `/play/draft` to show: a template in the brand and size chosen.
+fn draft() -> Option<PlayResponse> {
+    let store = web_sys::window()?.session_storage().ok()??;
+    let text = store.get_item("frames-draft").ok()??;
+    serde_json::from_str(&text).ok()
+}
+
+/// The slug in `/play/{slug}`. The editor previews a template as `template:{id}`, and a template
+/// with its chosen look as `draft`.
 fn slug_from_url() -> Option<String> {
     let path = leptos::web_sys::window()?.location().pathname().ok()?;
     let slug = path.strip_prefix("/play/")?.trim_matches('/');
@@ -45,20 +53,23 @@ async fn load(slug: &str) -> Result<Load, String> {
         Some(id) => format!("/api/templates/{id}"),
         None => format!("/api/play/{slug}"),
     };
-    let resp = Request::get(&url)
-        .send()
-        .await
-        .map_err(|e| format!("Could not reach the server: {e}"))?;
-    if resp.status() == 404 {
-        return Err(format!("No frame called \"{slug}\"."));
-    }
-    if !resp.ok() {
-        return Err(format!("Server error {}.", resp.status()));
-    }
-    let play: PlayResponse = resp
-        .json()
-        .await
-        .map_err(|e| format!("Unreadable frame: {e}"))?;
+    let play: PlayResponse = if slug == "draft" {
+        draft().ok_or_else(|| "Nothing to preview.".to_string())?
+    } else {
+        let resp = Request::get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("Could not reach the server: {e}"))?;
+        if resp.status() == 404 {
+            return Err(format!("No frame called \"{slug}\"."));
+        }
+        if !resp.ok() {
+            return Err(format!("Server error {}.", resp.status()));
+        }
+        resp.json()
+            .await
+            .map_err(|e| format!("Unreadable frame: {e}"))?
+    };
     let design = play.kind == FrameKind::Design;
     let (frame, design_frame) = if design {
         let d: DesignFrame =

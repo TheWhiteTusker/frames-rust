@@ -11,13 +11,12 @@
 .fx-home-title { margin: 0; font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: var(--text-page); }
 .fx-home-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
-/* One row of type cards; it scrolls sideways when they don't fit. */
-.fx-home-row { display: flex; gap: var(--space-4); overflow-x: auto; padding: 2px 2px var(--space-3); }
+/* Type cards sit in the same columns as the frame cards, at the same size. */
+.fx-home-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); }
+.fx-home .fx-home-type, .fx-home .fx-card { min-height: var(--home-card-height); }
 .fx-home-type {
   display: flex;
-  flex: 1 0 var(--home-type-width);
   flex-direction: column;
-  max-width: calc(var(--home-type-width) * 1.4);
   gap: var(--space-1);
   padding: var(--space-3);
   border: 1px solid var(--border);
@@ -29,7 +28,7 @@
 }
 button.fx-home-type { cursor: pointer; transition: background var(--transition), border-color var(--transition); }
 button.fx-home-type:hover { border-color: var(--accent); background: var(--surface-hover); }
-.fx-home-type-thumb { display: block; position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; pointer-events: none; }
+.fx-home-type-thumb { display: block; position: relative; width: 100%; height: var(--thumb-height); border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; pointer-events: none; }
 .fx-home-type-name { margin-top: var(--space-2); font-size: var(--text-card); font-weight: 600; }
 .fx-home-type-count { color: var(--text-muted); font-size: var(--text-caption); }
 

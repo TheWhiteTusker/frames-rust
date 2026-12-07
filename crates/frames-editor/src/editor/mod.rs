@@ -8,6 +8,7 @@ mod map_dialog;
 mod marker;
 mod model;
 mod overlays;
+pub(crate) use overlays::PreviewFrame;
 mod pad;
 mod props;
 mod rail;

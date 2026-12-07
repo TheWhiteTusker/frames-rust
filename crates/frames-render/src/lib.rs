@@ -42,6 +42,7 @@ pub use items::layout_of;
 pub use layer::Box4;
 pub use media::{api_url, media_url, MediaKinds, SmallPictures};
 pub use player::Player;
+pub use player::{STEP_NEXT, STEP_PREVIOUS};
 pub use stage::{theme_vars, Stage};
 pub use still::{Still, StillScreen, Styles};
 pub use timeline::layout as timeline_layout;
