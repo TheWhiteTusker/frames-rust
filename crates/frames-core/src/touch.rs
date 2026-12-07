@@ -7,6 +7,8 @@ pub const LABEL_MAX: usize = 30;
 pub const BODY_MAX: usize = 300;
 pub const CAPTION_MAX: usize = 120;
 pub const MEDIA_MAX: usize = 10;
+/// The smallest and largest marker, in pixels on a screen 1080 px on its short side.
+pub const TOUCH_PX: (u16, u16) = (16, 96);
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -62,6 +64,9 @@ pub struct Touch {
     /// A bundled icon, for the Icon style.
     pub icon: String,
     pub marker: TouchSize,
+    /// A size in pixels chosen on the slider; it is used instead of `marker`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub across: Option<u16>,
     pub ink: Ink,
     /// Its place in the order the screen's touchpoints were added.
     pub order: u32,
@@ -77,6 +82,9 @@ pub struct Touch {
 impl Touch {
     /// Across, in pixels on a screen 1080 px on its short side.
     pub fn px(&self) -> f64 {
+        if let Some(across) = self.across {
+            return f64::from(across);
+        }
         match self.marker {
             TouchSize::Xs => 20.0,
             TouchSize::S => 28.0,
@@ -97,6 +105,7 @@ impl Touch {
                 s.truncate(at);
             }
         };
+        self.across = self.across.map(|a| a.clamp(TOUCH_PX.0, TOUCH_PX.1));
         cut(&mut self.label, LABEL_MAX);
         cut(&mut self.body, BODY_MAX);
         self.media.truncate(MEDIA_MAX);

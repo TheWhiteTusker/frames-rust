@@ -179,6 +179,9 @@ struct State {
     /// Where each slider's picture is drawn.
     pics: RwSignal<Vec<(Uuid, [f32; 4])>>,
     touch_drag: StoredValue<Option<slider::TouchDrag>>,
+    /// Where a dragged touchpoint is now, on its picture (0 to 1), and the size on the slider.
+    touch_at: RwSignal<Option<(Uuid, f32, f32)>>,
+    sizing: RwSignal<Option<(Uuid, u16)>>,
     /// The map dialog: the slider, and which item (none adds one).
     mapping: RwSignal<Option<(Uuid, Option<usize>)>>,
 }
@@ -781,6 +784,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         placing: RwSignal::new(false),
         pics: RwSignal::new(Vec::new()),
         touch_drag: StoredValue::new(None),
+        touch_at: RwSignal::new(None),
+        sizing: RwSignal::new(None),
         mapping: RwSignal::new(None),
     };
     state.keep();
@@ -833,6 +838,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         on_cleanup(move || timer.clear());
     }
     let moves = window_event_listener(ev::pointermove, move |e| {
+        slider::pointer_moved(state, &e);
         canvas::pointer_moved(state, &e);
         cards::pointer_moved(state, &e);
     });

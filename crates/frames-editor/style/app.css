@@ -768,7 +768,7 @@
 .fx-tool-end{justify-content:flex-end}
 .fx-tool-group{display:inline-flex;gap:2px}
 .fx-menu > button.fx-checked{background:var(--surface-hover);font-weight:600}
-.fx-count{margin:0;text-align:right}
+.fx-limit{margin:0;text-align:right}
 .fx-slide-handle{display:inline-flex;align-self:flex-start;cursor:grab}
 .fx-touch-icons{max-height:14rem;grid-auto-rows:48px}
 .fx-touch-icons .on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}

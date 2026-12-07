@@ -2,7 +2,7 @@
 //! a slider's item or one placed on a slide. The right panel also holds the media library.
 
 use super::{
-    tools::{choice, swatches, toggle},
+    tools::{choice, swatches},
     Pick, State,
 };
 use crate::{
@@ -14,11 +14,11 @@ use crate::{
     ui,
 };
 use frames_core::{
-    add_touch, move_touch, Ink, LayerItem, LayerKind, MapView, MediaId, SlideElement, SlideKind,
-    SliderItem, Touch, TouchSize, TouchStyle, ICON_IDS, ITEM_CAPTION_MAX, ITEM_TITLE_MAX,
-    MEDIA_MAX,
+    add_touch, move_touch, number_among, touches as touch_kinds, Ink, LayerItem, LayerKind,
+    MapView, MediaId, SlideElement, SlideKind, SliderItem, Touch, TouchStyle, ICON_IDS,
+    ITEM_CAPTION_MAX, ITEM_TITLE_MAX, MEDIA_MAX, TOUCH_PX,
 };
-use frames_render::MediaKinds;
+use frames_render::{MediaKinds, TouchMark};
 use leptos::{prelude::*, web_sys};
 use uuid::Uuid;
 
@@ -28,7 +28,6 @@ use uuid::Uuid;
 pub(super) struct TouchDrag {
     touch: Uuid,
     picture: [f32; 4],
-    slide: [f64; 4],
     from: (i32, i32),
 }
 
@@ -176,20 +175,42 @@ fn on_picture(slide: [f64; 4], picture: [f32; 4], point: (f64, f64)) -> (f32, f3
     )
 }
 
+/// Where the pointer has taken the dragged touchpoint, once it has really moved.
+fn dragged_to(drag: &TouchDrag, e: &web_sys::PointerEvent) -> Option<(f32, f32)> {
+    let moved = (e.client_x() - drag.from.0).abs() > 3 || (e.client_y() - drag.from.1).abs() > 3;
+    // The slide is measured again: opening the panel may have resized it.
+    let (x, y) = on_picture(
+        slide_box()?,
+        drag.picture,
+        (e.client_x().into(), e.client_y().into()),
+    );
+    moved.then_some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)))
+}
+
+/// The marker goes with the pointer.
+pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
+    let Some(drag) = state.touch_drag.try_get_value().flatten() else {
+        return;
+    };
+    if let Some((x, y)) = dragged_to(&drag, e) {
+        state.touch_at.set(Some((drag.touch, x, y)));
+    }
+}
+
 pub(super) fn pointer_up(state: State, e: &web_sys::PointerEvent) {
     let Some(drag) = state.touch_drag.try_update_value(Option::take).flatten() else {
         return;
     };
-    let moved = (e.client_x() - drag.from.0).abs() > 3 || (e.client_y() - drag.from.1).abs() > 3;
-    let Some((host, _)) = state.touch_host().filter(|_| moved) else {
-        return;
-    };
-    let (x, y) = on_picture(
-        drag.slide,
-        drag.picture,
-        (e.client_x().into(), e.client_y().into()),
-    );
-    state.change_touches(host, |touches, _| move_touch(touches, drag.touch, x, y));
+    if let (Some((host, _)), Some((x, y))) = (state.touch_host(), dragged_to(&drag, e)) {
+        state.change_touches(host, |touches, _| move_touch(touches, drag.touch, x, y));
+    }
+    state.touch_at.set(None);
+}
+
+/// A touchpoint's marker as the screen draws it, `px` across on a 1080 screen.
+fn mark(state: State, touch: Touch, number: usize) -> impl IntoView {
+    let theme = state.deck.with_untracked(|d| d.theme.clone());
+    view! { <TouchMark touch number theme unit=1.0 /> }
 }
 
 /// The touchpoints of the selected picture as handles; and, while placing one, a crosshair with a
@@ -214,42 +235,59 @@ pub(super) fn over(state: State) -> impl IntoView {
             .pics
             .with(|p| p.iter().find(|p| p.0 == host).map(|p| p.1))?;
         let [px, py, pw, ph] = picture;
+        // The slide's own markers give way to the handles, which draw the same thing.
+        let hidden = touches
+            .iter()
+            .map(|t| format!(".sd-stage [data-touch=\"{}\"]{{visibility:hidden}}", t.id))
+            .collect::<String>();
         let handles = touches
             .iter()
-            .enumerate()
-            .map(|(n, t)| {
+            .filter_map(|t| match &t.kind {
+                LayerKind::Touch(kind) => Some((t, kind.as_ref().clone())),
+                _ => None,
+            })
+            .map(|(t, kind)| {
                 let id = t.id;
-                let at = format!(
-                    "left:{}%;top:{}%",
-                    px + pw * t.x / 100.0,
-                    py + ph * t.y / 100.0
-                );
+                let (x, y) = (t.x / 100.0, t.y / 100.0);
+                let number = number_among(touch_kinds(&touches), &kind);
+                let across = kind.px();
+                let place = move || {
+                    let (x, y) = state
+                        .touch_at
+                        .get()
+                        .filter(|d| d.0 == id)
+                        .map_or((x, y), |d| (d.1, d.2));
+                    let across = state
+                        .sizing
+                        .get()
+                        .filter(|d| d.0 == id)
+                        .map_or(across, |d| f64::from(d.1));
+                    format!("left:{}%;top:{}%;--tp-n:{across}", px + pw * x, py + ph * y)
+                };
                 view! {
                     <button
                         type="button"
                         class="sd-touch"
                         class:on=move || state.touch.get() == Some(id)
-                        style=at
+                        style=place
                         title="Touchpoint: drag to move"
+                        aria-label="Touchpoint"
                         on:pointerdown=move |e| {
                             e.stop_propagation();
                             e.prevent_default();
                             state.touch.set(Some(id));
-                            if let Some(slide) = slide_box() {
-                                state
-                                    .touch_drag
-                                    .set_value(
-                                        Some(TouchDrag {
-                                            touch: id,
-                                            picture,
-                                            slide,
-                                            from: (e.client_x(), e.client_y()),
-                                        }),
-                                    );
-                            }
+                            state
+                                .touch_drag
+                                .set_value(
+                                    Some(TouchDrag {
+                                        touch: id,
+                                        picture,
+                                        from: (e.client_x(), e.client_y()),
+                                    }),
+                                );
                         }
                     >
-                        {n + 1}
+                        {mark(state, kind, number)}
                     </button>
                 }
             })
@@ -288,13 +326,20 @@ pub(super) fn over(state: State) -> impl IntoView {
                             .get()
                             .map(|(x, y)| {
                                 let at = format!("left:{}%;top:{}%", px + pw * x, py + ph * y);
-                                view! { <span class="sd-touch sd-ghost" style=at></span> }
+                                let new = Touch::default();
+                                let at = format!("{at};--tp-n:{}", new.px());
+                                view! {
+                                    <span class="sd-touch sd-ghost" style=at>
+                                        {mark(state, new, 1)}
+                                    </span>
+                                }
                             })
                     }}
                 </div>
             }
         });
         Some(view! {
+            <style>{hidden}</style>
             {handles}
             {placing}
         })
@@ -353,25 +398,74 @@ pub(super) fn touch_tools(state: State, host: Uuid) -> Option<AnyView> {
     } else {
         t.ink
     };
-    let show = t.show_label;
-    Some(view! {
-                {choice("Style", STYLES.to_vec(), t.style, move |s| set(Box::new(move |t| t.style = s)))}
-                {icon}
-                {choice(
-                    "Size",
-                    vec![
-                        (TouchSize::Xs, "XS"),
-                        (TouchSize::S, "S"),
-                        (TouchSize::M, "M"),
-                        (TouchSize::L, "L"),
-                    ],
-                    t.marker,
-                    move |s| set(Box::new(move |t| t.marker = s)),
-                )}
-                {swatches("Colour", inks, ink, None, move |i| set(Box::new(move |t| t.ink = i)))}
-                {toggle("Show label", show, move || set(Box::new(move |t| t.show_label = !show)))}
+    let kinds = STYLES
+        .iter()
+        .map(|&(style, words)| {
+            let sample = Touch {
+                style,
+                icon: t.icon.clone(),
+                ink: t.ink,
+                ..Touch::default()
+            };
+            let on = style == t.style;
+            view! {
+                <button
+                    type="button"
+                    class="fx-btn fx-btn-sm sd-kind"
+                    class:on=on
+                    aria-pressed=on.to_string()
+                    title=words
+                    aria-label=words
+                    on:click=move |_| set(Box::new(move |t| t.style = style))
+                >
+                    {mark(state, sample, 1)}
+                </button>
             }
-            .into_any())
+        })
+        .collect_view();
+    let across = t.px() as u16;
+    let shown = move || {
+        state
+            .sizing
+            .get()
+            .filter(|s| s.0 == id)
+            .map_or(across, |s| s.1)
+    };
+    let size = view! {
+        <label class="sd-tool sd-size">
+            "Size"
+            <span>
+                <input
+                    type="range"
+                    min=TOUCH_PX.0.to_string()
+                    max=TOUCH_PX.1.to_string()
+                    prop:value=across.to_string()
+                    on:input=move |e| {
+                        if let Ok(to) = event_target_value(&e).parse() {
+                            state.sizing.set(Some((id, to)));
+                        }
+                    }
+                    // Kept once, when the slider is let go.
+                    on:change=move |e| {
+                        state.sizing.set(None);
+                        if let Ok(to) = event_target_value(&e).parse() {
+                            set(Box::new(move |t| t.across = Some(to)));
+                        }
+                    }
+                />
+                <small>{move || format!("{} px", shown())}</small>
+            </span>
+        </label>
+    };
+    Some(
+        view! {
+            <span class="sd-tool">"Type" {kinds}</span>
+            {icon}
+            {size}
+            {swatches("Colour", inks, ink, None, move |i| set(Box::new(move |t| t.ink = i)))}
+        }
+        .into_any(),
+    )
 }
 
 /// The toolbar of a selected slider: its shown item, or the selected touchpoint.
@@ -676,6 +770,7 @@ fn touch_panel(
                 size
                 kinds
                 look=false
+                label_first=true
                 screen=false
             />
             <ui::Button small=true on:click=move |_| state.remove_touch()>"Delete touchpoint"</ui::Button>

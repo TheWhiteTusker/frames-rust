@@ -628,6 +628,8 @@ pub(crate) fn Layer(
                 <div
                     class="ly-item"
                     class:ly-touch=is_touch
+                    // So the editor can draw its own over it.
+                    data-touch=is_touch.then(|| id.to_string())
                     data-pin=(!is_touch).then(|| format!("layer:{id}"))
                     class:ly-editable=edit.is_some()
                     class:ly-selected=selected

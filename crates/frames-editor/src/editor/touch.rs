@@ -22,7 +22,7 @@ const STYLES: [(&str, &str, TouchStyle); 6] = [
 
 /// "12 / 30" under a box with a limit.
 fn counter(words: impl Fn() -> String + Send + 'static, max: usize) -> impl IntoView {
-    view! { <p class="fx-hint fx-count">{move || format!("{} / {max}", words().chars().count())}</p> }
+    view! { <p class="fx-hint fx-limit">{move || format!("{} / {max}", words().chars().count())}</p> }
 }
 
 /// A slide's picture: a video's first frame, a map's saved picture, and an icon (never a broken
@@ -70,6 +70,9 @@ pub fn TouchSettings(
     /// It can also sit on the screen itself, pinned to nothing.
     #[prop(default = true)]
     screen: bool,
+    /// The label and "Show label" come first.
+    #[prop(optional)]
+    label_first: bool,
 ) -> impl IntoView {
     let change = move |key: &'static str, f: &dyn Fn(&mut Touch)| {
         if let Some(mut t) = value.get_untracked() {
@@ -302,7 +305,28 @@ pub fn TouchSettings(
         }
     };
 
+    let label_group = move |check: bool| {
+        view! {
+            <div class="fx-props-group">
+                <Text
+                    label="Label"
+                    value=Signal::derive(label)
+                    on_set=Callback::new(move |v: String| change("touch_label", &|t| t.label = v.clone()))
+                />
+                {counter(label, LABEL_MAX)}
+                {check.then(|| view! {
+                    <Check
+                        label="Show label"
+                        checked=Signal::derive(move || now().show_label)
+                        on_set=Callback::new(move |on| change("", &|t| t.show_label = on))
+                    />
+                })}
+            </div>
+        }
+    };
+
     view! {
+        {label_first.then(|| label_group(true))}
         <h3 class="fx-props-sub">"Popup content"</h3>
         <div class="fx-props-group">
             <Text
@@ -317,21 +341,7 @@ pub fn TouchSettings(
             {add}
             {missing}
         </div>
-        <div class="fx-props-group">
-            <Text
-                label="Label"
-                value=Signal::derive(label)
-                on_set=Callback::new(move |v: String| change("touch_label", &|t| t.label = v.clone()))
-            />
-            {counter(label, LABEL_MAX)}
-            {look.then(|| view! {
-                <Check
-                    label="Show label"
-                    checked=Signal::derive(move || now().show_label)
-                    on_set=Callback::new(move |on| change("", &|t| t.show_label = on))
-                />
-            })}
-        </div>
+        {(!label_first).then(|| label_group(look))}
         {look.then(|| view! {
             <h3 class="fx-props-sub">"Look"</h3>
             <div class="fx-props-group">

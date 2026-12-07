@@ -664,3 +664,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
 - **2026-12-07:** new editor: button colour, shape and text size; the button fills its box; typing boxes copy the drawn
   look (slide text, buttons, card text). Core, render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
+- **2026-12-07:** new editor touchpoints: counters back inside the panel; label and "Show label" first in the panel; types as
+  picture buttons; size slider (16-96 px, new `Touch.across`); the real marker is shown and follows the pointer. Core, render,
+  editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
