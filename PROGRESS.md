@@ -598,3 +598,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   tests, fmt, clippy (native, wasm) pass; editor built. Not checked on screen.
 - **2026-12-07:** bigger home page cards (`theme.css`: column 19rem, picture 13rem, height 26.5rem). CSS only; editor built.
   Not checked on screen.
+- **2026-12-07:** home cards are only as tall as their content (no fixed height, no stretching to the row). CSS only; editor
+  built. Not checked on screen.

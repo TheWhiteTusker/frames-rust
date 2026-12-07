@@ -11,9 +11,8 @@
 .fx-home-title { margin: 0; font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: var(--text-page); }
 .fx-home-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
-/* Type cards sit in the same columns as the frame cards, at the same size. */
-.fx-home-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); }
-.fx-home .fx-home-type, .fx-home .fx-card { min-height: var(--home-card-height); }
+/* Type cards sit in the same columns as the frame cards. Every card is only as tall as what it says. */
+.fx-home-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }
 .fx-home-type {
   display: flex;
   flex-direction: column;
@@ -36,6 +35,6 @@ button.fx-home-type:hover { border-color: var(--accent); background: var(--surfa
 .fx-home-diy .fx-tpl-grid { display: flex; overflow-x: auto; padding-bottom: var(--space-3); }
 .fx-home-diy .fx-tpl { flex: 0 0 var(--home-type-width); border-radius: var(--card-radius); }
 
-.fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); }
+.fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }
 .fx-home .fx-card { border-radius: var(--card-radius); }
-.fx-home .fx-card-info { min-height: 6rem; }
+.fx-home .fx-card-info { min-height: 0; }
