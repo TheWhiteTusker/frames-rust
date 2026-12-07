@@ -15,7 +15,8 @@ use crate::{
     ui,
 };
 use frames_core::{
-    AlignTo, Deck, InteractiveFrame, LayerShape, Order, Slide, SlideElement, SlideKind, TextRole,
+    AlignTo, Deck, InteractiveFrame, LayerShape, Link, Order, Slide, SlideElement, SlideKind,
+    TextRole,
 };
 use frames_render::{MediaKinds, SlideStill};
 use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
@@ -126,6 +127,8 @@ struct State {
     draft: RwSignal<String>,
     clipboard: RwSignal<Vec<SlideElement>>,
     picking: RwSignal<Option<Pick>>,
+    /// The list of places the selected element can lead to is open.
+    linking: RwSignal<bool>,
     /// Where the right-click menu of the selection is open.
     context: RwSignal<Option<[f64; 3]>>,
     drag: StoredValue<Option<canvas::Drag>>,
@@ -295,6 +298,33 @@ impl State {
             }),
             Pick::Background => self.on_slide(|s| s.background = Some(media)),
         }
+    }
+
+    /// The one selected element, where it can have a link.
+    fn linkable(self) -> Option<SlideElement> {
+        let sel = self.sel.get_untracked();
+        let [id] = sel.as_slice() else { return None };
+        self.slide_now()?
+            .element(*id)
+            .filter(|e| e.can_link())
+            .cloned()
+    }
+
+    /// Opens the list of places, after the click or key that asked for it is done with.
+    fn open_links(self) {
+        if self.linkable().is_some() {
+            self.finish_typing();
+            set_timeout(move || self.linking.set(true), std::time::Duration::ZERO);
+        }
+    }
+
+    fn set_link(self, id: Uuid, link: Option<Link>) {
+        self.linking.set(false);
+        self.on_slide(|s| {
+            if let Some(e) = s.element_mut(id) {
+                e.link = link;
+            }
+        });
     }
 
     fn selected(self) -> bool {
@@ -521,7 +551,8 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                 {act(open, "Circle", true, move || state.insert_shape(LayerShape::Circle))}
                 {act(open, "Line", true, move || state.insert_shape(LayerShape::Line))}
                 {act(open, "Logo", logo, move || state.insert(SlideKind::Logo, 14.0, 9.0))}
-                {later(&["Table", "Icon", "QR", "Media slider", "Link"])}
+                {later(&["Table", "Icon", "QR", "Media slider"])}
+                {act(open, "Link (Ctrl+K)", state.linkable().is_some(), move || state.open_links())}
             }
             .into_any()
         }
@@ -590,6 +621,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         draft: RwSignal::new(String::new()),
         clipboard: RwSignal::new(Vec::new()),
         picking: RwSignal::new(None),
+        linking: RwSignal::new(false),
         context: RwSignal::new(None),
         drag: StoredValue::new(None),
         live: RwSignal::new(Vec::new()),
@@ -606,6 +638,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         shown.track();
         state.sel.set(Vec::new());
         state.typing.set(None);
+        state.linking.set(false);
     });
     let moves = window_event_listener(ev::pointermove, move |e| canvas::pointer_moved(state, &e));
     let ups = window_event_listener(ev::pointerup, move |_| canvas::pointer_up(state));
@@ -634,6 +667,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             || previewing.get_untracked()
             || menu.get_untracked().is_some()
             || state.picking.get_untracked().is_some()
+            || state.linking.get_untracked()
         {
             return;
         }
@@ -657,6 +691,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             (true, "d") if has => state.copy_here(),
             (true, "d") if on_list => state.duplicate(),
             (true, "g") => state.group(!e.shift_key()),
+            (true, "k") => state.open_links(),
             (false, "delete" | "backspace") if has => state.remove(),
             (false, "delete") if on_list => state.delete(),
             (false, "escape") if has => state.sel.set(Vec::new()),
@@ -830,6 +865,9 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     <div on:click=move |_| state.context.set(None)>
                         {clipboard_rows(state, shut)}
                         {order_rows(state, shut)}
+                        {act(shut, "Link (Ctrl+K)", state.linkable().is_some(), move || {
+                            state.open_links()
+                        })}
                     </div>
                 </ui::Menu>
             }

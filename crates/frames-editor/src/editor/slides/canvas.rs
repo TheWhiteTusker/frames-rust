@@ -283,6 +283,10 @@ pub(super) fn handles(state: State) -> impl IntoView {
                     })
                         };
                     let typed = (typing == Some(id)).then(|| typing_box(state, e));
+                    let linked = e.link.map(|link| {
+                        let to = state.deck.with_untracked(|d| d.link_name(link));
+                        view! { <span class="sd-linked" title=format!("Goes to: {to}")>"🔗"</span> }
+                    });
                     view! {
                         <div
                             class="sd-box"
@@ -307,6 +311,7 @@ pub(super) fn handles(state: State) -> impl IntoView {
                         >
                             {empty.map(|words| view! { <span class="sd-empty">{words}</span> })}
                             {typed}
+                        {linked}
                             {grips}
                         </div>
                     }

@@ -639,3 +639,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** new editor stage 4 (`/slides/{slug}`): select, move, resize with guides, type in place, toolbar, insert,
   clipboard, group, lock, arrange, align, right-click, shortcuts. Heading, subtitle, logo and welcome slides are now ordinary
   elements. Core, render, editor tests, fmt, clippy pass; both apps built. Not seen on screen. Next: stage 5 (links).
+- **2026-12-07:** new editor stage 5: links (toolbar, Insert, right-click, Ctrl+K; to a slide, Previous, Next, Back, remove).
+  "Create a linked slide?" moved to stage 6 with adding cards. Core, editor tests, fmt, clippy pass; editor built. Not seen on screen.

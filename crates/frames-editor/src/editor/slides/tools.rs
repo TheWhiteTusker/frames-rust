@@ -1,9 +1,10 @@
 //! The toolbar under the menus: how the selected thing looks, limited to the brand.
 
 use super::{Pick, State};
+use crate::ui;
 use frames_core::{
-    contrast_ratio, Align, FontRole, Ink, LayerShape, SlideElement, SlideKind, Spacing, TextSize,
-    TextStyle,
+    contrast_ratio, Align, FontRole, Ink, LayerShape, Link, SlideElement, SlideKind, Spacing,
+    TextSize, TextStyle,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -232,6 +233,61 @@ fn shape_tools(state: State, e: &SlideElement, shape: LayerShape, ink: Ink) -> i
     .into_any()
 }
 
+/// "Link" and the list under it.
+fn link_tool(state: State, e: &SlideElement) -> impl IntoView {
+    let (id, now) = (e.id, e.link);
+    let name = state.deck.with_untracked(|d| now.map(|l| d.link_name(l)));
+    let rows = move || {
+        let places = state.deck.with_untracked(|d| {
+            d.slides
+                .iter()
+                .map(|s| Link::Slide(s.id))
+                .chain([Link::Previous, Link::Next, Link::Back])
+                .map(|l| (Some(l), d.link_name(l)))
+                .chain(now.map(|_| (None, "Remove link".to_string())))
+                .collect::<Vec<_>>()
+        });
+        places
+            .into_iter()
+            .map(|(link, words)| {
+                view! {
+                    <button
+                        type="button"
+                        role="menuitem"
+                        class:on=link.is_some() && link == now
+                        on:click=move |_| state.set_link(id, link)
+                    >
+                        {words}
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+    view! {
+        <div class="fx-menu-wrap">
+            <button
+                type="button"
+                class="sd-tool"
+                class:on=now.is_some()
+                title="Link (Ctrl+K)"
+                aria-haspopup="menu"
+                on:click=move |_| state.linking.update(|l| *l = !*l)
+            >
+                "🔗 " {name.unwrap_or_else(|| "Link".to_string())}
+            </button>
+            {move || {
+                state
+                    .linking
+                    .get()
+                    .then(|| {
+                        let close = Callback::new(move |()| state.linking.set(false));
+                        view! { <ui::Menu on_close=close>{rows()}</ui::Menu> }
+                    })
+            }}
+        </div>
+    }
+}
+
 pub(super) fn toolbar(state: State) -> impl IntoView {
     move || {
         let Some(slide) = state.slide() else {
@@ -271,11 +327,17 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
             [one] => *one,
             many => return format!("{} selected", many.len()).into_any(),
         };
-        match &e.kind {
+        let looks = match &e.kind {
             SlideKind::Text { style, .. } => text_tools(state, e, *style).into_any(),
             SlideKind::Image { .. } | SlideKind::Logo => picture_tools(state, e).into_any(),
             SlideKind::Shape { shape, ink } => shape_tools(state, e, *shape, *ink).into_any(),
             _ => ().into_any(),
+        };
+        let link = e.can_link().then(|| link_tool(state, e));
+        view! {
+            {looks}
+            {link}
         }
+        .into_any()
     }
 }

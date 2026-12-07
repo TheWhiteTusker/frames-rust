@@ -1,6 +1,6 @@
 //! Editing what is on a slide. Elements later in the list are in front.
 
-use crate::{LayerShape, Slide, SlideElement, SlideKind, Theme};
+use crate::{Deck, LayerShape, Link, Slide, SlideElement, SlideKind, Theme};
 use uuid::Uuid;
 
 /// What sits over a slide's background picture is on something dark.
@@ -39,6 +39,15 @@ impl SlideElement {
         self.y = y.clamp(2.0 - self.h, 98.0);
     }
 
+    /// Whether tapping it can lead somewhere. A line, a smart block and a slider cannot.
+    pub fn can_link(&self) -> bool {
+        match &self.kind {
+            SlideKind::Shape { shape, .. } => *shape != LayerShape::Line,
+            SlideKind::Block(_) | SlideKind::Slider { .. } | SlideKind::Qr { .. } => false,
+            _ => true,
+        }
+    }
+
     /// The longest text it takes.
     pub fn text_limit(&self) -> Option<usize> {
         use crate::TextRole;
@@ -52,6 +61,21 @@ impl SlideElement {
             }),
             SlideKind::Button { .. } => Some(24),
             _ => None,
+        }
+    }
+}
+
+impl Deck {
+    /// Where a link leads, in words.
+    pub fn link_name(&self, link: Link) -> String {
+        match link {
+            Link::Slide(id) => self.slides.iter().position(|s| s.id == id).map_or_else(
+                || "A slide that is gone".to_string(),
+                |i| format!("Slide {} · {}", i + 1, self.slides[i].name),
+            ),
+            Link::Previous => "Previous slide".into(),
+            Link::Next => "Next slide".into(),
+            Link::Back => "Back".into(),
         }
     }
 }
