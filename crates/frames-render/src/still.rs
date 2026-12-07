@@ -23,7 +23,33 @@ use std::sync::Arc;
 /// `Still` frames puts this on the page once.
 #[component]
 pub fn Styles() -> impl IntoView {
-    view! { <style>{crate::fonts::CSS}{crate::views::CSS}{crate::design::CSS}{crate::timeline::CSS}{crate::styled::CSS}{crate::pan::CSS}{crate::mapview::CSS}{crate::video::CSS}{crate::layer::CSS}{crate::showcase::CSS}{crate::touch::CSS}{crate::cases::CSS}{crate::welcome::CSS}</style> }
+    view! { <style>{crate::fonts::CSS}{crate::views::CSS}{crate::design::CSS}{crate::timeline::CSS}{crate::styled::CSS}{crate::pan::CSS}{crate::mapview::CSS}{crate::video::CSS}{crate::layer::CSS}{crate::showcase::CSS}{crate::touch::CSS}{crate::cases::CSS}{crate::welcome::CSS}{crate::deck::CSS}</style> }
+}
+
+/// The box a still is placed in and its size, measured again whenever it changes (window
+/// resize, sidebar collapse...).
+pub(crate) fn measured_area() -> (NodeRef<html::Div>, RwSignal<(f64, f64)>) {
+    let area = NodeRef::<html::Div>::new();
+    let size = RwSignal::new((0.0f64, 0.0f64));
+    Effect::new(move |_| {
+        let Some(el) = area.get() else { return };
+        let target = el.clone();
+        let measure = move || {
+            size.set((
+                f64::from(target.client_width()),
+                f64::from(target.client_height()),
+            ));
+        };
+        measure();
+        let callback = Closure::<dyn FnMut()>::new(measure);
+        let Ok(observer) = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()) else {
+            return;
+        };
+        observer.observe(&el);
+        let guard = SendWrapper::new((observer, callback));
+        on_cleanup(move || guard.0.disconnect());
+    });
+    (area, size)
 }
 
 /// A screen a still can show.
@@ -113,28 +139,7 @@ pub fn Still(
         _ => (frame_layer, theme.background.clone()),
     };
 
-    // Measure the box we are placed in, and again whenever it changes size (window resize,
-    // sidebar collapse...).
-    let area = NodeRef::<html::Div>::new();
-    let size = RwSignal::new((0.0f64, 0.0f64));
-    Effect::new(move |_| {
-        let Some(el) = area.get() else { return };
-        let target = el.clone();
-        let measure = move || {
-            size.set((
-                f64::from(target.client_width()),
-                f64::from(target.client_height()),
-            ));
-        };
-        measure();
-        let callback = Closure::<dyn FnMut()>::new(measure);
-        let Ok(observer) = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()) else {
-            return;
-        };
-        observer.observe(&el);
-        let guard = SendWrapper::new((observer, callback));
-        on_cleanup(move || guard.0.disconnect());
-    });
+    let (area, size) = measured_area();
 
     // Design pixels per screen pixel, so editor controls can be sized for the person using them.
     let px = Signal::derive(move || {

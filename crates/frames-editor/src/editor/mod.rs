@@ -1,6 +1,7 @@
 //! The editor at `/edit/{slug}`: an icon rail with its panel, the canvas, and the properties of
 //! whatever is selected.
 
+pub use slides::SlidesPage;
 mod design;
 mod edges;
 mod fields;
@@ -14,6 +15,7 @@ mod pad;
 mod props;
 mod rail;
 mod screens;
+mod slides;
 mod state;
 mod toolbar;
 pub(crate) mod touch;

@@ -47,6 +47,30 @@ fn draft() -> Option<PlayResponse> {
     serde_json::from_str(&text).ok()
 }
 
+/// The new editor's trial copy of a frame, kept in this browser.
+#[derive(Deserialize)]
+struct Trial {
+    name: String,
+    deck: Deck,
+}
+
+fn trial(slug: &str) -> Option<Trial> {
+    let store = web_sys::window()?.local_storage().ok()??;
+    let text = store.get_item(&format!("frames-deck:{slug}")).ok()??;
+    serde_json::from_str(&text).ok()
+}
+
+async fn media_types() -> HashMap<MediaId, String> {
+    match Request::get("/api/media").send().await {
+        Ok(r) if r.ok() => r
+            .json::<Vec<MediaRow>>()
+            .await
+            .map(|rows| rows.into_iter().map(|m| (m.id, m.mime)).collect())
+            .unwrap_or_default(),
+        _ => HashMap::new(),
+    }
+}
+
 /// The slug in `/play/{slug}`. The editor previews a template as `template:{id}`, and a template
 /// with its chosen look as `draft`.
 fn slug_from_url() -> Option<String> {
@@ -61,6 +85,16 @@ async fn load(slug: &str) -> Result<Load, String> {
         Some(rest) => (rest, true),
         None => (slug, false),
     };
+    // `slides/trial/{slug}`: the new editor's preview.
+    if let Some(slug) = slug.strip_prefix("trial/").filter(|_| slides) {
+        let t = trial(slug).ok_or_else(|| "Nothing to preview.".to_string())?;
+        return Ok(Load::Slides {
+            deck: Box::new(t.deck),
+            notes: Vec::new(),
+            name: t.name,
+            kinds: media_types().await,
+        });
+    }
     let url = match slug.strip_prefix("template:") {
         Some(id) => format!("/api/templates/{id}"),
         None => format!("/api/play/{slug}"),
@@ -98,14 +132,7 @@ async fn load(slug: &str) -> Result<Load, String> {
     };
 
     // Only needed to tell videos from images; the frame still plays without it.
-    let kinds = match Request::get("/api/media").send().await {
-        Ok(r) if r.ok() => r
-            .json::<Vec<MediaRow>>()
-            .await
-            .map(|rows| rows.into_iter().map(|m| (m.id, m.mime)).collect())
-            .unwrap_or_default(),
-        _ => HashMap::new(),
-    };
+    let kinds = media_types().await;
     if let Some(frame) = design_frame {
         return Ok(Load::Design {
             frame: Box::new(frame),

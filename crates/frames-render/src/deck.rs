@@ -9,13 +9,14 @@ use crate::{
     pan::Playing,
     remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
     showcase::ShowState,
-    stage::Stage,
+    stage::{theme_vars, Stage},
+    still::measured_area,
     views::{Browse, Idle, ItemDetail},
 };
 use frames_core::{
-    Align, BlockView, Card, Deck, Detail, FeedbackWall, FilterId, FontRole, LayerItem, LayerShape,
-    Link, MediaRef, ShowKind, ShowcaseLook, Slide, SlideElement, SlideKind, SliderItem, SmartBlock,
-    TextRole, TextStyle, Theme, TimelineLayout, Welcome,
+    Align, BlockView, Card, Deck, Detail, FeedbackWall, FilterId, FontRole, ItemColors, LayerItem,
+    LayerShape, Link, MediaRef, ShowKind, ShowcaseLook, Slide, SlideElement, SlideKind, SliderItem,
+    SmartBlock, TextRole, TextStyle, Theme, TimelineLayout, Welcome,
 };
 use leptos::prelude::*;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -144,6 +145,8 @@ struct Look {
     name: String,
     width: u32,
     height: u32,
+    /// Entrance animations (the player only).
+    animate: bool,
 }
 
 fn smart_block(
@@ -208,7 +211,7 @@ fn smart_block(
             style
             theme
             look=show
-            animate=true
+            animate=look.animate
         />
     }
 }
@@ -422,6 +425,137 @@ fn welcome_loop(deck: &Deck) -> (Vec<MediaRef>, String, Vec<Vec<SlideElement>>) 
     (pictures, prompt, free)
 }
 
+/// What the shared views look for.
+fn provide_views(deck: &Deck, kinds: MediaKinds) {
+    provide_context(kinds);
+    provide_context(FrameLook::new(
+        &deck.theme,
+        deck.width,
+        deck.height,
+        styles_of(deck),
+    ));
+    provide_context(ShowKind::Products);
+    provide_context(FeedbackWall::default());
+    provide_context(Welcome::default());
+}
+
+fn look_of(deck: &Deck, name: String, animate: bool) -> Look {
+    let theme = deck.theme.clone();
+    // The old player's own rule for item colours.
+    let mut item_theme = theme.clone();
+    match deck.item_colors {
+        ItemColors::Palette => {}
+        ItemColors::Accent => item_theme.sequence = vec![theme.accent.clone()],
+        ItemColors::Tints => item_theme.sequence = theme.accent_tints(),
+        ItemColors::Single => {
+            item_theme.sequence = vec![theme.accent.clone()];
+            item_theme.plain_items = true;
+        }
+    }
+    Look {
+        theme,
+        item_theme,
+        name,
+        width: deck.width,
+        height: deck.height,
+        animate,
+    }
+}
+
+/// One slide as a picture, for the editor's canvas and slide list: nothing in it can be pressed.
+#[component]
+pub fn SlideStill(
+    deck: Deck,
+    index: usize,
+    #[prop(into)] title: String,
+    #[prop(optional)] kinds: MediaKinds,
+    /// A fixed zoom (1.0 = actual size); 0 fits the slide inside its box.
+    #[prop(optional)]
+    zoom: f64,
+) -> impl IntoView {
+    provide_views(&deck, kinds);
+    provide_context(ShowState::new());
+    let look = look_of(&deck, title, false);
+    let (width, height) = (deck.width, deck.height);
+    let slide = deck.slides.get(index).cloned();
+    let vars = format!(
+        "{}{}",
+        theme_vars(&deck.theme),
+        frames_core::ContentScale::of(width, height).css()
+    );
+    let nav = Nav {
+        deck: StoredValue::new(deck),
+        at: RwSignal::new(index),
+        came: RwSignal::new(Vec::new()),
+        resting: RwSignal::new(false),
+    };
+    let body = slide.map(|slide| {
+        if slide.welcome_loop {
+            let alone = Deck {
+                slides: vec![slide],
+                ..nav.deck.with_value(Clone::clone)
+            };
+            let (pictures, prompt, free) = welcome_loop(&alone);
+            let over = free
+                .into_iter()
+                .flatten()
+                .map(|e| element(e, &look, nav))
+                .collect_view();
+            view! {
+                <Idle
+                    slides=pictures
+                    prompt
+                    logo=look.theme.logo
+                    tick=RwSignal::new(0)
+                    on_start=Callback::new(|()| {})
+                />
+                {over}
+            }
+            .into_any()
+        } else {
+            slide_view(slide, &look, RwSignal::new(None), nav).into_any()
+        }
+    });
+
+    let (area, size) = measured_area();
+    let layout = move || {
+        let (box_w, box_h) = size.get();
+        if box_w <= 0.0 || box_h <= 0.0 {
+            return "visibility:hidden".to_string();
+        }
+        let (scale, left, top) = if zoom > 0.0 {
+            (zoom, 0.0, 0.0)
+        } else {
+            let scale = (box_w / f64::from(width)).min(box_h / f64::from(height));
+            (
+                scale,
+                (box_w - f64::from(width) * scale) / 2.0,
+                (box_h - f64::from(height) * scale) / 2.0,
+            )
+        };
+        format!(
+            "width:{width}px;height:{height}px;left:{left}px;top:{top}px;transform:scale({scale});{vars}"
+        )
+    };
+    let scrolls = (zoom > 0.0).then_some("overflow:auto");
+    let sizer = (zoom > 0.0).then(|| {
+        format!(
+            "position:relative;width:{}px;height:{}px",
+            f64::from(width) * zoom,
+            f64::from(height) * zoom
+        )
+    });
+    view! {
+        <div class="still-area" node_ref=area style=scrolls>
+            <div style=sizer>
+                <div class="stage still" style=layout inert="" aria-hidden="true">
+                    {body}
+                </div>
+            </div>
+        </div>
+    }
+}
+
 #[component]
 pub fn DeckPlayer(
     deck: Deck,
@@ -430,12 +564,8 @@ pub fn DeckPlayer(
     #[prop(into)] title: String,
     #[prop(optional)] kinds: MediaKinds,
 ) -> impl IntoView {
-    provide_context(kinds);
+    provide_views(&deck, kinds);
     let (width, height) = (deck.width, deck.height);
-    provide_context(FrameLook::new(&deck.theme, width, height, styles_of(&deck)));
-    provide_context(ShowKind::Products);
-    provide_context(FeedbackWall::default());
-    provide_context(Welcome::default());
     let shows = ShowState::new();
     provide_context(shows);
     let pos = RwSignal::new(0.0f64);
@@ -450,27 +580,7 @@ pub fn DeckPlayer(
     });
 
     let theme = deck.theme.clone();
-    // The old player's own rule for item colours.
-    let item_theme = {
-        let mut t = theme.clone();
-        match deck.item_colors {
-            frames_core::ItemColors::Palette => {}
-            frames_core::ItemColors::Accent => t.sequence = vec![t.accent.clone()],
-            frames_core::ItemColors::Tints => t.sequence = t.accent_tints(),
-            frames_core::ItemColors::Single => {
-                t.sequence = vec![t.accent.clone()];
-                t.plain_items = true;
-            }
-        }
-        t
-    };
-    let look = Look {
-        theme: theme.clone(),
-        item_theme,
-        name: title,
-        width,
-        height,
-    };
+    let look = look_of(&deck, title, true);
     let timeout = deck.idle_secs.max(5);
     let (pictures, prompt, free) = welcome_loop(&deck);
     let names: Vec<(String, bool)> = deck
@@ -636,7 +746,7 @@ pub fn DeckPlayer(
     }
 }
 
-const CSS: &str = r#"
+pub(crate) const CSS: &str = r#"
 .dk-element{position:absolute;min-width:0;min-height:0}
 button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;display:block}
 .dk-link .back{display:inline-block;margin:0}

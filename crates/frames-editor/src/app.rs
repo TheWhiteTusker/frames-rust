@@ -1,7 +1,7 @@
 use crate::{
     brands::BrandPage,
     brands_tab::BrandsTab,
-    editor::{EditPage, EditTemplatePage},
+    editor::{EditPage, EditTemplatePage, SlidesPage},
     home::{HomePage, TypePage},
     library::MediaPage,
     pages::{NotFound, OldCompanyAddress},
@@ -30,6 +30,8 @@ pub fn FramesRoutes() -> impl IntoView {
             <Route path=path!("/frames/media") view=MediaPage />
             <Route path=path!("/new") view=WizardPage />
             <Route path=path!("/edit/:slug") view=EditPage />
+            // The new editor, being built: nothing links to it yet.
+            <Route path=path!("/slides/:slug") view=SlidesPage />
             // Earlier addresses.
             <Route path=path!("/c/:company/*any") view=OldCompanyAddress />
             <Route path=path!("/companies") view=|| view! { <Redirect path="/frames/brands" /> } />

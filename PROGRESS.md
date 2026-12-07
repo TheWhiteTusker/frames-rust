@@ -633,3 +633,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** new editor stage 2: slide player at `/play/slides/{slug}` (real timeline, showcase and picture views; links,
   Back, welcome loop, idle return, touch and remote; L shows the slide list). No auto-play; old player unchanged. Fixed stage 1:
   showcase cards lost borrowed pictures. Core, render tests, fmt, clippy pass; player built. Not seen on screen. Next: stage 3.
+- **2026-12-07:** new editor stage 3 at `/slides/{slug}` (nothing links to it): header, menu bar, slide list, canvas, zoom,
+  preview; new, duplicate, delete, drag, welcome loop, undo. Works on a trial copy in the browser (localStorage), so no database
+  write or migration until stage 10. Core, render, editor tests, fmt, clippy pass; both apps built. Not seen on screen. Next: stage 4.

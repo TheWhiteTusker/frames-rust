@@ -851,6 +851,121 @@ impl Deck {
         }
     }
 
+    /// Welcome-loop slides stay at the top. Returns where the slide `id` is now.
+    fn settle(&mut self, id: Uuid) -> usize {
+        self.slides.sort_by_key(|s| !s.welcome_loop);
+        self.slides.iter().position(|s| s.id == id).unwrap_or(0)
+    }
+
+    /// An empty slide after the one at `at`.
+    pub fn add_slide(&mut self, at: usize) -> usize {
+        let id = Uuid::new_v4();
+        let welcome_loop = self.slides.get(at).is_some_and(|s| s.welcome_loop);
+        let slide = Slide {
+            id,
+            name: "New slide".into(),
+            welcome_loop,
+            background: None,
+            elements: Vec::new(),
+        };
+        self.slides.insert((at + 1).min(self.slides.len()), slide);
+        self.settle(id)
+    }
+
+    /// A copy right after it, with ids of its own. Its links still lead where they led.
+    pub fn duplicate_slide(&mut self, at: usize) -> usize {
+        let Some(mut copy) = self.slides.get(at).cloned() else {
+            return at;
+        };
+        copy.id = Uuid::new_v4();
+        for e in &mut copy.elements {
+            e.id = Uuid::new_v4();
+            if let SlideKind::Block(block) = &mut e.kind {
+                for card in &mut block.cards {
+                    card.id = Uuid::new_v4();
+                }
+            }
+        }
+        let id = copy.id;
+        self.slides.insert(at + 1, copy);
+        self.settle(id)
+    }
+
+    /// The last slide that is not part of the welcome loop cannot go.
+    pub fn can_delete(&self, at: usize) -> bool {
+        self.slides.get(at).is_some_and(|s| {
+            s.welcome_loop || self.slides.iter().filter(|s| !s.welcome_loop).count() > 1
+        })
+    }
+
+    /// Removes a slide and every link to it. Returns the slide to show next.
+    pub fn delete_slide(&mut self, at: usize) -> usize {
+        if !self.can_delete(at) {
+            return at;
+        }
+        let gone = Some(Link::Slide(self.slides.remove(at).id));
+        for e in self.slides.iter_mut().flat_map(|s| &mut s.elements) {
+            if e.link == gone {
+                e.link = None;
+            }
+            if let SlideKind::Block(block) = &mut e.kind {
+                for card in &mut block.cards {
+                    if card.link == gone {
+                        card.link = None;
+                    }
+                }
+            }
+        }
+        at.min(self.slides.len().saturating_sub(1))
+    }
+
+    /// Moves a slide to another's place; dropped into the other group, it joins it.
+    pub fn move_slide(&mut self, from: usize, to: usize) -> usize {
+        if from == to || from >= self.slides.len() || to >= self.slides.len() {
+            return from;
+        }
+        let welcome_loop = self.slides[to].welcome_loop;
+        // Never leaves the frame with only welcome slides.
+        if welcome_loop && !self.can_delete(from) {
+            return from;
+        }
+        let mut slide = self.slides.remove(from);
+        slide.welcome_loop = welcome_loop;
+        let id = slide.id;
+        self.slides.insert(to, slide);
+        self.settle(id)
+    }
+
+    /// Into or out of the welcome loop.
+    pub fn set_welcome(&mut self, at: usize, welcome: bool) -> usize {
+        if welcome && !self.can_delete(at) {
+            return at;
+        }
+        let Some(slide) = self.slides.get_mut(at) else {
+            return at;
+        };
+        slide.welcome_loop = welcome;
+        let id = slide.id;
+        self.settle(id)
+    }
+
+    /// The slides that a card leads to; the slide list sets them in.
+    pub fn card_targets(&self) -> std::collections::HashSet<Uuid> {
+        self.slides
+            .iter()
+            .flat_map(|s| &s.elements)
+            .filter_map(|e| match &e.kind {
+                SlideKind::Block(block) => Some(&block.cards),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|c| match c.link {
+                Some(Link::Slide(id)) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The first slide that is not part of the welcome loop.
     pub fn start(&self) -> usize {
         self.slides
@@ -879,6 +994,36 @@ mod tests {
                 _ => None,
             })
             .expect("a smart block")
+    }
+
+    #[test]
+    fn slides_can_be_added_moved_and_deleted() {
+        let content = serde_json::json!({
+            "width": 1920, "height": 1080,
+            "main": { "kind": "timeline", "events": [
+                { "id": Uuid::from_u128(1), "year": 2020 }
+            ]}
+        });
+        let (mut deck, _) = convert(content).unwrap();
+        // Welcome, main, section.
+        let section = deck.slides[2].id;
+        assert!(deck.card_targets().contains(&section));
+        // The only other slides: the main one cannot join the welcome loop once alone.
+        assert_eq!(deck.add_slide(1), 2);
+        assert_eq!(deck.duplicate_slide(2), 3);
+        assert_ne!(deck.slides[2].id, deck.slides[3].id);
+        // A slide moved to the top joins the welcome loop and stays there.
+        assert_eq!(deck.move_slide(3, 0), 0);
+        assert!(deck.slides[0].welcome_loop);
+        assert_eq!(deck.set_welcome(0, false), 1);
+        // Deleting a section takes the card's link with it.
+        let at = deck.slides.iter().position(|s| s.id == section).unwrap();
+        deck.delete_slide(at);
+        assert_eq!(block(&deck).cards[0].link, None);
+        while deck.can_delete(deck.slides.len() - 1) {
+            deck.delete_slide(deck.slides.len() - 1);
+        }
+        assert_eq!(deck.slides.iter().filter(|s| !s.welcome_loop).count(), 1);
     }
 
     #[test]
