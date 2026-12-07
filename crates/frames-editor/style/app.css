@@ -346,8 +346,8 @@
   outline: none;
 }
 .fx-wiz-body { display: flex; flex-direction: column; gap: var(--space-5); }
-.fx-wiz-footer { display: flex; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); }
-.fx-wiz-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.fx-wiz-footer { display: flex; justify-content: space-between; gap: var(--space-3); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border); }
+.fx-wiz-preview { position: sticky; top: 4rem; display: flex; flex-direction: column; gap: var(--space-2); }
 .fx-preview-box {
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -415,7 +415,7 @@
   .fx-wiz-preview { position: static; order: -1; }
 }
 .fx-wizard .fx-wiz-title:focus, .fx-wizard .fx-wiz-title:focus-visible { outline: none; }
-.fx-wiz-footer { position: sticky; bottom: calc(-1 * var(--space-6)); background: var(--bg); padding-bottom: var(--space-4); z-index: 1; }
+.fx-wiz-footer { position: sticky; top: calc(-1 * var(--space-6)); background: var(--bg); padding-top: var(--space-4); z-index: 1; }
 
 /* ---------- Brands and Media pages ---------- */
 .fx-library { max-width: 80rem; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-4); }

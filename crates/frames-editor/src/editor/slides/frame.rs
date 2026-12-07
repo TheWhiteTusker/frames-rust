@@ -37,6 +37,8 @@ pub(super) enum Dialog {
     Push,
     /// Choosing an icon: for a new one, or for the element named.
     Icon(Option<Uuid>),
+    /// What a timeline card's marker shows.
+    Marker(Uuid),
 }
 
 fn url(state: State) -> String {
@@ -131,6 +133,7 @@ pub(super) fn dialogs(state: State) -> impl IntoView {
             }
             .into_any(),
             Dialog::Icon(target) => super::tools::icon_picker(state, target, close).into_any(),
+            Dialog::Marker(card) => super::cards::marker_picker(state, card, close).into_any(),
             Dialog::Push => {
                 let item = api::FrameItem {
                     brand_id: None,

@@ -182,6 +182,8 @@ struct State {
     guides: RwSignal<(Option<f32>, Option<f32>)>,
     /// Where each card's words are drawn.
     parts: RwSignal<Vec<(Uuid, CardField, [f32; 4])>>,
+    /// Where each timeline card's marker is drawn.
+    markers: RwSignal<Vec<(Uuid, [f32; 4])>>,
     /// The words of a card being typed in, and where.
     part: RwSignal<Option<(Uuid, CardField, [f32; 4])>>,
     /// The strip or folder shown open.
@@ -855,6 +857,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         cards: RwSignal::new(Vec::new()),
         guides: RwSignal::new((None, None)),
         parts: RwSignal::new(Vec::new()),
+        markers: RwSignal::new(Vec::new()),
         part: RwSignal::new(None),
         opened: RwSignal::new(None),
         pan: RwSignal::new(0.0),

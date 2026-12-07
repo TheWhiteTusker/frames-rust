@@ -683,3 +683,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   editor tests, fmt, clippy (wasm) pass; both web apps built. Not seen on screen.
 - **2026-12-07:** new editor: Insert -> Icon and "Change icon" open a box showing every icon; shortcuts are off while a dialog is
   open. Editor tests, fmt, clippy (wasm) pass; editor built. Not seen on screen. Case study editing: asked what to change.
+- **2026-12-07:** wizard: Back top left, Next top right (stays while scrolling). Timeline markers: "Change icon" (or a click on the
+  selected card's marker) opens the box of drawn icons, with Label and Picture choices. Editor tests, fmt, clippy (wasm) pass; editor
+  built. Not seen on screen.

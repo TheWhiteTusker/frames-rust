@@ -252,6 +252,25 @@ pub fn WizardPage() -> impl IntoView {
                 }
             }
         >
+            // Back at the top left, Next at the top right.
+            <div class="fx-wiz-footer">
+                <crate::ui::Button on:click=back>
+                    "Back"
+                </crate::ui::Button>
+                <crate::ui::Button kind=crate::ui::Kind::Primary
+                    attr:disabled=move || !can_next() || (is_last() && uploading())
+                    on:click=next
+                >
+                    {move || {
+                        if is_last() {
+                            if creating.get() { "Creating…" } else { "Create frame" }
+                        } else {
+                            "Next"
+                        }
+                    }}
+                </crate::ui::Button>
+            </div>
+            {move || create_error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
             <div
                 class="fx-progress"
                 role="progressbar"
@@ -282,24 +301,6 @@ pub fn WizardPage() -> impl IntoView {
                 </div>
                 <Preview w />
             </div>
-            {move || create_error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
-            <footer class="fx-wiz-footer">
-                <crate::ui::Button on:click=back>
-                    "Back"
-                </crate::ui::Button>
-                <crate::ui::Button kind=crate::ui::Kind::Primary
-                    attr:disabled=move || !can_next() || (is_last() && uploading())
-                    on:click=next
-                >
-                    {move || {
-                        if is_last() {
-                            if creating.get() { "Creating…" } else { "Create frame" }
-                        } else {
-                            "Next"
-                        }
-                    }}
-                </crate::ui::Button>
-            </footer>
         </section>
     }
 }

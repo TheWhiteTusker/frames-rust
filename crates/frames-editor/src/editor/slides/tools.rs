@@ -287,42 +287,48 @@ pub(super) fn icon_picker(
                 })
         })
     });
+    let pick = Callback::new(move |name: &'static str| {
+        let icon = name.to_string();
+        match target {
+            Some(id) => change(state, id, |e| {
+                if let SlideKind::Icon { icon: now, .. } = &mut e.kind {
+                    *now = icon;
+                }
+            }),
+            None => state.insert(
+                SlideKind::Icon {
+                    icon,
+                    ink: Default::default(),
+                },
+                8.0,
+                14.0,
+            ),
+        }
+        close.run(());
+    });
+    view! {
+        <Modal title="Choose an icon" on_close=close>
+            {icon_grid(current, pick)}
+        </Modal>
+    }
+}
+
+/// Every bundled icon as a picture with its name; `current` is marked.
+pub(super) fn icon_grid(current: Option<String>, pick: Callback<&'static str>) -> impl IntoView {
     let tiles = ICON_IDS
         .iter()
         .map(|&name| {
             let on = current.as_deref() == Some(name);
-            let pick = move |_| {
-                let icon = name.to_string();
-                match target {
-                    Some(id) => change(state, id, |e| {
-                        if let SlideKind::Icon { icon: now, .. } = &mut e.kind {
-                            *now = icon;
-                        }
-                    }),
-                    None => state.insert(
-                        SlideKind::Icon {
-                            icon,
-                            ink: Default::default(),
-                        },
-                        8.0,
-                        14.0,
-                    ),
-                }
-                close.run(());
-            };
             view! {
-                <button type="button" class="sd-icon-tile" class:on=on title=name on:click=pick>
+                <button type="button" class="sd-icon-tile" class:on=on title=name
+                    on:click=move |_| pick.run(name)>
                     <MarkerIcon id=name />
                     <span>{name}</span>
                 </button>
             }
         })
         .collect_view();
-    view! {
-        <Modal title="Choose an icon" on_close=close>
-            <div class="sd-icons">{tiles}</div>
-        </Modal>
-    }
+    view! { <div class="sd-icons">{tiles}</div> }
 }
 
 fn picture_tools(state: State, e: &SlideElement) -> impl IntoView {

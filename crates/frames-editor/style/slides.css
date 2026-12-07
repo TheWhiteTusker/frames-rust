@@ -100,3 +100,5 @@
 .sd-icon-tile:hover,.sd-icon-tile.on{border-color:var(--text)}
 .sd-icon-tile svg{width:2rem;height:2rem}
 .sd-icon-now svg{width:1.25rem;height:1.25rem;margin-right:var(--space-2);vertical-align:middle}
+.sd-marker{cursor:pointer}
+.sd-marker:hover{border-color:var(--accent)}

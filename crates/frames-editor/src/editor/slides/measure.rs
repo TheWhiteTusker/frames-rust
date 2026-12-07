@@ -253,6 +253,25 @@ pub(super) fn take(state: State) {
     if state.parts.try_with_untracked(|p| *p != parts) == Some(true) {
         state.parts.set(parts);
     }
+    let markers = all(r#".sd-stage .dk-block [data-pin^="mark:"]"#)
+        .into_iter()
+        .filter(shown)
+        .filter_map(|el| {
+            let id = el
+                .get_attribute("data-pin")?
+                .strip_prefix("mark:")?
+                .parse()
+                .ok()?;
+            Some((id, sides(&el.get_bounding_client_rect())))
+        })
+        .collect();
+    let markers: Vec<(Uuid, [f32; 4])> = percent(markers, &slide)
+        .into_iter()
+        .map(|(id, at)| (id, clipped(at)))
+        .collect();
+    if state.markers.try_with_untracked(|m| *m != markers) == Some(true) {
+        state.markers.set(markers);
+    }
     let fits = percent(fits, &slide);
     let cards: Vec<(Uuid, [f32; 4])> = percent(cards, &slide)
         .into_iter()

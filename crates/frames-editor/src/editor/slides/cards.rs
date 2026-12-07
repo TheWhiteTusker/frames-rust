@@ -2,15 +2,17 @@
 //! adding, moving and removing them, and their toolbar.
 
 use super::{
+    frame::Dialog,
     measure,
-    tools::{choice, link_tool, toggle},
+    tools::{choice, icon_grid, link_tool, toggle},
     Pick, State,
 };
 use crate::{dialogs::Modal, ui};
 use frames_core::{
     BlockView, Card, CardField, FeedbackWall, Marker, PictureFocus, ShowKind, ShowcaseStyle,
-    SmartBlock, WallSpeed, WelcomeDesign, ICON_IDS,
+    SmartBlock, WallSpeed, WelcomeDesign,
 };
+use frames_render::MarkerIcon;
 use leptos::{html, prelude::*, web_sys};
 use uuid::Uuid;
 
@@ -24,7 +26,7 @@ impl State {
         self.slide_now().and_then(|s| s.block().cloned())
     }
 
-    fn change_card(self, id: Uuid, f: impl FnOnce(&mut Card)) {
+    pub(super) fn change_card(self, id: Uuid, f: impl FnOnce(&mut Card)) {
         self.change(|d, at| {
             d.change_card(at, id, f);
             at
@@ -359,6 +361,25 @@ pub(super) fn over(state: State) -> impl IntoView {
             })
             .collect::<Vec<_>>()
     };
+    // The selected card's marker, clicked, offers the icons.
+    let marker = move || {
+        let card = state.card.get()?;
+        let timeline = state
+            .block_now()
+            .is_some_and(|b| matches!(b.view, BlockView::Timeline { .. }));
+        let (id, at) = state.markers.get().into_iter().find(|m| m.0 == card)?;
+        timeline.then(|| {
+            view! {
+                <div
+                    class="sd-box sd-marker"
+                    title="Change icon"
+                    style=boxed(at)
+                    on:pointerdown=|e| e.stop_propagation()
+                    on:click=move |_| state.showing.set(Some(Dialog::Marker(id)))
+                ></div>
+            }
+        })
+    };
     let typing = move || {
         state.part.get().map(|(id, field, [x, y, w, h])| {
             typing_box(state, id, field, [x, y, w.max(18.0), h.max(5.0)])
@@ -366,6 +387,7 @@ pub(super) fn over(state: State) -> impl IntoView {
     };
     view! {
         {words}
+        {marker}
         {pluses}
         {typing}
     }
@@ -580,23 +602,18 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
         )
     });
     let marker = timeline.then(|| {
-        // 0 is the label, 1 a picture, then the icons.
         let now = match &card.marker {
-            Marker::Year => 0,
-            Marker::Image(_) => 1,
-            Marker::Icon(name) => ICON_IDS.iter().position(|i| i == name).map_or(0, |i| i + 2),
+            Marker::Icon(name) => Some(view! { <MarkerIcon id=name.clone() /> }),
+            _ => None,
         };
-        let mut options = vec![(0, "Label"), (1, "Picture…")];
-        options.extend(ICON_IDS.iter().enumerate().map(|(i, name)| (i + 2, *name)));
-        choice("Marker", options, now, move |n: usize| match n {
-            0 => state.change_card(id, |c| c.marker = Marker::Year),
-            1 => state.picking.set(Some(Pick::Marker(id))),
-            n => {
-                if let Some(name) = ICON_IDS.get(n - 2) {
-                    state.change_card(id, |c| c.marker = Marker::Icon((*name).to_string()));
-                }
-            }
-        })
+        view! {
+            <button type="button" class="fx-btn fx-btn-sm sd-icon-now"
+                title="Choose what the marker shows"
+                on:click=move |_| state.showing.set(Some(Dialog::Marker(id)))>
+                {now}
+                "Change icon"
+            </button>
+        }
     });
     let filters = block
         .filters
@@ -649,6 +666,36 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
         {link}
     }
     .into_any()
+}
+
+/// Every icon, drawn, with the marker's other two choices: the label, or a picture.
+pub(super) fn marker_picker(state: State, id: Uuid, close: Callback<()>) -> impl IntoView {
+    let current = state
+        .block_now()
+        .and_then(|b| b.card(id).map(|c| c.marker.clone()));
+    let on = match &current {
+        Some(Marker::Icon(name)) => Some(name.clone()),
+        _ => None,
+    };
+    let pick = Callback::new(move |name: &'static str| {
+        state.change_card(id, |c| c.marker = Marker::Icon(name.to_string()));
+        close.run(());
+    });
+    view! {
+        <Modal title="Choose an icon" on_close=close>
+            <div class="fx-actions">
+                {button("Show the label instead", move || {
+                    state.change_card(id, |c| c.marker = Marker::Year);
+                    close.run(());
+                })}
+                {button("Use a picture…", move || {
+                    close.run(());
+                    state.picking.set(Some(Pick::Marker(id)));
+                })}
+            </div>
+            {icon_grid(on, pick)}
+        </Modal>
+    }
 }
 
 /// What case studies, feedback walls and guest lists have of their own.
