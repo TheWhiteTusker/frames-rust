@@ -674,3 +674,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Other API tests could not run (no local database). Not seen on screen; restart needed.
 - **2026-12-07:** filters on timelines and showcases hidden for now (`frames_core::SHOW_FILTERS`): no chips on screens, no
   filter settings in the new editor; saved filters kept. Old editor settings unchanged. Tests, fmt, clippy pass; both apps built.
+- **2026-12-07:** from the user's screenshot: wrapped text that does not fit its box is set smaller (was cut off); the slide
+  player highlights a button only when a remote or keyboard is used. Core, render, editor tests, fmt, clippy pass; both apps built.

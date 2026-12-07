@@ -225,7 +225,7 @@ fn smart_block(
     }
 }
 
-fn words_style(theme: &Theme, style: TextStyle, role: TextRole, behind: &str) -> String {
+fn words_style(theme: &Theme, style: TextStyle, role: TextRole, behind: &str, fit: f64) -> String {
     let big = matches!(role, TextRole::Heading | TextRole::Title);
     let size = match role {
         TextRole::Heading | TextRole::Title => "var(--fs-heading)",
@@ -249,7 +249,7 @@ fn words_style(theme: &Theme, style: TextStyle, role: TextRole, behind: &str) ->
     let bold = style.bold.unwrap_or(big || role == TextRole::Label);
     let mut css = format!(
         "font-size:calc({size} * {});color:{colour};text-align:{align};font-weight:{};font-family:var(--font-{});",
-        style.size.factor(),
+        style.size.factor() * fit,
         if bold { 700 } else { 400 },
         if heading { "heading" } else { "body" },
     );
@@ -364,7 +364,20 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
             } else {
                 text
             };
-            let css = words_style(theme, style, role, behind);
+            // A long title in a box made for a shorter one is set smaller, not cut off.
+            let scale = frames_core::ContentScale::of(look.width, look.height);
+            let size = match role {
+                TextRole::Heading | TextRole::Title => scale.heading,
+                TextRole::Body => scale.subheading * 1.15,
+                _ => scale.subheading,
+            };
+            let fit = frames_core::fit_text(
+                &shown,
+                f64::from(e.w) / 100.0 * f64::from(look.width),
+                f64::from(e.h) / 100.0 * f64::from(look.height),
+                size * style.size.factor(),
+            );
+            let css = words_style(theme, style, role, behind, fit);
             view! { <div class="dk-words" style=css>{shown}</div> }.into_any()
         }
         SlideKind::Image { media } => match (media, e.map.clone()) {
@@ -709,7 +722,11 @@ pub fn DeckPlayer(
         Duration::from_secs(1),
     );
 
+    // A remote or keyboard is in use: only then is the first button of a new view highlighted.
+    let by_keys = StoredValue::new(false);
+    window_event_listener(leptos::ev::pointerdown, move |_| by_keys.set_value(false));
     window_event_listener(leptos::ev::keydown, move |e| {
+        by_keys.set_value(true);
         quiet.set(0);
         if crate::remote::popup_key(&e) {
             e.prevent_default();
@@ -743,7 +760,9 @@ pub fn DeckPlayer(
         nav.at.track();
         nav.resting.track();
         shows.open.track();
-        set_timeout(focus_first, Duration::from_millis(60));
+        if by_keys.get_value() {
+            set_timeout(focus_first, Duration::from_millis(60));
+        }
     });
 
     // Which welcome slide the loop is on.
