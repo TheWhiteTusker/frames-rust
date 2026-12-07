@@ -1,0 +1,477 @@
+//! The frame itself: saving it, its menu (brand, settings, duplicate, template, delete, push), and
+//! a table's words.
+
+use super::{
+    slider::heading,
+    tools::{choice, toggle},
+    SlideKind, State,
+};
+use crate::{
+    api,
+    dialogs::PushDialog,
+    editor::{overlays::TemplateDialog, state},
+    ui,
+};
+use frames_core::{ItemColors, MainType, MediaId, Table};
+use leptos::{prelude::*, task::spawn_local};
+use serde_json::Value;
+use uuid::Uuid;
+
+/// What the server knows the frame by.
+#[derive(Clone, Copy)]
+pub(super) struct Meta {
+    pub id: Uuid,
+    pub main_type: MainType,
+}
+
+/// The right panel opened from the Frame menu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    Brand,
+    Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dialog {
+    Template,
+    Push,
+}
+
+fn url(state: State) -> String {
+    state::doc_url(false, state.meta.get_value().id)
+}
+
+/// The saved frame: its old content as it was, with the slides beside it.
+fn content(state: State, slides: bool) -> Option<Value> {
+    let mut deck = state.deck.get_untracked();
+    deck.original = Value::Null;
+    let mut content = state.original.get_value();
+    let map = content.as_object_mut()?;
+    map.insert("theme".into(), serde_json::to_value(&deck.theme).ok()?);
+    map.insert("width".into(), deck.width.into());
+    map.insert("height".into(), deck.height.into());
+    if slides {
+        map.insert("deck".into(), serde_json::to_value(&deck).ok()?);
+    } else {
+        map.remove("deck");
+    }
+    Some(content)
+}
+
+/// Queues the frame to be saved.
+pub(super) fn save(state: State) {
+    if let Some(content) = content(state, true) {
+        state::queue_content(&url(state), &content);
+    }
+}
+
+fn confirm(words: &str) -> bool {
+    window().confirm_with_message(words).unwrap_or(false)
+}
+
+fn go(to: &str) {
+    let _ = window().location().set_href(to);
+}
+
+/// Throws the slides away: the frame is converted from its original content again.
+pub(super) fn start_again(state: State, again: RwSignal<u32>) {
+    if !confirm("Throw away the changes made to these slides and start again from the original?") {
+        return;
+    }
+    if let Some(content) = content(state, false) {
+        super::forget(&state.slug.get_value());
+        state::queue_content(&url(state), &content);
+        state::send_content(&url(state));
+        set_timeout(
+            move || again.update(|a| *a += 1),
+            std::time::Duration::from_millis(600),
+        );
+    }
+}
+
+pub(super) fn duplicate(state: State) {
+    let id = state.meta.get_value().id;
+    state::send_content(&url(state));
+    spawn_local(async move {
+        match api::duplicate(id).await {
+            Ok(()) => go("/frames#fx-home-frames"),
+            Err(e) => state.error.set(Some(e)),
+        }
+    });
+}
+
+pub(super) fn delete(state: State) {
+    if !confirm("Delete this frame?") {
+        return;
+    }
+    let id = state.meta.get_value().id;
+    spawn_local(async move {
+        match api::delete(id).await {
+            Ok(()) => go("/frames#fx-home-frames"),
+            Err(e) => state.error.set(Some(e)),
+        }
+    });
+}
+
+/// The template and push dialogs.
+pub(super) fn dialogs(state: State) -> impl IntoView {
+    move || {
+        let close = Callback::new(move |()| state.showing.set(None));
+        let meta = state.meta.get_value();
+        state.showing.get().map(|which| match which {
+            Dialog::Template => view! {
+                <TemplateDialog
+                    frame=meta.id
+                    brand=state.brand.get_untracked()
+                    default_name=state.name.get_value()
+                    on_close=close
+                />
+            }
+            .into_any(),
+            Dialog::Push => {
+                let item = api::FrameItem {
+                    brand_id: None,
+                    brand_name: None,
+                    theme_outdated: false,
+                    id: meta.id,
+                    name: state.name.get_value(),
+                    slug: state.slug.get_value(),
+                    kind: frames_core::FrameKind::Interactive,
+                    main_type: Some(meta.main_type),
+                    width: 0,
+                    height: 0,
+                    preview: Value::Null,
+                    updated_at: String::new(),
+                };
+                view! { <PushDialog frame=item on_close=close /> }.into_any()
+            }
+        })
+    }
+}
+
+/// The brand's logos, colours and fonts, and how sections are coloured.
+fn brand_panel(state: State) -> impl IntoView {
+    let close = move || state.side.set(None);
+    let logos = RwSignal::new(Vec::<(String, MediaId)>::new());
+    spawn_local(async move {
+        if let Ok(all) = api::brands().await {
+            let mine = state.brand.try_get_untracked().flatten();
+            if let Some(brand) = all.into_iter().find(|b| Some(b.id) == mine) {
+                let _ = logos.try_set(brand.logos.into_iter().map(|l| (l.name, l.media)).collect());
+            }
+        }
+    });
+    let shown = move || {
+        logos
+            .get()
+            .into_iter()
+            .map(|(name, media)| {
+                let place = format!("Place {name}");
+                view! {
+                    <button
+                        type="button"
+                        class="sd-logo"
+                        title=place
+                        on:click=move |_| {
+                            state.insert(SlideKind::Image { media: Some(media) }, 14.0, 9.0);
+                        }
+                    >
+                        <img src=frames_render::api_url(&format!("/media/{media}")) alt=name />
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+    let (colours, fonts, now) = state.deck.with_untracked(|d| {
+        let colours = d
+            .theme
+            .inks()
+            .into_iter()
+            .map(|(_, hex)| view! { <span class="sd-swatch" style=format!("background:{hex}") title=hex.clone()></span> })
+            .collect_view();
+        let fonts = format!(
+            "Headings: {} · Text: {}",
+            d.theme.heading_font, d.theme.body_font
+        );
+        (colours, fonts, d.item_colors)
+    });
+    view! {
+        <aside class="sd-panel" aria-label="Brand">
+            {heading("Brand", close)}
+            <h3 class="fx-props-sub">"Logos"</h3>
+            <div class="sd-logos">{shown}</div>
+            <h3 class="fx-props-sub">"Colours"</h3>
+            <div class="sd-colours">{colours}</div>
+            <h3 class="fx-props-sub">"Fonts"</h3>
+            <p class="fx-hint">{fonts}</p>
+            <h3 class="fx-props-sub">"Section colours"</h3>
+            {choice(
+                "",
+                vec![
+                    (ItemColors::Single, "Single colour"),
+                    (ItemColors::Palette, "Brand palette"),
+                    (ItemColors::Tints, "Accent tints"),
+                    (ItemColors::Accent, "Accent"),
+                ],
+                now,
+                move |v| {
+                    state
+                        .change(|d, at| {
+                            d.item_colors = v;
+                            at
+                        })
+                },
+            )}
+        </aside>
+    }
+}
+
+const SIZES: [(u32, u32); 4] = [(1920, 1080), (1080, 1920), (3840, 2160), (2160, 3840)];
+
+/// Size, brand, the wait before starting over, and the welcome loop.
+fn settings_panel(state: State) -> impl IntoView {
+    let close = move || state.side.set(None);
+    let brands = RwSignal::new(Vec::<(Uuid, String)>::new());
+    spawn_local(async move {
+        if let Ok(all) = api::brands().await {
+            let mine = state.brand.try_get_untracked().flatten();
+            let company = all
+                .iter()
+                .find(|b| Some(b.id) == mine)
+                .and_then(|b| b.company_id);
+            let _ = brands.try_set(
+                all.into_iter()
+                    .filter(|b| company.is_none() || b.company_id == company)
+                    .map(|b| (b.id, b.name))
+                    .collect(),
+            );
+        }
+    });
+    let change_brand = move |to: Uuid| {
+        let id = state.meta.get_value().id;
+        spawn_local(async move {
+            let found = api::themes(to).await.and_then(|all| {
+                all.into_iter()
+                    .find(|t| t.is_default)
+                    .ok_or_else(|| "That brand has no look yet.".to_string())
+            });
+            let result = match found {
+                Ok(theme) => api::set_frame_theme(id, theme.id)
+                    .await
+                    .map(|()| theme.resolved),
+                Err(e) => Err(e),
+            };
+            match result {
+                Ok(look) => {
+                    state.brand.set(Some(to));
+                    state.change(|d, at| {
+                        d.theme = look;
+                        at
+                    });
+                }
+                Err(e) => state.error.set(Some(e)),
+            }
+        });
+    };
+    let brand_row = move || {
+        let all = brands.get();
+        let now = state.brand.get();
+        let at = all.iter().position(|b| Some(b.0) == now);
+        let rows = all
+            .iter()
+            .enumerate()
+            .map(|(i, (_, name))| {
+                view! { <option value=i.to_string() selected=Some(i) == at>{name.clone()}</option> }
+            })
+            .collect_view();
+        view! {
+            <label class="sd-tool">
+                "Brand"
+                <select
+                    class="fx-input fx-select"
+                    on:change=move |e| {
+                        if let Some(to) = event_target_value(&e)
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|i| all.get(i))
+                        {
+                            change_brand(to.0);
+                        }
+                    }
+                >
+                    {rows}
+                </select>
+            </label>
+        }
+    };
+    let (size, idle, welcome) = state
+        .deck
+        .with_untracked(|d| ((d.width, d.height), d.idle_secs, !d.welcome_off));
+    let mut sizes: Vec<((u32, u32), String)> = SIZES
+        .into_iter()
+        .map(|(w, h)| {
+            let way = if w > h { "Landscape" } else { "Portrait" };
+            ((w, h), format!("{w} × {h} · {way}"))
+        })
+        .collect();
+    if !sizes.iter().any(|s| s.0 == size) {
+        sizes.push((size, format!("{} × {}", size.0, size.1)));
+    }
+    let rows = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, (value, words))| {
+            view! { <option value=i.to_string() selected=*value == size>{words.clone()}</option> }
+        })
+        .collect_view();
+    let waits = vec![
+        (30, "30 seconds"),
+        (60, "1 minute"),
+        (120, "2 minutes"),
+        (300, "5 minutes"),
+    ];
+    view! {
+        <aside class="sd-panel" aria-label="Settings">
+            {heading("Settings", close)}
+            <label class="sd-tool">
+                "Screen size"
+                <select
+                    class="fx-input fx-select"
+                    on:change=move |e| {
+                        let Some(((w, h), _)) = event_target_value(&e)
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|i| sizes.get(i))
+                        else {
+                            return;
+                        };
+                        let (w, h) = (*w, *h);
+                        if confirm(
+                            "Change the screen size? Things you placed yourself may need moving.",
+                        ) {
+                            state
+                                .change(|d, at| {
+                                    (d.width, d.height) = (w, h);
+                                    at
+                                });
+                        } else {
+                            state.side.set(None);
+                        }
+                    }
+                >
+                    {rows}
+                </select>
+            </label>
+            {brand_row}
+            {choice("Start over after", waits, idle, move |v| {
+                state
+                    .change(|d, at| {
+                        d.idle_secs = v;
+                        at
+                    })
+            })}
+            {toggle("Welcome loop", welcome, move || {
+                state
+                    .change(|d, at| {
+                        d.welcome_off = welcome;
+                        at
+                    });
+                state.side.set(None);
+            })}
+        </aside>
+    }
+}
+
+pub(super) fn side_panel(state: State, side: Side) -> AnyView {
+    match side {
+        Side::Brand => brand_panel(state).into_any(),
+        Side::Settings => settings_panel(state).into_any(),
+    }
+}
+
+/// A table's cells as boxes to type in, over the table. The words are kept when typing ends.
+pub(super) fn table_typing(state: State, table: &Table) -> impl IntoView {
+    let words: Vec<String> = serde_json::from_str(&state.draft.get_untracked()).unwrap_or_default();
+    let tracks = |all: &[f32]| {
+        all.iter()
+            .map(|t| format!("minmax(0,{t}fr)"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let grid = format!(
+        "grid-template-columns:{};grid-template-rows:{}",
+        tracks(&table.cols),
+        tracks(&table.rows)
+    );
+    let across = table.cols.len();
+    let cells = table
+        .shown()
+        .into_iter()
+        .filter_map(|(r, c)| table.cell(r, c).map(|cell| (r, c, cell)))
+        .map(|(r, c, cell)| {
+            let n = r * across + c;
+            let place = format!(
+                "grid-row:{} / span {};grid-column:{} / span {}",
+                r + 1,
+                cell.down,
+                c + 1,
+                cell.across
+            );
+            view! {
+                <textarea
+                    style=place
+                    aria-label=format!("Row {}, column {}", r + 1, c + 1)
+                    prop:value=words.get(n).cloned().unwrap_or_default()
+                    on:input=move |e| {
+                        let typed = event_target_value(&e);
+                        state
+                            .draft
+                            .update(|d| {
+                                let mut words: Vec<String> = serde_json::from_str(d)
+                                    .unwrap_or_default();
+                                if let Some(word) = words.get_mut(n) {
+                                    *word = typed;
+                                }
+                                *d = serde_json::to_string(&words).unwrap_or_default();
+                            });
+                    }
+                    on:keydown=move |e| {
+                        if e.key() == "Escape" {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            state.finish_typing();
+                        }
+                    }
+                ></textarea>
+            }
+        })
+        .collect_view();
+    view! {
+        <div class="sd-table-typing" style=grid on:pointerdown=|e| e.stop_propagation()>
+            {cells}
+        </div>
+    }
+}
+
+/// "Save", as the header says it.
+pub(super) fn status(state: State) -> impl IntoView {
+    view! {
+        <span role="status" class:fx-error=move || state.error.with(Option::is_some)>
+            {move || {
+                state
+                    .error
+                    .get()
+                    .unwrap_or_else(|| crate::editor::save_label(state.save.get()).to_string())
+            }}
+        </span>
+    }
+}
+
+pub(super) fn open_button(state: State) -> impl IntoView {
+    view! {
+        <ui::Button kind=ui::Kind::Primary on:click=move |_| {
+            state::send_content(&url(state));
+            state.showing.set(Some(Dialog::Push));
+        }>"Push to screen"</ui::Button>
+    }
+}

@@ -247,6 +247,16 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_media_of_slides_saved_inside_a_frame() {
+        let id = Uuid::new_v4();
+        let doc = serde_json::json!({
+            "main": { "events": [] },
+            "deck": { "slides": [ { "id": Uuid::new_v4(), "background": id, "elements": [] } ] }
+        });
+        assert_eq!(in_json(&doc), vec![id]);
+    }
+
+    #[test]
     fn finds_every_media_field_of_the_core_types() {
         use frames_core::*;
 

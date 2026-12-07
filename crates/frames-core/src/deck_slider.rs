@@ -213,6 +213,7 @@ mod tests {
         assert_eq!((pin(&first).x, pin(&first).y), (0.5, 0.25));
         let id = Uuid::from_u128(9);
         let mut slide = Slide {
+            transition: Default::default(),
             id: Uuid::nil(),
             name: String::new(),
             welcome_loop: false,

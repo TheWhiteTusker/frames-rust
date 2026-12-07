@@ -18,7 +18,7 @@ use frames_core::{
     Align, BlockView, ButtonLook, ButtonShape, Card, Deck, Detail, FeedbackWall, FilterId,
     FontRole, ItemColors, LayerItem, LayerKind, Link, MediaRef, ShowKind, ShowcaseLook, Slide,
     SlideElement, SlideKind, SliderItem, SmartBlock, TextRole, TextStyle, Theme, TimelineLayout,
-    Welcome,
+    Transition, Welcome,
 };
 use leptos::{context::Provider, prelude::*};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -395,6 +395,19 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
             let css = button_style(theme, look, behind);
             view! { <span class="dk-button" style=css>{label}</span> }.into_any()
         }
+        SlideKind::Table(mut table) => {
+            table.validate();
+            crate::design::table_view(&table, theme, Some(behind))
+        }
+        SlideKind::Icon { icon, ink } => {
+            let colour = theme.ink(ink).unwrap_or(&theme.accent).to_string();
+            view! {
+                <div class="dk-icon" style=format!("color:{}", crate::stage::css_safe(&colour))>
+                    <crate::icons::MarkerIcon id=icon />
+                </div>
+            }
+            .into_any()
+        }
         SlideKind::Qr { address, caption } => view! {
             <div class="dk-qr">
                 {crate::cases::qr_code(&address, f64::from(look.width.min(look.height)) * 0.12)}
@@ -750,8 +763,13 @@ pub fn DeckPlayer(
                 ></button>
             }
         });
+        let coming = match slide.transition {
+            Transition::None => "dk-slide",
+            Transition::Fade => "dk-slide dk-in-fade",
+            Transition::Slide => "dk-slide dk-in-slide",
+        };
         Some(view! {
-            {slide_view(slide, &look, filter, nav)}
+            <div class=coming>{slide_view(slide, &look, filter, nav)}</div>
             {start}
         })
     };
@@ -787,6 +805,16 @@ button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;
 .dk-fit{width:100%;height:100%;object-fit:contain;display:block}
 .dk-back{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .dk-qr{display:flex;align-items:center;gap:24px;font-size:var(--fs-sub);height:100%}
+.dk-qr svg{height:100%;width:auto;aspect-ratio:1}
+.dk-icon,.dk-icon svg{display:block;width:100%;height:100%}
+.dk-icon svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.dk-element .dz-table{width:100%;height:100%;box-sizing:border-box;display:grid;font-family:var(--font-body)}
+.dk-element .dz-cell{min-width:0;min-height:0;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;justify-content:center;padding:0 .5em;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.2}
+.dk-slide{position:absolute;inset:0}
+.dk-in-fade{animation:dk-fade .5s ease both}
+.dk-in-slide{animation:dk-slide .45s ease both}
+@keyframes dk-fade{from{opacity:0}}
+@keyframes dk-slide{from{transform:translateX(6%);opacity:0}}
 .dk-media{position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h)}
 .dk-media:has(.map-full){left:0;top:0;width:100%;height:100%;z-index:30}
 .dk-media .detail{position:static;display:flex;flex-direction:column;padding:0;height:100%}

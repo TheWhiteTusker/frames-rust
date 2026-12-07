@@ -691,6 +691,10 @@ pub struct InteractiveFrame {
     /// Size, bold and italic typed text was given, by field ("heading", "{item}.title").
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub text_styles: BTreeMap<String, TextStyle>,
+    /// The slides made in the new editor. Where there are some, screens show them; the fields above
+    /// stay as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck: Option<Box<Deck>>,
 }
 
 fn yes() -> bool {
@@ -721,6 +725,7 @@ impl InteractiveFrame {
             },
         };
         let mut frame = Self {
+            deck: None,
             schema_version: SCHEMA_VERSION,
             heading: String::new(),
             subtitle: String::new(),
@@ -895,6 +900,7 @@ mod tests {
     #[test]
     fn validate_clamps_size_and_points() {
         let mut f = InteractiveFrame {
+            deck: None,
             schema_version: 0,
             heading: String::new(),
             subtitle: String::new(),

@@ -1,6 +1,7 @@
 //! The media slider (its panel and toolbar), maps, and touchpoints on any picture, video or map:
 //! a slider's item or one placed on a slide. The right panel also holds the media library.
 
+use super::frame;
 use super::{
     tools::{choice, swatches},
     Pick, State,
@@ -498,11 +499,12 @@ pub(super) fn tools(state: State, slider: Uuid) -> AnyView {
 #[derive(Clone, PartialEq)]
 enum Panel {
     Library(Pick),
+    Frame(frame::Side),
     Touch(Uuid, Uuid),
     Slider(Uuid),
 }
 
-fn heading(words: &'static str, close: impl Fn() + 'static) -> impl IntoView {
+pub(super) fn heading(words: &'static str, close: impl Fn() + 'static) -> impl IntoView {
     view! {
         <div class="sd-panel-head">
             <h2 class="fx-props-title">{words}</h2>
@@ -784,6 +786,9 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
         if let Some(pick) = state.picking.get() {
             return Some(Panel::Library(pick));
         }
+        if let Some(side) = state.side.get() {
+            return Some(Panel::Frame(side));
+        }
         let sel = state.sel.get();
         let [id] = sel.as_slice() else { return None };
         let slide = state.slide()?;
@@ -799,6 +804,7 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
     move || {
         which.get().map(|panel| match panel {
             Panel::Library(pick) => library(state, pick, kinds).into_any(),
+            Panel::Frame(side) => frame::side_panel(state, side),
             Panel::Touch(slider, touch) => touch_panel(state, slider, touch, kinds).into_any(),
             Panel::Slider(slider) => items_panel(state, slider, kinds).into_any(),
         })

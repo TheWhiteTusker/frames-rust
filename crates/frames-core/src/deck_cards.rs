@@ -483,6 +483,7 @@ impl Deck {
             e.group = None;
         }
         let slide = Slide {
+            transition: Default::default(),
             id: Uuid::new_v4(),
             name: title,
             welcome_loop: false,

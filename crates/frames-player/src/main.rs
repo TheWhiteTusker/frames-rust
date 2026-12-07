@@ -1,4 +1,4 @@
-use frames_core::{Deck, DesignFrame, FrameKind, InteractiveFrame, MediaId};
+use frames_core::{Deck, DesignFrame, FrameKind, Interaction, InteractiveFrame, MediaId};
 use frames_render::{DeckPlayer, DesignPlayer, MediaKinds, Player};
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
@@ -137,7 +137,20 @@ async fn load(slug: &str) -> Result<Load, String> {
             kinds,
         });
     }
-    let frame = frame.ok_or_else(|| "Unreadable frame".to_string())?;
+    let mut frame = frame.ok_or_else(|| "Unreadable frame".to_string())?;
+    // Made in the new editor. A frame set to Auto-play keeps its old screen: slides cannot yet.
+    if frame.interaction != Interaction::AutoPlay {
+        if let Some(mut deck) = frame.deck.take() {
+            // The frame's own look and size are the ones that count.
+            deck.theme = frame.theme.clone();
+            (deck.width, deck.height) = (frame.width, frame.height);
+            return Ok(Load::Slides {
+                deck,
+                name: play.name,
+                kinds,
+            });
+        }
+    }
     if let Some(original) = original {
         let video = |id| kinds.get(&id).is_some_and(|m| m.starts_with("video/"));
         let (deck, _) = Deck::from_frame(&frame, original, &video)?;

@@ -3,7 +3,7 @@
 //! old model; the content it was made from stays inside it (`original`), so nothing is lost.
 //! Positions and sizes are percentages (0 to 100) of the screen.
 
-use crate::{contrast_text, FeedbackWall, MapView, TextSize, Welcome};
+use crate::{contrast_text, FeedbackWall, MapView, Table, TextSize, Transition, Welcome};
 use crate::{
     Attachment, Detail, Filter, FilterId, Ink, InteractiveFrame, ItemColors, LayerItem, LayerKind,
     LayerShape, MainView, Marker, MediaId, MediaRef, PictureFocus, ShowKind, ShowcaseStyle,
@@ -48,6 +48,9 @@ pub struct Slide {
     /// A picture or video behind everything, shown whole over a blurred copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<MediaId>,
+    /// How the slide comes in.
+    #[serde(default)]
+    pub transition: Transition,
     #[serde(default)]
     pub elements: Vec<SlideElement>,
 }
@@ -220,6 +223,13 @@ pub enum SlideKind {
         address: String,
         #[serde(default)]
         caption: String,
+    },
+    Table(Box<Table>),
+    Icon {
+        #[serde(default)]
+        icon: String,
+        #[serde(default)]
+        ink: Ink,
     },
     /// Pictures, videos and maps, shown one at a time.
     Slider {
@@ -780,6 +790,7 @@ impl Deck {
                 ));
             }
             section_slides.push(Slide {
+                transition: Default::default(),
                 id: slide_id,
                 name,
                 welcome_loop: false,
@@ -850,6 +861,7 @@ impl Deck {
                 Some(e)
             }));
             slides.push(Slide {
+                transition: Default::default(),
                 id,
                 name: format!("Welcome {}", i + 1),
                 welcome_loop: true,
@@ -958,6 +970,7 @@ impl Deck {
         }
         elements.extend(f.layer.iter().filter_map(SlideElement::from_layer));
         slides.push(Slide {
+            transition: Default::default(),
             id: main_id,
             name: "Main".into(),
             welcome_loop: false,
@@ -1005,6 +1018,7 @@ impl Deck {
         let id = Uuid::new_v4();
         let welcome_loop = self.slides.get(at).is_some_and(|s| s.welcome_loop);
         let slide = Slide {
+            transition: Default::default(),
             id,
             name: "New slide".into(),
             welcome_loop,

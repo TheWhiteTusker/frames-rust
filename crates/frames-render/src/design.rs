@@ -181,7 +181,7 @@ pub fn cell_text_colour(cell: &Cell, theme: &Theme, behind: Option<&str>) -> Str
     }
 }
 
-fn table_view(table: &Table, theme: &Theme, behind: Option<&str>) -> AnyView {
+pub(crate) fn table_view(table: &Table, theme: &Theme, behind: Option<&str>) -> AnyView {
     let tracks = |all: &[f32]| {
         let each: Vec<String> = all.iter().map(|t| format!("minmax(0,{t}fr)")).collect();
         each.join(" ")

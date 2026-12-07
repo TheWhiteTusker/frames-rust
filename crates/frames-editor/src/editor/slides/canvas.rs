@@ -1,7 +1,7 @@
 //! The handles drawn over the slide: selecting, moving and resizing (with guides), and typing in
 //! text where it is.
 
-use super::{cards, measure, slider, State};
+use super::{cards, frame, measure, slider, State};
 use frames_core::{snap, Align, FontRole, Link, SlideElement, SlideKind, TextRole, TextStyle};
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use uuid::Uuid;
@@ -231,7 +231,14 @@ fn looks(state: State, e: &SlideElement, role: TextRole, size: f64) -> String {
     })
 }
 
-fn typing_box(state: State, e: &SlideElement) -> impl IntoView {
+fn typing_box(state: State, e: &SlideElement) -> AnyView {
+    match &e.kind {
+        SlideKind::Table(table) => frame::table_typing(state, table).into_any(),
+        _ => words_box(state, e).into_any(),
+    }
+}
+
+fn words_box(state: State, e: &SlideElement) -> impl IntoView {
     let limit = e.text_limit().unwrap_or(400);
     let role = match &e.kind {
         SlideKind::Text { role, .. } => *role,

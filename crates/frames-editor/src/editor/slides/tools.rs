@@ -4,7 +4,7 @@ use super::{cards, slider, Pick, State};
 use crate::ui;
 use frames_core::{
     contrast_ratio, Align, ButtonLook, ButtonShape, FontRole, Ink, LayerShape, Link, SlideElement,
-    SlideKind, Spacing, TextSize, TextStyle,
+    SlideKind, Spacing, Table, TextSize, TextStyle, ICON_IDS,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -189,6 +189,87 @@ fn button_tools(state: State, id: Uuid, look: ButtonLook) -> impl IntoView {
             look.size,
             move |size| set(ButtonLook { size, ..look }),
         )}
+    }
+}
+
+fn table_tools(state: State, id: Uuid, table: Table) -> impl IntoView {
+    let (rows, cols, size) = (table.rows.len(), table.cols.len(), table.size);
+    // A table of another shape keeps the words that still have a cell.
+    let reshape = move |down: usize, across: usize| {
+        let mut next = Table::new(down, across, size);
+        for r in 0..next.rows.len().min(rows) {
+            for c in 0..next.cols.len().min(cols) {
+                if let (Some(from), Some(to)) = (table.cell(r, c), next.cell_mut(r, c)) {
+                    to.text.clone_from(&from.text);
+                    to.bold = from.bold;
+                }
+            }
+        }
+        change(state, id, |e| e.kind = SlideKind::Table(Box::new(next)));
+    };
+    let sizes = [18, 24, 28, 36, 48];
+    let counts = |most: usize| {
+        (1..=most)
+            .map(|n| (n, ["1", "2", "3", "4", "5", "6", "7", "8"][n - 1]))
+            .collect::<Vec<_>>()
+    };
+    let other = reshape.clone();
+    let words = state.deck.with_untracked(|d| {
+        let slide = d.slides.get(state.at.get_untracked())?;
+        match &slide.element(id)?.kind {
+            SlideKind::Table(t) => {
+                serde_json::to_string(&t.cells.iter().map(|c| c.text.as_str()).collect::<Vec<_>>())
+                    .ok()
+            }
+            _ => None,
+        }
+    });
+    let edit = move |_| {
+        state.draft.set(words.clone().unwrap_or_default());
+        state.typing.set(Some(id));
+    };
+    view! {
+        <button type="button" class="fx-btn fx-btn-sm" on:click=edit>
+            "Edit words"
+        </button>
+        {choice("Rows", counts(8), rows, move |n| reshape(n, cols))}
+        {choice("Columns", counts(6), cols, move |n| other(rows, n))}
+        {choice(
+            "Text size",
+            sizes.iter().copied().zip(["Small", "Medium", "Large", "Larger", "Largest"]).collect(),
+            size,
+            move |v| {
+                change(state, id, |e| {
+                    if let SlideKind::Table(t) = &mut e.kind {
+                        t.size = v;
+                    }
+                })
+            },
+        )}
+    }
+}
+
+fn icon_tools(state: State, id: Uuid, icon: &str, ink: Ink) -> impl IntoView {
+    let inks = state.deck.with_untracked(|d| d.theme.inks());
+    let now = ICON_IDS.iter().position(|i| *i == icon).unwrap_or(0);
+    let options = ICON_IDS.iter().copied().enumerate().collect();
+    let set_icon = move |n: usize| {
+        change(state, id, |e| {
+            if let SlideKind::Icon { icon, .. } = &mut e.kind {
+                *icon = ICON_IDS[n].to_string();
+            }
+        })
+    };
+    let set_ink = move |v: Ink| {
+        change(state, id, |e| {
+            if let SlideKind::Icon { ink, .. } = &mut e.kind {
+                *ink = v;
+            }
+        })
+    };
+    view! {
+        {choice("Icon", options, now, set_icon)}
+        {swatches("Colour", inks, ink, None, set_ink)}
     }
 }
 
@@ -396,6 +477,8 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
             SlideKind::Image { .. } | SlideKind::Logo => picture_tools(state, e).into_any(),
             SlideKind::Shape { shape, ink } => shape_tools(state, e, *shape, *ink).into_any(),
             SlideKind::Button { look, .. } => button_tools(state, e.id, *look).into_any(),
+            SlideKind::Table(table) => table_tools(state, e.id, (**table).clone()).into_any(),
+            SlideKind::Icon { icon, ink } => icon_tools(state, e.id, icon, *ink).into_any(),
             _ => ().into_any(),
         };
         let link = e.can_link().then(|| link_tool(state, e.link));

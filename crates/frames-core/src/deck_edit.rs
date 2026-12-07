@@ -301,6 +301,7 @@ mod tests {
     #[test]
     fn elements_are_grouped_arranged_aligned_and_pasted() {
         let mut slide = Slide {
+            transition: Default::default(),
             id: Uuid::new_v4(),
             name: String::new(),
             welcome_loop: false,

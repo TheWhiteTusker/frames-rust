@@ -220,11 +220,35 @@ pub fn EditPage() -> impl IntoView {
         });
     });
 
+    let navigate = leptos_router::hooks::use_navigate();
     move || match doc.get() {
         None => loading(),
         Some(Err(e)) => load_failed(e, "/frames"),
+        Some(Ok(d)) if in_new_editor(&d) => {
+            let navigate = navigate.clone();
+            let to = format!("/slides/{}", d.slug);
+            request_animation_frame(move || {
+                let options = leptos_router::NavigateOptions {
+                    replace: true,
+                    ..Default::default()
+                };
+                navigate(&to, options);
+            });
+            loading()
+        }
         Some(Ok(d)) => open_doc(d),
     }
+}
+
+/// Off brings the old Interactive editor back.
+const NEW_EDITOR: bool = true;
+
+/// Interactive frames use the new editor, except those set to Auto-play, which it cannot do yet.
+fn in_new_editor(d: &FrameDoc) -> bool {
+    NEW_EDITOR
+        && d.kind == FrameKind::Interactive
+        && serde_json::from_value::<InteractiveFrame>(d.content.clone())
+            .is_ok_and(|f| f.interaction != frames_core::Interaction::AutoPlay)
 }
 
 /// The editor open on a template (from the Templates tab). Saves go to the template.

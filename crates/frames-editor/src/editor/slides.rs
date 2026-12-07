@@ -4,6 +4,7 @@
 
 mod canvas;
 mod cards;
+mod frame;
 mod measure;
 mod slider;
 mod tools;
@@ -16,7 +17,8 @@ use crate::{
 };
 use frames_core::{
     AlignTo, BlockView, Card, CardField, Deck, InteractiveFrame, LayerShape, Link, Marker, Order,
-    ShowKind, ShowcaseStyle, Slide, SlideElement, SlideKind, SliderItem, TextRole,
+    ShowKind, ShowcaseStyle, Slide, SlideElement, SlideKind, SliderItem, Table, TextRole,
+    Transition, ICON_IDS,
 };
 use frames_render::{MediaKinds, SlideStill};
 use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
@@ -47,34 +49,57 @@ struct Opened {
     name: String,
     deck: Deck,
     kinds: MediaKinds,
+    meta: frame::Meta,
+    brand: Option<Uuid>,
 }
 
-/// The trial copy where there is one, else the saved frame converted.
+/// Drops the copy kept in this browser.
+fn forget(slug: &str) {
+    if let Some(s) = storage() {
+        let _ = s.remove_item(&key(slug));
+    }
+}
+
+/// The saved slides; else the trial copy made before slides were saved; else the frame converted.
 async fn open(slug: String) -> Result<Opened, String> {
     let kinds = api::media_kinds().await;
-    let kept = storage()
-        .and_then(|s| s.get_item(&key(&slug)).ok().flatten())
-        .and_then(|text| serde_json::from_str::<Trial>(&text).ok());
-    let trial = match kept {
-        Some(trial) => trial,
-        None => fresh(&slug, &kinds).await?,
+    let mut doc: FrameDoc = api::frame_by_slug(&slug).await?;
+    // Anything not yet on the server wins over what it sent.
+    let url = super::state::doc_url(false, doc.id);
+    super::state::restore(&url, &mut doc.content, &mut doc.name);
+    let mut original = doc.content;
+    let mut frame: InteractiveFrame = serde_json::from_value(original.clone())
+        .map_err(|e| format!("This frame cannot be opened here: {e}"))?;
+    let meta = frame::Meta {
+        id: doc.id,
+        main_type: frame.main_type(),
     };
+    let saved = frame.deck.take();
+    if let Some(map) = original.as_object_mut() {
+        map.remove("deck");
+    }
+    let trial = || {
+        storage()
+            .and_then(|s| s.get_item(&key(&slug)).ok().flatten())
+            .and_then(|text| serde_json::from_str::<Trial>(&text).ok())
+            .map(|t| Box::new(t.deck))
+    };
+    let mut deck = match saved.or_else(trial) {
+        Some(mut deck) => {
+            deck.theme = frame.theme.clone();
+            (deck.width, deck.height) = (frame.width, frame.height);
+            *deck
+        }
+        None => Deck::from_frame(&frame, original.clone(), &|id| kinds.is_video(id))?.0,
+    };
+    deck.original = original;
     Ok(Opened {
         slug,
-        name: trial.name,
-        deck: trial.deck,
-        kinds,
-    })
-}
-
-async fn fresh(slug: &str, kinds: &MediaKinds) -> Result<Trial, String> {
-    let doc: FrameDoc = api::frame_by_slug(slug).await?;
-    let frame: InteractiveFrame = serde_json::from_value(doc.content.clone())
-        .map_err(|e| format!("This frame cannot be opened here: {e}"))?;
-    let (deck, _) = Deck::from_frame(&frame, doc.content, &|id| kinds.is_video(id))?;
-    Ok(Trial {
         name: doc.name,
         deck,
+        kinds,
+        meta,
+        brand: doc.brand_id,
     })
 }
 
@@ -184,10 +209,23 @@ struct State {
     sizing: RwSignal<Option<(Uuid, u16)>>,
     /// The map dialog: the slider, and which item (none adds one).
     mapping: RwSignal<Option<(Uuid, Option<usize>)>>,
+    meta: StoredValue<frame::Meta>,
+    brand: RwSignal<Option<Uuid>>,
+    save: RwSignal<super::state::Save>,
+    error: RwSignal<Option<String>>,
+    /// The panel and dialog opened from the Frame menu or the header.
+    side: RwSignal<Option<frame::Side>>,
+    showing: RwSignal<Option<frame::Dialog>>,
 }
 
 impl State {
+    /// A change: kept in this browser for Preview, and saved.
     fn keep(self) {
+        self.keep_here();
+        frame::save(self);
+    }
+
+    fn keep_here(self) {
         let mut deck = self.deck.get_untracked();
         deck.original = self.original.get_value();
         let trial = Trial {
@@ -269,6 +307,26 @@ impl State {
         };
         self.typing.set(None);
         let words = self.draft.get_untracked();
+        let table = self.slide_now().and_then(|s| match &s.element(id)?.kind {
+            SlideKind::Table(t) => Some(t.clone()),
+            _ => None,
+        });
+        if let Some(mut table) = table {
+            if let Ok(typed) = serde_json::from_str::<Vec<String>>(&words) {
+                let before = table.clone();
+                for (cell, text) in table.cells.iter_mut().zip(typed) {
+                    cell.text = text;
+                }
+                if table != before {
+                    self.on_slide(|s| {
+                        if let Some(e) = s.element_mut(id) {
+                            e.kind = SlideKind::Table(table);
+                        }
+                    });
+                }
+            }
+            return;
+        }
         let changed = self
             .slide_now()
             .and_then(|s| match &s.element(id)?.kind {
@@ -302,6 +360,10 @@ impl State {
         let mut put = id;
         self.on_slide(|s| put = s.paste(&[element]).first().copied().unwrap_or(id));
         self.sel.set(vec![put]);
+    }
+
+    fn transition(self, to: Transition) {
+        self.on_slide(|s| s.transition = to);
     }
 
     fn insert_text(self) {
@@ -665,14 +727,23 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
         .with_untracked(|d| d.can_delete(state.at.get_untracked()))
         .then(|| Callback::new(move |()| state.delete()));
     match menu {
-        "Frame" => later(&[
-            "Brand…",
-            "Settings…",
-            "Duplicate frame",
-            "Save as template",
-            "Delete frame",
-        ])
-        .into_any(),
+        "Frame" => {
+            let side = move |to: frame::Side| {
+                state.sel.set(Vec::new());
+                state.picking.set(None);
+                state.side.set(Some(to));
+            };
+            view! {
+                {act(open, "Brand…", true, move || side(frame::Side::Brand))}
+                {act(open, "Settings…", true, move || side(frame::Side::Settings))}
+                {act(open, "Duplicate frame", true, move || frame::duplicate(state))}
+                {act(open, "Save as template", true, move || {
+                    state.showing.set(Some(frame::Dialog::Template))
+                })}
+                {act(open, "Delete frame", true, move || frame::delete(state))}
+            }
+            .into_any()
+        }
         "Edit" => view! {
             {row(open, "Undo (Ctrl+Z)", on(State::undo))}
             {row(open, "Redo (Ctrl+Y)", on(State::redo))}
@@ -691,7 +762,16 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                 {act(open, "Circle", true, move || state.insert_shape(LayerShape::Circle))}
                 {act(open, "Line", true, move || state.insert_shape(LayerShape::Line))}
                 {act(open, "Logo", logo, move || state.insert(SlideKind::Logo, 14.0, 9.0))}
-                {later(&["Table", "Icon", "QR"])}
+                {act(open, "Table", true, move || {
+                    let size = state
+                        .deck
+                        .with_untracked(|d| 28 * d.width.min(d.height) / 1080);
+                    state.insert(SlideKind::Table(Box::new(Table::new(3, 3, size))), 50.0, 30.0);
+                })}
+                {act(open, "Icon", true, move || {
+                    let icon = ICON_IDS[0].to_string();
+                    state.insert(SlideKind::Icon { icon, ink: Default::default() }, 8.0, 14.0);
+                })}
                 {row(open, "Media slider", on(slider::insert))}
                 {act(open, "Link (Ctrl+K)", state.link_target().is_some(), move || state.open_links())}
             }
@@ -708,7 +788,10 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                 {row(open, "Duplicate slide", on(State::duplicate))}
                 {row(open, "Delete slide", delete)}
                 {act(open, "Background", true, move || state.picking.set(Some(Pick::Background)))}
-                {later(&["Transition", "Layout"])}
+                {act(open, "Transition: none", true, move || state.transition(Transition::None))}
+                {act(open, "Transition: fade", true, move || state.transition(Transition::Fade))}
+                {act(open, "Transition: slide", true, move || state.transition(Transition::Slide))}
+                {later(&["Layout"])}
                 {row(open, welcome, on(State::toggle_welcome))}
             }
             .into_any()
@@ -745,6 +828,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         name,
         mut deck,
         kinds,
+        meta,
+        brand,
     } = opened;
     let original = std::mem::take(&mut deck.original);
     let start = deck.start();
@@ -787,8 +872,20 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         touch_at: RwSignal::new(None),
         sizing: RwSignal::new(None),
         mapping: RwSignal::new(None),
+        meta: StoredValue::new(meta),
+        brand: RwSignal::new(brand),
+        save: RwSignal::new(super::state::Save::Saved),
+        error: RwSignal::new(None),
+        side: RwSignal::new(None),
+        showing: RwSignal::new(None),
     };
-    state.keep();
+    // Opening a frame saves nothing.
+    state.keep_here();
+    super::state::follow(
+        &super::state::doc_url(false, meta.id),
+        state.save,
+        state.error,
+    );
     let kinds = RwSignal::new(kinds);
     // Another slide: nothing of it is selected yet.
     let shown = Memo::new(move |_| {
@@ -823,6 +920,9 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         state.touch.set(None);
         state.placing.set(false);
         state.picking.set(None);
+        if selection.with_untracked(|s| !s.is_empty()) {
+            state.side.set(None);
+        }
     });
     // A card and elements are never selected together.
     Effect::new(move |_| {
@@ -990,13 +1090,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         })
         .collect_view();
     let more_rows = Callback::new(move |()| {
-        let reset = Callback::new(move |()| {
-            if let Some(s) = storage() {
-                let _ = s.remove_item(&key(&state.slug.get_value()));
-            }
-            again.update(|a| *a += 1);
-        });
-        row(menu, "Throw away this trial copy", Some(reset)).into_any()
+        let reset = Callback::new(move |()| frame::start_again(state, again));
+        row(menu, "Start again from the original", Some(reset)).into_any()
     });
 
     // The slide list, drawn again when the slides change.
@@ -1212,15 +1307,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     {history("Undo (Ctrl+Z)", "undo", state.undo, State::undo)}
                     {history("Redo (Ctrl+Y)", "redo", state.redo, State::redo)}
                 </div>
-                <span role="status" class:fx-error=move || state.failed.get()>
-                    {move || {
-                        if state.failed.get() {
-                            "Could not keep the trial copy"
-                        } else {
-                            "Trial copy, kept in this browser only"
-                        }
-                    }}
-                </span>
+                {frame::status(state)}
                 <div class="sd-end">
                     <div class="fx-menu-wrap">
                         <button
@@ -1237,13 +1324,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                         {dropdown("more", more_rows)}
                     </div>
                     <ui::Button on:click=move |_| previewing.set(true)>"Preview"</ui::Button>
-                    <ui::Button
-                        kind=ui::Kind::Primary
-                        attr:disabled=true
-                        attr:title="Comes when the new editor is switched on"
-                    >
-                        "Push to screen"
-                    </ui::Button>
+                    {frame::open_button(state)}
                 </div>
             </header>
             <nav class="sd-menubar" aria-label="Menus">{bar}</nav>
@@ -1275,6 +1356,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                             state.sel.set(Vec::new());
                             state.card.set(None);
                             state.picking.set(None);
+                            state.side.set(None);
                         }
                         on:wheel=move |e| {
                             let (x, y) = (e.delta_x(), e.delta_y());
@@ -1292,6 +1374,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             {selection_menu}
             {slider::map_dialog(state, kinds)}
             {cards::question(state)}
+            {frame::dialogs(state)}
             {move || {
                 previewing
                     .get()

@@ -89,3 +89,9 @@
 .sd-place.aim{cursor:crosshair}
 .sd-target{position:absolute;border:2px dashed var(--accent);pointer-events:none}
 .sd-ghost{opacity:.6;pointer-events:none;z-index:8}
+.sd-table-typing{position:absolute;inset:0;display:grid;gap:1px;background:var(--accent);outline:2px solid var(--accent);z-index:4}
+.sd-table-typing textarea{min-width:0;min-height:0;resize:none;border:0;padding:2px 6px;background:var(--surface-raised);color:var(--text);font:inherit}
+.sd-logos{display:flex;flex-wrap:wrap;gap:8px}
+.sd-logo{width:120px;height:72px;padding:6px;background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer}
+.sd-logo img{width:100%;height:100%;object-fit:contain}
+.sd-colours{display:flex;flex-wrap:wrap;gap:6px}

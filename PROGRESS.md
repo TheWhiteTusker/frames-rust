@@ -667,3 +667,8 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** new editor touchpoints: counters back inside the panel; label and "Show label" first in the panel; types as
   picture buttons; size slider (16-96 px, new `Touch.across`); the real marker is shown and follows the pointer. Core, render,
   editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
+- **2026-12-07:** new editor stages 9 and 10: Insert table and icon (no QR, the user's choice), slide transitions, Brand and
+  Settings panels, Frame menu, Push to screen. Interactive frames now open in it (`NEW_EDITOR`; Auto-play frames stay in the
+  old one) and save slides as `content.deck` beside the old content; no migration. Not done: Layout, gallery thumbnails of
+  slides, Maps chip, removing the old editor. Core, render, editor, media_refs tests, fmt, clippy pass; both apps built.
+  Other API tests could not run (no local database). Not seen on screen; restart needed.
