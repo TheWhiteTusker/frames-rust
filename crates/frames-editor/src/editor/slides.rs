@@ -339,6 +339,7 @@ impl State {
                 if let Some(e) = s.element_mut(id) {
                     // A logo given another picture is that picture.
                     e.kind = SlideKind::Image { media: Some(media) };
+                    e.map = None;
                 }
             }),
             Pick::Background => self.on_slide(|s| s.background = Some(media)),
@@ -680,6 +681,7 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                 {act(open, "Text", true, move || state.insert_text())}
                 {act(open, "Picture", true, move || state.picking.set(Some(Pick::Picture)))}
                 {act(open, "Video", true, move || state.picking.set(Some(Pick::Video)))}
+                {act(open, "Map", true, move || state.mapping.set(Some((Uuid::nil(), None))))}
                 {act(open, "Rectangle", true, move || state.insert_shape(LayerShape::Rect))}
                 {act(open, "Circle", true, move || state.insert_shape(LayerShape::Circle))}
                 {act(open, "Line", true, move || state.insert_shape(LayerShape::Line))}
@@ -840,6 +842,21 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         moves.remove();
         ups.remove();
     });
+    let presses = window_event_listener(ev::pointerdown, move |e| {
+        let inside = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|t| {
+                t.closest(".sd-place, .sd-add-touch")
+                    .ok()
+                    .flatten()
+                    .is_some()
+            });
+        if !inside && state.placing.get_untracked() {
+            state.placing.set(false);
+        }
+    });
+    on_cleanup(move || presses.remove());
     let menu = RwSignal::new(None::<&'static str>);
     let narrow = RwSignal::new(false);
     let zoom = RwSignal::new(0.0f64);
@@ -1220,7 +1237,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 </div>
             </header>
             <nav class="sd-menubar" aria-label="Menus">{bar}</nav>
-            <div class="sd-tools" role="toolbar" aria-label="Looks">{tools::toolbar(state, kinds)}</div>
+            <div class="sd-tools" role="toolbar" aria-label="Looks">{tools::toolbar(state)}</div>
             <div class="sd-body">
                 <aside class="sd-list" class:narrow=move || narrow.get() aria-label="Slides">
                     <button

@@ -120,7 +120,8 @@ architecture doc for the design.
   No floating bar: actions are in menus, right-click and shortcuts.
 - Right panel hidden except: media slider, map, touchpoint, Brand…, Settings…, media library.
 - Filter names and colours and wall speed: the block's toolbar. Section colour mode: Brand panel.
-- Touchpoints sit only on pictures in a media slider. Maps exist only as slider items.
+- Touchpoints sit on pictures, videos and maps (on a slide or in a media slider), never on text,
+  shapes, lines, cards or the slide. A map can be on a slide or in a media slider.
 - Feedback and guest cards have no linked slides. "Layout" is the template's slide arrangement.
 - Auto-play comes later: keep the old one working; do not port it.
 - Converted frames keep their original content until the user signs off stage 10. Back up the

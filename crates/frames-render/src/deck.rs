@@ -5,6 +5,7 @@
 use crate::{
     items::Item,
     layer::{FrameLook, Layer},
+    mapview::MapPicture,
     media::{media_url, MediaKinds, MediaView, Turned},
     pan::Playing,
     remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
@@ -312,6 +313,15 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
     let theme = &look.theme;
     let link = e.link;
     let fit = e.id.to_string();
+    let takes = e.takes_touches();
+    let pin = takes.then(|| e.pin_name());
+    let media_mark = takes.then(|| e.id.to_string());
+    let over = (takes && !e.touches.is_empty()).then(|| {
+        let items = e.pinned_touches();
+        let screen = theme.background.clone();
+        let (width, height) = (look.width, look.height);
+        view! { <div class="dk-over"><Layer items screen width height /></div> }
+    });
     // Text and buttons are drawn only as big as their words, so only that much can be pressed.
     let hug = match &e.kind {
         SlideKind::Text { style, .. } => Some(match style.align {
@@ -341,9 +351,12 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
             let css = words_style(theme, style, role, behind);
             view! { <div class="dk-words" style=css>{shown}</div> }.into_any()
         }
-        SlideKind::Image { media } => media
-            .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" /> })
-            .into_any(),
+        SlideKind::Image { media } => match (media, e.map.clone()) {
+            (Some(id), Some(map)) => view! { <MapPicture id map=*map class="dk-fit" /> }.into_any(),
+            (media, _) => media
+                .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" /> })
+                .into_any(),
+        },
         SlideKind::Logo => theme
             .logo
             .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" /> })
@@ -385,15 +398,24 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
         let place = format!("{place}text-align:{align};");
         return view! { <div class="dk-element dk-hug" style=place>{inner}</div> }.into_any();
     }
-    match link {
+    let drawn = match link {
         Some(link) => view! {
-            <button type="button" class="dk-element dk-link" data-fit=fit style=place on:click=move |_| nav.follow(link)>
+            <button type="button" class="dk-element dk-link" data-fit=fit data-pin=pin data-media=media_mark
+                style=place on:click=move |_| nav.follow(link)>
                 {inside}
             </button>
         }
         .into_any(),
-        None => view! { <div class="dk-element" data-fit=fit style=place>{inside}</div> }.into_any(),
+        None => view! {
+            <div class="dk-element" data-fit=fit data-pin=pin data-media=media_mark style=place>{inside}</div>
+        }
+        .into_any(),
+    };
+    view! {
+        {drawn}
+        {over}
     }
+    .into_any()
 }
 
 fn slide_view(

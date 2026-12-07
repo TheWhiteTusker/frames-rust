@@ -129,12 +129,22 @@ pub(super) fn take(state: State) {
     for (id, sides) in marks {
         join(&mut cards, id, sides);
     }
+    // The picture, video or map itself (shown whole inside its space), for touchpoints.
     let mut pics = Vec::new();
+    let sides_of = |el: &web_sys::Element| {
+        let [x, y, w, h] = frames_render::shown_box(el);
+        [x, y, x + w, y + h]
+    };
+    for el in all(".sd-stage [data-media]") {
+        if let Some(id) = el.get_attribute("data-media").and_then(|v| v.parse().ok()) {
+            pics.push((id, sides_of(&el)));
+        }
+    }
     for el in all(".sd-stage [data-slider]") {
         let id = el.get_attribute("data-slider").and_then(|v| v.parse().ok());
         let picture = el.query_selector("[data-pin^=\"pic:\"]").ok().flatten();
         if let (Some(id), Some(picture)) = (id, picture) {
-            pics.push((id, drawn(&picture)));
+            pics.push((id, sides_of(&picture)));
         }
     }
     let pics = percent(pics, &slide);

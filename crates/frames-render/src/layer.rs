@@ -314,6 +314,22 @@ fn content(
     }
 }
 
+/// The video a touchpoint sits on, if it is playing.
+fn playing_under(e: &web_sys::MouseEvent, pin: Option<&str>) -> Option<web_sys::HtmlMediaElement> {
+    let stage = e
+        .current_target()?
+        .dyn_into::<web_sys::Element>()
+        .ok()?
+        .closest(".stage")
+        .ok()??;
+    stage
+        .query_selector(&format!("[data-pin=\"{}\"] video", pin?))
+        .ok()??
+        .dyn_into::<web_sys::HtmlMediaElement>()
+        .ok()
+        .filter(|v| !v.paused() && !v.ended())
+}
+
 /// A drag in progress.
 #[derive(Clone, Copy)]
 struct Drag {
@@ -348,6 +364,15 @@ pub(crate) fn Layer(
     let guides = RwSignal::new((None::<f32>, None::<f32>));
     // The touchpoint whose popup is open: one at a time.
     let open = RwSignal::new(None::<Uuid>);
+    // The video a popup paused, to go on when it closes.
+    let waiting = StoredValue::new(None::<send_wrapper::SendWrapper<web_sys::HtmlMediaElement>>);
+    Effect::new(move |_| {
+        if open.get().is_none() {
+            if let Some(video) = waiting.try_update_value(Option::take).flatten() {
+                let _ = video.play();
+            }
+        }
+    });
     // Where pinned touchpoints are now; `None` while their element is not on the screen.
     let spots = RwSignal::new(BTreeMap::<Uuid, Option<(f32, f32, f32)>>::new());
     let pinned: Vec<(Uuid, TouchPin)> = items
@@ -520,6 +545,7 @@ pub(crate) fn Layer(
                     } else {
                         t.label.clone()
                     };
+                    let pinned = t.pin.as_ref().map(|p| p.to.clone()).filter(|p| p.starts_with("pic:"));
                     let mark = view! {
                         <TouchMark touch=t number theme=look.theme.as_ref().clone() unit=look.scale.unit />
                     };
@@ -527,7 +553,14 @@ pub(crate) fn Layer(
                         Some(_) => mark.into_any(),
                         None => view! {
                             <button type="button" class="tp-btn" aria-label=name
-                                on:click=move |e| { e.stop_propagation(); open.set(Some(id)) }>
+                                on:click=move |e| {
+                                    e.stop_propagation();
+                                    if let Some(video) = playing_under(&e, pinned.as_deref()) {
+                                        let _ = video.pause();
+                                        waiting.set_value(Some(send_wrapper::SendWrapper::new(video)));
+                                    }
+                                    open.set(Some(id));
+                                }>
                                 {mark}
                             </button>
                         }

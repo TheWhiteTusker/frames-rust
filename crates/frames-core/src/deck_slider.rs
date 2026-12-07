@@ -1,7 +1,9 @@
-//! Editing a media slider: its items, and the touchpoints on its pictures.
+//! Editing a media slider's items, and touchpoints: on those items, and on a picture, video or
+//! map placed on a slide. A touchpoint's place is a share (0 to 1) of what it is on.
 
 use crate::{
-    LayerItem, LayerKind, MediaId, MediaRef, Slide, SlideKind, SliderItem, Touch, TouchPin,
+    LayerItem, LayerKind, MediaId, MediaRef, Slide, SlideElement, SlideKind, SliderItem, Touch,
+    TouchPin,
 };
 use uuid::Uuid;
 
@@ -45,24 +47,53 @@ impl SliderItem {
         }
     }
 
-    /// A touchpoint at `x`, `y` (0 to 1 across and down the picture).
-    pub fn add_touch(&mut self, x: f32, y: f32) -> Uuid {
-        let touch = Touch {
-            order: self.touches.len() as u32,
-            ..Touch::default()
-        };
-        let mut item = LayerItem::new(LayerKind::Touch(Box::new(touch)));
-        let id = item.id;
-        let to = format!("pic:{}", self.media.id);
-        place(&mut item, TouchPin { to, x, y });
-        self.touches.push(item);
-        id
+    /// A quarter turn clockwise; the touchpoints go round with the picture.
+    pub fn turn(&mut self) {
+        self.media.rotate = (self.media.rotate + 90) % 360;
+        turn_touches(&mut self.touches);
     }
 
-    pub fn move_touch(&mut self, id: Uuid, x: f32, y: f32) {
-        let to = format!("pic:{}", self.media.id);
-        if let Some(item) = self.touches.iter_mut().find(|t| t.id == id) {
+    /// What its touchpoints are pinned to.
+    pub fn pin_name(&self) -> String {
+        format!("pic:{}", self.media.id)
+    }
+}
+
+/// A new touchpoint on `to` at `x`, `y`.
+pub fn add_touch(touches: &mut Vec<LayerItem>, to: String, x: f32, y: f32) -> Uuid {
+    let touch = Touch {
+        order: touches.len() as u32,
+        ..Touch::default()
+    };
+    let mut item = LayerItem::new(LayerKind::Touch(Box::new(touch)));
+    let id = item.id;
+    place(&mut item, TouchPin { to, x, y });
+    touches.push(item);
+    id
+}
+
+pub fn move_touch(touches: &mut [LayerItem], id: Uuid, x: f32, y: f32) {
+    if let Some(item) = touches.iter_mut().find(|t| t.id == id) {
+        if let LayerKind::Touch(t) = &item.kind {
+            let to = t.pin.as_ref().map(|p| p.to.clone()).unwrap_or_default();
             place(item, TouchPin { to, x, y });
+        }
+    }
+}
+
+fn turn_touches(touches: &mut [LayerItem]) {
+    for item in touches {
+        if let LayerKind::Touch(t) = &item.kind {
+            if let Some(pin) = t.pin.clone() {
+                place(
+                    item,
+                    TouchPin {
+                        x: 1.0 - pin.y,
+                        y: pin.x,
+                        ..pin
+                    },
+                );
+            }
         }
     }
 }
@@ -73,6 +104,35 @@ fn place(item: &mut LayerItem, mut pin: TouchPin) {
     (item.x, item.y) = (pin.x * 100.0, pin.y * 100.0);
     if let LayerKind::Touch(t) = &mut item.kind {
         t.pin = Some(pin);
+    }
+}
+
+impl SlideElement {
+    /// A picture, video or map can carry touchpoints; nothing else on a slide can.
+    pub fn takes_touches(&self) -> bool {
+        matches!(self.kind, SlideKind::Image { media: Some(_) })
+    }
+
+    pub fn pin_name(&self) -> String {
+        format!("pic:{}", self.id)
+    }
+
+    /// Its touchpoints as drawn: pinned to it, whatever it was copied from.
+    pub fn pinned_touches(&self) -> Vec<LayerItem> {
+        let mut touches = self.touches.clone();
+        for item in &mut touches {
+            if let LayerKind::Touch(t) = &mut item.kind {
+                if let Some(pin) = &mut t.pin {
+                    pin.to = self.pin_name();
+                }
+            }
+        }
+        touches
+    }
+
+    pub fn turn(&mut self) {
+        self.rotate = (self.rotate + 90) % 360;
+        turn_touches(&mut self.touches);
     }
 }
 
@@ -115,7 +175,6 @@ impl Slide {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SlideElement;
 
     fn pin(item: &SliderItem) -> TouchPin {
         match &item.touches[0].kind {
@@ -125,11 +184,33 @@ mod tests {
     }
 
     #[test]
+    fn a_copied_pictures_touchpoints_are_on_the_copy() {
+        let at = [10.0, 10.0, 30.0, 30.0];
+        let kind = SlideKind::Image {
+            media: Some(Uuid::from_u128(1)),
+        };
+        let mut element = SlideElement::new(Uuid::from_u128(5), at, kind);
+        assert!(element.takes_touches());
+        let to = element.pin_name();
+        add_touch(&mut element.touches, to, 0.1, 0.2);
+        element.id = Uuid::from_u128(6);
+        let LayerKind::Touch(t) = &element.pinned_touches()[0].kind else {
+            panic!("not a touchpoint");
+        };
+        assert_eq!(t.pin.as_ref().unwrap().to, element.pin_name());
+    }
+
+    #[test]
     fn touchpoints_stay_with_their_picture() {
         let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let mut first = SliderItem::new(a);
-        let touch = first.add_touch(0.25, 1.4);
+        let to = first.pin_name();
+        let touch = add_touch(&mut first.touches, to, 0.25, 1.4);
         assert_eq!(pin(&first).y, 1.0);
+        move_touch(&mut first.touches, touch, 0.25, 0.5);
+        // A quarter turn clockwise takes the left of the picture to its top.
+        first.turn();
+        assert_eq!((pin(&first).x, pin(&first).y), (0.5, 0.25));
         let id = Uuid::from_u128(9);
         let mut slide = Slide {
             id: Uuid::nil(),

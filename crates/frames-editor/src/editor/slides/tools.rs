@@ -6,7 +6,6 @@ use frames_core::{
     contrast_ratio, Align, FontRole, Ink, LayerShape, Link, SlideElement, SlideKind, Spacing,
     TextSize, TextStyle,
 };
-use frames_render::MediaKinds;
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -163,20 +162,34 @@ fn text_tools(state: State, e: &SlideElement, style: TextStyle) -> impl IntoView
 }
 
 fn picture_tools(state: State, e: &SlideElement) -> impl IntoView {
-    let (id, turned) = (e.id, e.rotate);
+    let id = e.id;
+    let first = if e.map.is_some() {
+        view! {
+            <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.mapping.set(Some((id, None)))>
+                "Edit map"
+            </button>
+        }
+        .into_any()
+    } else {
+        view! {
+            <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.picking.set(Some(Pick::Replace(id)))>
+                "Replace"
+            </button>
+            <button
+                type="button"
+                class="fx-btn fx-btn-sm"
+                title="Turn a quarter"
+                on:click=move |_| change(state, id, SlideElement::turn)
+            >
+                "Rotate ↻"
+            </button>
+        }
+        .into_any()
+    };
     view! {
-        <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.picking.set(Some(Pick::Replace(id)))>
-            "Replace"
-        </button>
-        <button
-            type="button"
-            class="fx-btn fx-btn-sm"
-            title="Turn a quarter"
-            on:click=move |_| change(state, id, |e| e.rotate = (turned + 90) % 360)
-        >
-            "Rotate ↻"
-        </button>
+        {first}
         {percent(state, id, e.transparency)}
+        {e.takes_touches().then(|| slider::add_touch_button(state))}
     }
 }
 
@@ -288,7 +301,7 @@ pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
     }
 }
 
-pub(super) fn toolbar(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView {
+pub(super) fn toolbar(state: State) -> impl IntoView {
     move || {
         let Some(slide) = state.slide() else {
             return ().into_any();
@@ -340,7 +353,12 @@ pub(super) fn toolbar(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoVie
             }
         };
         if matches!(e.kind, SlideKind::Slider { .. }) {
-            return slider::tools(state, e.id, kinds);
+            return slider::tools(state, e.id);
+        }
+        if e.takes_touches() {
+            if let Some(bar) = slider::touch_tools(state, e.id) {
+                return bar;
+            }
         }
         let looks = match &e.kind {
             SlideKind::Text { style, .. } => text_tools(state, e, *style).into_any(),

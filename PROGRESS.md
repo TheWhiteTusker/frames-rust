@@ -658,3 +658,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   `/slides/{slug}` (their heading is the block's own; case studies open on the canvas). Touchpoints on cases are left out
   (kept in the original). No data or schema change. Core, render, editor tests, fmt, clippy (wasm) pass; both apps built.
   Not seen on screen. Next: stage 9 (Brand and Settings panels, table, icon, QR, video).
+- **2026-12-07:** new editor: touchpoints on any picture, video or map (slide or media slider), placed with a crosshair;
+  Insert → Map; tapping one pauses its video. Core, render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.

@@ -70,4 +70,7 @@
 .sd-item>*{width:100%}
 .sd-touch{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;border:2px solid var(--accent);background:var(--surface-raised);color:var(--text);font-size:11px;padding:0;cursor:grab;z-index:6}
 .sd-touch.on{outline:3px solid var(--accent)}
-.sd-place{position:absolute;cursor:crosshair;border:2px dashed var(--accent);z-index:5}
+.sd-place{position:absolute;inset:0;z-index:7}
+.sd-place.aim{cursor:crosshair}
+.sd-target{position:absolute;border:2px dashed var(--accent);pointer-events:none}
+.sd-ghost{opacity:.6;pointer-events:none;z-index:8}

@@ -8,7 +8,7 @@ use crate::{
     LayerShape, MainView, Marker, MediaId, MediaRef, PictureFocus, ShowKind, ShowcaseStyle,
     TextStyle, Theme, TimelineLayout, TouchPin,
 };
-use crate::{FeedbackWall, Welcome};
+use crate::{FeedbackWall, MapView, Welcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -103,6 +103,12 @@ pub struct SlideElement {
     pub arrows: u8,
     #[serde(default)]
     pub locked: bool,
+    /// Set when its picture is a map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<Box<MapView>>,
+    /// Touchpoints on its picture, video or map; their places are on that, not on the screen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub touches: Vec<LayerItem>,
     /// Elements with the same group are selected and moved together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Uuid>,
@@ -260,6 +266,8 @@ impl SlideElement {
             dashed: false,
             arrows: 0,
             locked: false,
+            map: None,
+            touches: Vec::new(),
             group: None,
         }
     }
@@ -422,7 +430,7 @@ fn place_touches(
         let takes = |s: &SliderItem| s.media.map.is_none() && !is_video(s.media.id);
         let pinned = t.pin.as_ref().and_then(|p| {
             let id = p.to.strip_prefix("pic:")?.parse::<Uuid>().ok()?;
-            let at = items.iter().position(|s| s.media.id == id && takes(s))?;
+            let at = items.iter().position(|s| s.media.id == id)?;
             Some((at, p.x * 100.0, p.y * 100.0))
         });
         let found = pinned.or_else(|| {

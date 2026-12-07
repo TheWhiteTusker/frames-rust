@@ -1,5 +1,5 @@
-//! The media slider: its panel (items, words, voice-over, maps), its toolbar, and the
-//! touchpoints on its pictures. The right panel also holds the media library.
+//! The media slider (its panel and toolbar), maps, and touchpoints on any picture, video or map:
+//! a slider's item or one placed on a slide. The right panel also holds the media library.
 
 use super::{
     tools::{choice, swatches, toggle},
@@ -14,8 +14,9 @@ use crate::{
     ui,
 };
 use frames_core::{
-    Ink, LayerKind, MapView, MediaId, SlideKind, SliderItem, Touch, TouchSize, TouchStyle,
-    ICON_IDS, ITEM_CAPTION_MAX, ITEM_TITLE_MAX, MEDIA_MAX,
+    add_touch, move_touch, Ink, LayerItem, LayerKind, MapView, MediaId, SlideElement, SlideKind,
+    SliderItem, Touch, TouchSize, TouchStyle, ICON_IDS, ITEM_CAPTION_MAX, ITEM_TITLE_MAX,
+    MEDIA_MAX,
 };
 use frames_render::MediaKinds;
 use leptos::{prelude::*, web_sys};
@@ -32,13 +33,6 @@ pub(super) struct TouchDrag {
 }
 
 impl State {
-    /// The slider that is the only thing selected.
-    pub(super) fn slider_id(self) -> Option<Uuid> {
-        let sel = self.sel.get_untracked();
-        let [id] = sel.as_slice() else { return None };
-        self.slide_now()?.slider(*id).map(|_| *id)
-    }
-
     fn items(self, slider: Uuid) -> Vec<SliderItem> {
         self.slide_now()
             .and_then(|s| s.slider(slider).cloned())
@@ -61,43 +55,75 @@ impl State {
         });
     }
 
-    /// The selected touchpoint, and the picture it is on.
-    fn touch_of(self, slider: Uuid, touch: Uuid) -> Option<(MediaId, Touch)> {
-        self.items(slider).iter().find_map(|item| {
-            item.touches
-                .iter()
-                .find(|t| t.id == touch)
-                .and_then(|t| match &t.kind {
-                    LayerKind::Touch(t) => Some((item.media.id, t.as_ref().clone())),
-                    _ => None,
-                })
-        })
+    /// The only selected element, where touchpoints can go on it, and whether it is a slider.
+    fn touch_host(self) -> Option<(Uuid, bool)> {
+        let sel = self.sel.get_untracked();
+        let [id] = sel.as_slice() else { return None };
+        let slide = self.slide_now()?;
+        let element = slide.element(*id)?;
+        let slider = slide.slider(*id).is_some();
+        (slider || element.takes_touches()).then_some((*id, slider))
     }
 
-    fn change_touch(self, slider: Uuid, touch: Uuid, f: impl FnOnce(&mut Touch)) {
-        self.change_items(slider, |items| {
-            for item in items.iter_mut().flat_map(|i| &mut i.touches) {
-                if item.id == touch {
-                    if let LayerKind::Touch(t) = &mut item.kind {
-                        f(t);
-                        t.clamp();
-                    }
-                    return;
+    /// The touchpoints on a picture, video or map: a slider's shown item, or the element itself.
+    fn touches(self, host: Uuid) -> Vec<LayerItem> {
+        let Some(slide) = self.slide_now() else {
+            return Vec::new();
+        };
+        match slide.slider(host) {
+            Some(items) => items
+                .get(self.item.get_untracked())
+                .map(|i| i.touches.clone()),
+            None => slide.element(host).map(|e| e.touches.clone()),
+        }
+        .unwrap_or_default()
+    }
+
+    /// One change to them; the change is told what they are pinned to.
+    fn change_touches(self, host: Uuid, f: impl FnOnce(&mut Vec<LayerItem>, String)) {
+        let at = self.item.get_untracked();
+        self.on_slide(|s| {
+            if let Some(items) = s.slider_mut(host) {
+                if let Some(item) = items.get_mut(at) {
+                    let to = item.pin_name();
+                    f(&mut item.touches, to);
                 }
+            } else if let Some(e) = s.element_mut(host) {
+                let to = e.pin_name();
+                f(&mut e.touches, to);
+            }
+        });
+    }
+
+    fn touch_of(self, host: Uuid, touch: Uuid) -> Option<Touch> {
+        self.touches(host)
+            .into_iter()
+            .find(|t| t.id == touch)
+            .and_then(|t| match t.kind {
+                LayerKind::Touch(t) => Some(*t),
+                _ => None,
+            })
+    }
+
+    fn change_touch(self, host: Uuid, touch: Uuid, f: impl FnOnce(&mut Touch)) {
+        self.change_touches(host, |touches, _| {
+            if let Some(LayerKind::Touch(t)) = touches
+                .iter_mut()
+                .find(|t| t.id == touch)
+                .map(|t| &mut t.kind)
+            {
+                f(t);
+                t.clamp();
             }
         });
     }
 
     pub(super) fn remove_touch(self) {
-        let (Some(slider), Some(touch)) = (self.slider_id(), self.touch.get_untracked()) else {
+        let (Some((host, _)), Some(touch)) = (self.touch_host(), self.touch.get_untracked()) else {
             return;
         };
         self.touch.set(None);
-        self.change_items(slider, |items| {
-            for item in items {
-                item.touches.retain(|t| t.id != touch);
-            }
-        });
+        self.change_touches(host, |touches, _| touches.retain(|t| t.id != touch));
     }
 
     /// The media library chose something for a slider.
@@ -121,17 +147,14 @@ impl State {
     }
 }
 
-/// Adds a touchpoint where the picture was clicked.
-fn place_touch(state: State, picture: [f32; 4], e: &web_sys::MouseEvent) {
-    state.placing.set(false);
-    let (Some(slider), Some(slide)) = (state.slider_id(), slide_box()) else {
-        return;
-    };
-    let (x, y) = on_picture(slide, picture, (e.client_x().into(), e.client_y().into()));
-    let at = state.item.get_untracked();
-    let mut made = None;
-    state.change_item(slider, at, |i| made = Some(i.add_touch(x, y)));
-    state.touch.set(made);
+/// A window point as a share of the picture, if it is on it.
+fn on_it(picture: [f32; 4], e: &web_sys::MouseEvent) -> Option<(f32, f32)> {
+    let (x, y) = on_picture(
+        slide_box()?,
+        picture,
+        (e.client_x().into(), e.client_y().into()),
+    );
+    ((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)).then_some((x, y))
 }
 
 /// The slide on the window: left, top, width, height.
@@ -158,7 +181,7 @@ pub(super) fn pointer_up(state: State, e: &web_sys::PointerEvent) {
         return;
     };
     let moved = (e.client_x() - drag.from.0).abs() > 3 || (e.client_y() - drag.from.1).abs() > 3;
-    let Some(slider) = state.slider_id().filter(|_| moved) else {
+    let Some((host, _)) = state.touch_host().filter(|_| moved) else {
         return;
     };
     let (x, y) = on_picture(
@@ -166,29 +189,32 @@ pub(super) fn pointer_up(state: State, e: &web_sys::PointerEvent) {
         drag.picture,
         (e.client_x().into(), e.client_y().into()),
     );
-    state.change_items(slider, |items| {
-        for item in items {
-            item.move_touch(drag.touch, x, y);
-        }
-    });
+    state.change_touches(host, |touches, _| move_touch(touches, drag.touch, x, y));
 }
 
-/// The shown picture's touchpoints as handles, and the surface for placing a new one.
+/// The touchpoints of the selected picture as handles; and, while placing one, a crosshair with a
+/// marker following it.
 pub(super) fn over(state: State) -> impl IntoView {
     move || {
         let sel = state.sel.get();
-        let [slider] = sel.as_slice() else {
+        let [host] = sel.as_slice() else {
             return None;
         };
-        let slider = *slider;
+        let host = *host;
+        // Followed: the slide and which slider item is shown.
         let slide = state.slide()?;
-        let item = slide.slider(slider)?.get(state.item.get())?.clone();
+        let shown = state.item.get();
+        let element = slide.element(host)?;
+        let touches = match slide.slider(host) {
+            Some(items) => items.get(shown)?.touches.clone(),
+            None if element.takes_touches() => element.touches.clone(),
+            None => return None,
+        };
         let picture = state
             .pics
-            .with(|p| p.iter().find(|p| p.0 == slider).map(|p| p.1))?;
+            .with(|p| p.iter().find(|p| p.0 == host).map(|p| p.1))?;
         let [px, py, pw, ph] = picture;
-        let handles = item
-            .touches
+        let handles = touches
             .iter()
             .enumerate()
             .map(|(n, t)| {
@@ -229,21 +255,48 @@ pub(super) fn over(state: State) -> impl IntoView {
             })
             .collect_view();
         let placing = state.placing.get().then(|| {
+            // Where the pointer is on the picture.
+            let ghost = RwSignal::new(None::<(f32, f32)>);
             view! {
                 <div
                     class="sd-place"
-                    style=format!("left:{px}%;top:{py}%;width:{pw}%;height:{ph}%")
+                    class:aim=move || ghost.get().is_some()
+                    on:pointermove=move |e| ghost.set(on_it(picture, &e))
+                    on:pointerleave=move |_| ghost.set(None)
                     on:pointerdown=move |e| {
                         e.stop_propagation();
                         e.prevent_default();
-                        place_touch(state, picture, &e);
+                        state.placing.set(false);
+                        // Off the picture, video or map: called off.
+                        if let Some((x, y)) = on_it(picture, &e) {
+                            let mut made = None;
+                            state
+                                .change_touches(
+                                    host,
+                                    |touches, to| made = Some(add_touch(touches, to, x, y)),
+                                );
+                            state.touch.set(made);
+                        }
                     }
-                ></div>
+                >
+                    <div
+                        class="sd-target"
+                        style=format!("left:{px}%;top:{py}%;width:{pw}%;height:{ph}%")
+                    ></div>
+                    {move || {
+                        ghost
+                            .get()
+                            .map(|(x, y)| {
+                                let at = format!("left:{}%;top:{}%", px + pw * x, py + ph * y);
+                                view! { <span class="sd-touch sd-ghost" style=at></span> }
+                            })
+                    }}
+                </div>
             }
         });
         Some(view! {
-            {placing}
             {handles}
+            {placing}
         })
     }
 }
@@ -265,26 +318,43 @@ const STYLES: [(TouchStyle, &str); 6] = [
     (TouchStyle::Icon, "Icon"),
 ];
 
-/// The toolbar of a selected slider: its shown picture, or the selected touchpoint.
-pub(super) fn tools(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> AnyView {
-    if let Some(id) = state.touch.get() {
-        if let Some((_, t)) = state.touch_of(slider, id) {
-            let set = move |f: Box<dyn FnOnce(&mut Touch)>| state.change_touch(slider, id, f);
-            let inks = state.deck.with_untracked(|d| d.theme.inks());
-            let icon = (t.style == TouchStyle::Icon).then(|| {
-                let now = ICON_IDS.iter().position(|i| *i == t.icon).unwrap_or(0);
-                let options = ICON_IDS.iter().copied().enumerate().collect();
-                choice("Icon", options, now, move |n: usize| {
-                    set(Box::new(move |t| t.icon = ICON_IDS[n].to_string()))
-                })
-            });
-            let ink = if t.ink == Ink::Auto {
-                Ink::Accent
-            } else {
-                t.ink
-            };
-            let show = t.show_label;
-            return view! {
+/// "Add touchpoint", for the selected picture, video or map.
+pub(super) fn add_touch_button(state: State) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            class="fx-btn fx-btn-sm sd-add-touch"
+            class:on=move || state.placing.get()
+            on:click=move |_| {
+                state.touch.set(None);
+                state.placing.update(|p| *p = !*p);
+            }
+        >
+            {move || if state.placing.get() { "Click to place… (Esc)" } else { "Add touchpoint" }}
+        </button>
+    }
+}
+
+/// The looks of the selected touchpoint.
+pub(super) fn touch_tools(state: State, host: Uuid) -> Option<AnyView> {
+    let id = state.touch.get()?;
+    let t = state.touch_of(host, id)?;
+    let set = move |f: Box<dyn FnOnce(&mut Touch)>| state.change_touch(host, id, f);
+    let inks = state.deck.with_untracked(|d| d.theme.inks());
+    let icon = (t.style == TouchStyle::Icon).then(|| {
+        let now = ICON_IDS.iter().position(|i| *i == t.icon).unwrap_or(0);
+        let options = ICON_IDS.iter().copied().enumerate().collect();
+        choice("Icon", options, now, move |n: usize| {
+            set(Box::new(move |t| t.icon = ICON_IDS[n].to_string()))
+        })
+    });
+    let ink = if t.ink == Ink::Auto {
+        Ink::Accent
+    } else {
+        t.ink
+    };
+    let show = t.show_label;
+    Some(view! {
                 {choice("Style", STYLES.to_vec(), t.style, move |s| set(Box::new(move |t| t.style = s)))}
                 {icon}
                 {choice(
@@ -301,8 +371,13 @@ pub(super) fn tools(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> 
                 {swatches("Colour", inks, ink, None, move |i| set(Box::new(move |t| t.ink = i)))}
                 {toggle("Show label", show, move || set(Box::new(move |t| t.show_label = !show)))}
             }
-            .into_any();
-        }
+            .into_any())
+}
+
+/// The toolbar of a selected slider: its shown item, or the selected touchpoint.
+pub(super) fn tools(state: State, slider: Uuid) -> AnyView {
+    if let Some(bar) = touch_tools(state, slider) {
+        return bar;
     }
     let at = state.item.get();
     let Some(item) = state.items(slider).get(at).cloned() else {
@@ -312,30 +387,15 @@ pub(super) fn tools(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> 
         .into_any();
     };
     let map = item.media.map.is_some();
-    let picture = !map && !kinds.get().is_video(item.media.id);
-    let replace = (!map).then(|| {
-        button("Replace", move || {
-            state.picking.set(Some(Pick::SliderReplace(slider, at)))
-        })
-    });
-    let touch = picture.then(|| {
+    let change = (!map).then(|| {
         view! {
-            {button("Rotate ↻", move || {
-                state.change_item(slider, at, |i| i.media.rotate = (i.media.rotate + 90) % 360)
-            })}
-            <button
-                type="button"
-                class="fx-btn fx-btn-sm"
-                class:on=move || state.placing.get()
-                on:click=move |_| state.placing.update(|p| *p = !*p)
-            >
-                {move || if state.placing.get() { "Click on the picture…" } else { "Add touchpoint" }}
-            </button>
+            {button("Replace", move || state.picking.set(Some(Pick::SliderReplace(slider, at))))}
+            {button("Rotate ↻", move || state.change_item(slider, at, SliderItem::turn))}
         }
     });
     view! {
-        {replace}
-        {touch}
+        {change}
+        {add_touch_button(state)}
     }
     .into_any()
 }
@@ -556,25 +616,37 @@ fn items_panel(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> impl 
 
 fn touch_panel(
     state: State,
-    slider: Uuid,
+    host: Uuid,
     touch: Uuid,
     kinds: RwSignal<MediaKinds>,
 ) -> impl IntoView {
     let value = Signal::derive(move || {
         state.deck.track();
-        state.touch_of(slider, touch).map(|t| t.1)
+        let mut t = state.touch_of(host, touch)?;
+        // A copied element's touchpoints still name the one they came from.
+        if let (Some(pin), Some(e)) = (&mut t.pin, state.slide_now()?.element(host)) {
+            if e.takes_touches() {
+                pin.to = e.pin_name();
+            }
+        }
+        Some(t)
     });
     let places = Signal::derive(move || {
-        let videos = kinds.get();
-        state
-            .slide()
-            .and_then(|s| s.slider(slider).cloned())
-            .unwrap_or_default()
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| i.media.map.is_none() && !videos.is_video(i.media.id))
-            .map(|(n, i)| (format!("pic:{}", i.media.id), format!("Picture {}", n + 1)))
-            .collect::<Vec<_>>()
+        let Some(slide) = state.slide() else {
+            return Vec::new();
+        };
+        match slide.slider(host) {
+            Some(items) => items
+                .iter()
+                .enumerate()
+                .map(|(n, i)| (i.pin_name(), format!("Item {}", n + 1)))
+                .collect(),
+            None => slide
+                .element(host)
+                .map(|e| (e.pin_name(), "This one".to_string()))
+                .into_iter()
+                .collect(),
+        }
     });
     let theme = Signal::derive(move || state.deck.with(|d| d.theme.clone()));
     let size = state.deck.with_untracked(|d| (d.width, d.height));
@@ -584,17 +656,21 @@ fn touch_panel(
             <TouchSettings
                 value
                 on_change=Callback::new(move |(_, t): (&'static str, Touch)| {
-                    state.change_touch(slider, touch, |now| *now = t)
+                    state.change_touch(host, touch, |now| *now = t)
                 })
                 places
                 on_pin=Callback::new(move |to: Option<String>| {
+                    // Only a slider has somewhere else to go.
                     let Some(picture) = to
                         .and_then(|to| to.strip_prefix("pic:")?.parse::<Uuid>().ok()) else {
                         return;
                     };
-                    state.on_slide(|s| s.touch_to_picture(slider, touch, picture));
-                    let at = state.items(slider).iter().position(|i| i.media.id == picture);
-                    state.item.set(at.unwrap_or(0));
+                    let Some(at) = state.items(host).iter().position(|i| i.media.id == picture)
+                    else {
+                        return;
+                    };
+                    state.on_slide(|s| s.touch_to_picture(host, touch, picture));
+                    state.item.set(at);
                 })
                 theme
                 size
@@ -615,11 +691,15 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
         }
         let sel = state.sel.get();
         let [id] = sel.as_slice() else { return None };
-        state.slide()?.slider(*id)?;
-        Some(match state.touch.get() {
-            Some(touch) => Panel::Touch(*id, touch),
-            None => Panel::Slider(*id),
-        })
+        let slide = state.slide()?;
+        let slider = slide.slider(*id).is_some();
+        if !slider && !slide.element(*id)?.takes_touches() {
+            return None;
+        }
+        match state.touch.get() {
+            Some(touch) => Some(Panel::Touch(*id, touch)),
+            None => slider.then_some(Panel::Slider(*id)),
+        }
     });
     move || {
         which.get().map(|panel| match panel {
@@ -630,11 +710,20 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
     }
 }
 
-/// The map dialog, for a new map or one of the slider's.
+/// The map dialog: a slider's map (new or one of its own), or a map placed on the slide (the nil
+/// id places a new one).
 pub(super) fn map_dialog(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView {
     move || {
-        state.mapping.get().map(|(slider, at)| {
-            let was = at.and_then(|i| state.items(slider).get(i)?.media.map.clone());
+        state.mapping.get().map(|(target, at)| {
+            let element = state
+                .slide_now()
+                .and_then(|s| s.element(target).cloned())
+                .filter(|e| !matches!(e.kind, SlideKind::Slider { .. }));
+            let on_slide = target.is_nil() || element.is_some();
+            let was = match element {
+                Some(e) => e.map.map(|m| *m),
+                None => at.and_then(|i| state.items(target).get(i)?.media.map.clone()),
+            };
             let frame = state
                 .deck
                 .with_untracked(|d| (d.width, d.height, d.theme.clone()));
@@ -644,34 +733,68 @@ pub(super) fn map_dialog(state: State, kinds: RwSignal<MediaKinds>) -> impl Into
                     frame
                     kinds
                     on_save=Callback::new(move |(id, map): (MediaId, MapView)| {
-                        let mut put = at.unwrap_or_default();
-                        state.change_items(slider, |items| match at.and_then(|i| items.get_mut(i)) {
-                            Some(item) => {
-                                item.media.id = id;
-                                item.media.map = Some(map);
-                            }
-                            None => {
-                                put = items.len();
-                                let mut item = SliderItem::new(id);
-                                item.media.map = Some(map);
-                                items.push(item);
-                            }
-                        });
-                        state.item.set(put);
+                        if target.is_nil() {
+                            place_map(state, id, map);
+                        } else if on_slide {
+                            state.on_slide(|s| {
+                                if let Some(e) = s.element_mut(target) {
+                                    e.kind = SlideKind::Image { media: Some(id) };
+                                    e.map = Some(Box::new(map));
+                                }
+                            });
+                        } else {
+                            save_item(state, target, at, id, map);
+                        }
                     })
                     on_remove=Callback::new(move |()| {
-                        state.change_items(slider, |items| {
-                            if let Some(i) = at.filter(|i| *i < items.len()) {
-                                items.remove(i);
-                            }
-                        });
-                        state.item.set(0);
+                        if on_slide {
+                            state.on_slide(|s| s.remove(&[target]));
+                            state.sel.set(Vec::new());
+                        } else {
+                            state.change_items(target, |items| {
+                                if let Some(i) = at.filter(|i| *i < items.len()) {
+                                    items.remove(i);
+                                }
+                            });
+                            state.item.set(0);
+                        }
                     })
                     on_close=Callback::new(move |()| state.mapping.set(None))
                 />
             }
         })
     }
+}
+
+/// A new map in the middle of the slide, in the screen's shape.
+fn place_map(state: State, id: MediaId, map: MapView) {
+    let mut element = SlideElement::new(
+        Uuid::new_v4(),
+        [25.0, 25.0, 50.0, 50.0],
+        SlideKind::Image { media: Some(id) },
+    );
+    element.map = Some(Box::new(map));
+    let mut put = Vec::new();
+    state.on_slide(|s| put = s.paste(&[element]));
+    state.sel.set(put);
+}
+
+fn save_item(state: State, slider: Uuid, at: Option<usize>, id: MediaId, map: MapView) {
+    let mut put = at.unwrap_or_default();
+    state.change_items(slider, |items| match at.and_then(|i| items.get_mut(i)) {
+        Some(item) => {
+            item.media.id = id;
+            item.media.map = Some(map);
+            item.repin();
+        }
+        None => {
+            put = items.len();
+            let mut item = SliderItem::new(id);
+            item.media.map = Some(map);
+            items.push(item);
+        }
+    });
+    state.item.set(put);
 }
 
 /// An empty slider can be inserted; it is filled from its panel.
