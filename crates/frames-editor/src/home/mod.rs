@@ -8,12 +8,13 @@ mod frames_grid;
 mod templates_section;
 
 pub use frames_grid::FramesGrid;
-pub use templates_section::TemplatesSection;
+pub use templates_section::{type_name, TemplatesSection};
 
 use crate::api::{self, BrandGroup};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{
-    hooks::{use_location, use_navigate, use_query_map},
+    components::Redirect,
+    hooks::{use_location, use_navigate, use_params_map, use_query_map},
     NavigateOptions,
 };
 
@@ -60,15 +61,37 @@ fn use_set_query() -> SetQuery {
     })
 }
 
-#[component]
-pub fn HomePage() -> impl IntoView {
-    // The brands, once, for both sections' pickers.
+/// The brands, once, for the pickers.
+fn use_brand_groups() -> RwSignal<Vec<BrandGroup>> {
     let groups = RwSignal::new(Vec::<BrandGroup>::new());
     spawn_local(async move {
         if let Ok(list) = api::brand_groups().await {
             groups.set(list);
         }
     });
+    groups
+}
+
+/// One type's templates, on its own page (/frames/templates/{type}).
+#[component]
+pub fn TypePage() -> impl IntoView {
+    let slug = use_params_map().with_untracked(|p| p.get("type").unwrap_or_default());
+    let Some(only) = templates_section::type_of_slug(&slug) else {
+        return view! { <Redirect path="/frames" /> }.into_any();
+    };
+    let groups = use_brand_groups();
+    let new_href = RwSignal::new("/new".to_string());
+    view! {
+        <div class="fx-home">
+            <TemplatesSection groups new_href only />
+        </div>
+    }
+    .into_any()
+}
+
+#[component]
+pub fn HomePage() -> impl IntoView {
+    let groups = use_brand_groups();
     // "+ New" starts the wizard with what is chosen for the templates.
     let new_href = RwSignal::new("/new".to_string());
     view! {

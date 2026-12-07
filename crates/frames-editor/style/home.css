@@ -2,6 +2,9 @@
 
 .fx-page-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); }
 
+.fx-page-back { margin-right: auto; }
+.fx-home-heading { display: flex; align-items: center; gap: var(--space-3); }
+
 .fx-home { --thumb-height: var(--home-thumb-height); }
 .fx-home-section + .fx-home-section { margin-top: var(--space-7); }
 .fx-home-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
@@ -33,8 +36,6 @@ button.fx-home-type:hover { border-color: var(--accent); background: var(--surfa
 /* DIY templates: the same sideways row. */
 .fx-home-diy .fx-tpl-grid { display: flex; overflow-x: auto; padding-bottom: var(--space-3); }
 .fx-home-diy .fx-tpl { flex: 0 0 var(--home-type-width); border-radius: var(--card-radius); }
-
-.fx-modal:has(.fx-home-picker) { width: min(70rem, 100%); }
 
 .fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); }
 .fx-home .fx-card { border-radius: var(--card-radius); }

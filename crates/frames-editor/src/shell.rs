@@ -24,6 +24,16 @@ fn breadcrumb(path: &str) -> Vec<(String, Option<&'static str>)> {
             crumbs.push(("Frames".into(), Some("/frames")));
             crumbs.push(("Media".into(), None));
         }
+        ("frames", "templates") => {
+            let name = parts.next().and_then(crate::home::type_name);
+            match name {
+                Some(name) => {
+                    crumbs.push(("Frames".into(), Some("/frames")));
+                    crumbs.push((name.into(), None));
+                }
+                None => crumbs.push(("Frames".into(), None)),
+            }
+        }
         ("new", _) => {
             crumbs.push(("Frames".into(), Some("/frames")));
             crumbs.push(("New".into(), None));

@@ -2,7 +2,7 @@ use crate::{
     brands::BrandPage,
     brands_tab::BrandsTab,
     editor::{EditPage, EditTemplatePage},
-    home::HomePage,
+    home::{HomePage, TypePage},
     library::MediaPage,
     pages::{NotFound, OldCompanyAddress},
     shell::Shell,
@@ -23,6 +23,7 @@ pub fn FramesRoutes() -> impl IntoView {
             <Route path=path!("/") view=|| view! { <Redirect path="/frames" /> } />
             <Route path=path!("/frames") view=HomePage />
             <Route path=path!("/frames/templates") view=|| view! { <Redirect path="/frames" /> } />
+            <Route path=path!("/frames/templates/:type") view=TypePage />
             <Route path=path!("/frames/templates/:id/edit") view=EditTemplatePage />
             <Route path=path!("/frames/brands") view=BrandsTab />
             <Route path=path!("/frames/brands/:id") view=BrandPage />

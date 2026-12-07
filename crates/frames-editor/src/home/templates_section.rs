@@ -1,5 +1,6 @@
 //! "Templates" on the home page: a card for each type of template (DIY templates are shown
-//! themselves), with the choices of what to preview them in.
+//! themselves), with the choices of what to preview them in. Each card opens its type's own page,
+//! which is the same section showing that type's templates.
 
 use super::use_set_query;
 use crate::{
@@ -17,7 +18,7 @@ use frames_core::ShowKind;
 use frames_render::SmallPictures;
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{
-    hooks::{use_navigate, use_query_map},
+    hooks::{use_location, use_navigate, use_query_map},
     NavigateOptions,
 };
 use uuid::Uuid;
@@ -30,6 +31,25 @@ const CATEGORIES: [&str; 5] = [
     "Case Studies",
     "Feedback",
 ];
+
+/// Each type's page is `/frames/templates/{slug}`, in the order of `CATEGORIES`.
+const SLUGS: [&str; 5] = [
+    "welcome-screen",
+    "timeline",
+    "product-showcase",
+    "case-studies",
+    "feedback",
+];
+
+/// The type a page's address names, as a place in `CATEGORIES`.
+pub fn type_of_slug(slug: &str) -> Option<usize> {
+    SLUGS.iter().position(|s| *s == slug)
+}
+
+/// The name of the type a page's address names.
+pub fn type_name(slug: &str) -> Option<&'static str> {
+    type_of_slug(slug).map(|at| CATEGORIES[at])
+}
 
 /// Which of `CATEGORIES` a template belongs to.
 fn category(item: &TemplateItem) -> Option<usize> {
@@ -85,8 +105,6 @@ fn TemplateCard(
 }
 
 enum Dialog {
-    /// The templates of one type.
-    Type(usize),
     Use(TemplateItem),
     Preview(usize),
     Rename(TemplateItem),
@@ -98,6 +116,9 @@ pub fn TemplatesSection(
     groups: RwSignal<Vec<api::BrandGroup>>,
     /// Kept up to date with where "+ New" should go, given what is chosen here.
     new_href: RwSignal<String>,
+    /// On a type's own page: show only that type's templates.
+    #[prop(optional)]
+    only: Option<usize>,
 ) -> impl IntoView {
     let query = use_query_map();
     let set = use_set_query();
@@ -202,11 +223,32 @@ pub fn TemplatesSection(
         // Your own come first, as the server orders them: the last used one leading.
         Some(Ok(mut list)) => {
             list.sort_by_key(|t| t.builtin);
+            list.retain(|t| only.is_none_or(|at| category(t) == Some(at)));
             list
         }
         _ => Vec::new(),
     });
     let navigate = use_navigate();
+    let search = use_location().search;
+    // The choices made here go along to a type's page and back.
+    let with_choices = move |path: String| {
+        let query = search.get_untracked();
+        let query = query.trim_start_matches('?');
+        if query.is_empty() {
+            path
+        } else {
+            format!("{path}?{query}")
+        }
+    };
+    let open_type = {
+        let navigate = use_navigate();
+        Callback::new(move |at: usize| {
+            navigate(
+                &with_choices(format!("/frames/templates/{}", SLUGS[at])),
+                NavigateOptions::default(),
+            )
+        })
+    };
     let on_action = Callback::new(move |(action, t): (TplAction, TemplateItem)| match action {
         TplAction::Use => dialog.set(Some(Dialog::Use(t))),
         TplAction::Preview => {
@@ -225,75 +267,87 @@ pub fn TemplatesSection(
 
     let body = move || {
         match templates.get() {
-        None => view! {
-            <div class="fx-home-row" role="status" aria-label="Loading templates">
-                {CATEGORIES
-                    .iter()
-                    .map(|_| {
-                        view! {
-                            <div class="fx-home-type" aria-hidden="true">
-                                <div class="fx-home-type-thumb fx-skel"></div>
-                                <div class="fx-skel fx-skel-line"></div>
-                            </div>
-                        }
-                    })
-                    .collect_view()}
-            </div>
-        }
-        .into_any(),
-        Some(Err(e)) => view! {
-            <p class="fx-error" role="alert">{e}</p>
-            <crate::ui::Button on:click=move |_| {
-                templates.set(None);
-                reload.update(|n| *n += 1);
-            }>"Try again"</crate::ui::Button>
-        }
-        .into_any(),
-        // DIY templates have no types, so they are shown themselves.
-        Some(Ok(list)) if kind.get() == "design" => {
-            if list.is_empty() {
-                view! {
+            None => view! {
+                <div class="fx-home-row" role="status" aria-label="Loading templates">
+                    {CATEGORIES
+                        .iter()
+                        .map(|_| {
+                            view! {
+                                <div class="fx-home-type" aria-hidden="true">
+                                    <div class="fx-home-type-thumb fx-skel"></div>
+                                    <div class="fx-skel fx-skel-line"></div>
+                                </div>
+                            }
+                        })
+                        .collect_view()}
+                </div>
+            }
+            .into_any(),
+            Some(Err(e)) => view! {
+                <p class="fx-error" role="alert">{e}</p>
+                <crate::ui::Button on:click=move |_| {
+                    templates.set(None);
+                    reload.update(|n| *n += 1);
+                }>"Try again"</crate::ui::Button>
+            }
+            .into_any(),
+            Some(Ok(_)) if only.is_some() => {
+                if ordered.with(Vec::is_empty) {
+                    view! { <p class="fx-hint">"No templates of this type yet."</p> }.into_any()
+                } else {
+                    view! {
+                        <SmallPictures>
+                            <TemplateGrid items=ordered looks size=size_sig brands on_action />
+                        </SmallPictures>
+                    }
+                    .into_any()
+                }
+            }
+            // DIY templates have no types, so they are shown themselves.
+            Some(Ok(list)) if kind.get() == "design" => {
+                if list.is_empty() {
+                    view! {
                     <p class="fx-hint">
                         "No DIY templates yet. Save one from a frame (editor menu, Save as template)."
                     </p>
                 }
                 .into_any()
-            } else {
-                view! {
-                    <div class="fx-home-diy">
-                        <SmallPictures>
-                            <TemplateGrid items=ordered looks size=size_sig brands on_action />
-                        </SmallPictures>
-                    </div>
+                } else {
+                    view! {
+                        <div class="fx-home-diy">
+                            <SmallPictures>
+                                <TemplateGrid items=ordered looks size=size_sig brands on_action />
+                            </SmallPictures>
+                        </div>
+                    }
+                    .into_any()
                 }
-                .into_any()
             }
-        }
-        Some(Ok(_)) => view! {
-            <div class="fx-home-row">
-                <SmallPictures>
-                    {CATEGORIES
-                        .into_iter()
-                        .enumerate()
-                        .filter_map(|(at, label)| {
-                            let (item, count) = ordered.with(|l| cover(l, at))?;
-                            Some(view! {
-                                <TemplateCard
-                                    label
-                                    count
-                                    item
-                                    looks
-                                    size=size_sig
-                                    on_open=Callback::new(move |()| dialog.set(Some(Dialog::Type(at))))
-                                />
+            Some(Ok(_)) => view! {
+                <div class="fx-home-row">
+                    <SmallPictures>
+                        {CATEGORIES
+                            .into_iter()
+                            .enumerate()
+                            .filter_map(|(at, label)| {
+                                let (item, count) = ordered.with(|l| cover(l, at))?;
+                                Some(view! {
+                                    <TemplateCard
+                                        label
+                                        count
+                                        item
+                                        looks
+                                        size=size_sig
+                                        on_open=Callback::new(move |()| open_type.run(at))
+                                    />
+                                })
                             })
-                        })
-                        .collect_view()}
-                </SmallPictures>
-            </div>
+                            .collect_view()}
+                    </SmallPictures>
+                </div>
+            }
+            .into_any(),
         }
-        .into_any(),
-    }
     };
 
     let size_options = move || {
@@ -330,7 +384,17 @@ pub fn TemplatesSection(
     view! {
         <section class="fx-home-section" aria-labelledby="fx-home-templates">
         <div class="fx-home-head">
-        <h2 class="fx-home-title" id="fx-home-templates">"Templates"</h2>
+        <div class="fx-home-heading">
+            {only.map(|_| view! {
+                <a class="fx-btn" href=move || with_choices("/frames".to_string())>
+                    <crate::icons::Icon name="back" />
+                    "Back"
+                </a>
+            })}
+            <h2 class="fx-home-title" id="fx-home-templates">
+                {only.map_or("Templates", |at| CATEGORIES[at])}
+            </h2>
+        </div>
         <div class="fx-home-controls" role="group" aria-label="Template choices">
             {crate::pickers::SHOW_DIY.then(|| view! {
                 <div class="fx-seg" role="group" aria-label="Type">
@@ -419,34 +483,6 @@ pub fn TemplatesSection(
             dialog
                 .with(|d| match d {
                     None => None,
-                    Some(Dialog::Type(at)) => {
-                        let at = *at;
-                        let items = Signal::derive(move || {
-                            ordered.with(|l| {
-                                l.iter()
-                                    .filter(|t| category(t) == Some(at))
-                                    .cloned()
-                                    .collect::<Vec<_>>()
-                            })
-                        });
-                        Some(
-                            view! {
-                                <Modal title=CATEGORIES[at] on_close=Callback::new(move |()| dialog.set(None))>
-                                    <div class="fx-home-picker">
-                                        <SmallPictures>
-                                            <TemplateGrid items looks size=size_sig brands on_action />
-                                        </SmallPictures>
-                                    </div>
-                                    <div class="fx-actions">
-                                        <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| dialog.set(None)>
-                                            "Close"
-                                        </crate::ui::Button>
-                                    </div>
-                                </Modal>
-                            }
-                                .into_any(),
-                        )
-                    }
                     Some(Dialog::Use(t)) => {
                         Some(
                             view! {
