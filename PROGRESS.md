@@ -662,3 +662,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Insert → Map; tapping one pauses its video. Core, render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
 - **2026-12-07:** new editor: a draggable scroll bar under the canvas for cards that run past the slide's side.
   Render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
+- **2026-12-07:** new editor: button colour, shape and text size; the button fills its box; typing boxes copy the drawn
+  look (slide text, buttons, card text). Core, render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.

@@ -3,8 +3,8 @@
 use super::{cards, slider, Pick, State};
 use crate::ui;
 use frames_core::{
-    contrast_ratio, Align, FontRole, Ink, LayerShape, Link, SlideElement, SlideKind, Spacing,
-    TextSize, TextStyle,
+    contrast_ratio, Align, ButtonLook, ButtonShape, FontRole, Ink, LayerShape, Link, SlideElement,
+    SlideKind, Spacing, TextSize, TextStyle,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -159,6 +159,37 @@ fn text_tools(state: State, e: &SlideElement, style: TextStyle) -> impl IntoView
         )}
     }
     .into_any()
+}
+
+fn button_tools(state: State, id: Uuid, look: ButtonLook) -> impl IntoView {
+    let inks = state.deck.with_untracked(|d| d.theme.inks());
+    let set = move |to: ButtonLook| {
+        change(state, id, |e| {
+            if let SlideKind::Button { look, .. } = &mut e.kind {
+                *look = to;
+            }
+        })
+    };
+    view! {
+        {swatches("Colour", inks, look.fill, None, move |fill| set(ButtonLook { fill, ..look }))}
+        {choice(
+            "Shape",
+            vec![
+                (ButtonShape::Pill, "Pill"),
+                (ButtonShape::Rounded, "Rounded"),
+                (ButtonShape::Outline, "Outline"),
+                (ButtonShape::Text, "Text only"),
+            ],
+            look.shape,
+            move |shape| set(ButtonLook { shape, ..look }),
+        )}
+        {choice(
+            "Text size",
+            vec![(TextSize::S, "Small"), (TextSize::M, "Medium"), (TextSize::L, "Large")],
+            look.size,
+            move |size| set(ButtonLook { size, ..look }),
+        )}
+    }
 }
 
 fn picture_tools(state: State, e: &SlideElement) -> impl IntoView {
@@ -364,6 +395,7 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
             SlideKind::Text { style, .. } => text_tools(state, e, *style).into_any(),
             SlideKind::Image { .. } | SlideKind::Logo => picture_tools(state, e).into_any(),
             SlideKind::Shape { shape, ink } => shape_tools(state, e, *shape, *ink).into_any(),
+            SlideKind::Button { look, .. } => button_tools(state, e.id, *look).into_any(),
             _ => ().into_any(),
         };
         let link = e.can_link().then(|| link_tool(state, e.link));

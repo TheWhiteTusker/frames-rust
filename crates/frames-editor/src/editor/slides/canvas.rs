@@ -243,10 +243,24 @@ fn typing_box(state: State, e: &SlideElement) -> impl IntoView {
         _ => 2.8,
     };
     let look = looks(state, e, role, size);
+    let id = e.id;
+    let at = state.at.get_untracked();
+    let behind = state.deck.with_untracked(|d| {
+        d.slides
+            .get(at)
+            .map_or_else(|| d.theme.background.clone(), |s| s.behind(id, &d.theme))
+    });
     let area = NodeRef::<html::Textarea>::new();
     Effect::new(move |_| {
         if let Some(a) = area.get() {
+            let behind = behind.clone();
             request_animation_frame(move || {
+                // As it is drawn; until it is, the nearest guess stays.
+                if let Some(css) =
+                    measure::element_words(id).and_then(|el| measure::copied(&el, &behind))
+                {
+                    let _ = a.set_attribute("style", &css);
+                }
                 let _ = a.focus();
             });
         }
@@ -323,7 +337,7 @@ pub(super) fn handles(state: State) -> impl IntoView {
                         SlideKind::Text { text, role, .. } => {
                             (text.is_empty() && *role != TextRole::Heading).then_some("Type here")
                         }
-                        SlideKind::Button { label } => label.is_empty().then_some("Button"),
+                        SlideKind::Button { label, .. } => label.is_empty().then_some("Button"),
                         SlideKind::Image { media: None } => Some("No picture"),
                         SlideKind::Slider { media } => media
                             .is_empty()

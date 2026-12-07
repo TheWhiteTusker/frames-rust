@@ -15,9 +15,10 @@ use crate::{
     views::{Browse, ItemDetail, ShownPicture},
 };
 use frames_core::{
-    Align, BlockView, Card, Deck, Detail, FeedbackWall, FilterId, FontRole, ItemColors, LayerItem,
-    LayerKind, Link, MediaRef, ShowKind, ShowcaseLook, Slide, SlideElement, SlideKind, SliderItem,
-    SmartBlock, TextRole, TextStyle, Theme, TimelineLayout, Welcome,
+    Align, BlockView, ButtonLook, ButtonShape, Card, Deck, Detail, FeedbackWall, FilterId,
+    FontRole, ItemColors, LayerItem, LayerKind, Link, MediaRef, ShowKind, ShowcaseLook, Slide,
+    SlideElement, SlideKind, SliderItem, SmartBlock, TextRole, TextStyle, Theme, TimelineLayout,
+    Welcome,
 };
 use leptos::{context::Provider, prelude::*};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -261,6 +262,22 @@ fn words_style(theme: &Theme, style: TextStyle, role: TextRole, behind: &str) ->
     css
 }
 
+fn button_style(theme: &Theme, look: ButtonLook, behind: &str) -> String {
+    let paint = look.paint(theme, behind);
+    let radius = match look.shape {
+        ButtonShape::Pill | ButtonShape::Outline => "999px",
+        ButtonShape::Rounded => "calc(var(--fu,1px)*16)",
+        ButtonShape::Text => "0",
+    };
+    format!(
+        "font-size:calc(var(--fu,1px)*{:.1});background:{};color:{};border-color:{};border-radius:{radius}",
+        28.0 * look.size.factor(),
+        paint.fill.as_deref().unwrap_or("transparent"),
+        paint.words,
+        paint.border.as_deref().unwrap_or("transparent"),
+    )
+}
+
 /// The pictures, videos and maps, with their touchpoints.
 fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView {
     let touches: Vec<LayerItem> = media.iter().flat_map(|m| m.touches.clone()).collect();
@@ -322,14 +339,13 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
         let (width, height) = (look.width, look.height);
         view! { <div class="dk-over"><Layer items screen width height /></div> }
     });
-    // Text and buttons are drawn only as big as their words, so only that much can be pressed.
+    // Text is drawn only as big as its words, so only that much can be pressed.
     let hug = match &e.kind {
         SlideKind::Text { style, .. } => Some(match style.align {
             Some(Align::Center) => "center",
             Some(Align::Right) => "right",
             _ => "left",
         }),
-        SlideKind::Button { .. } => Some("left"),
         _ => None,
     };
     // A slider's touchpoints are placed against the whole screen, so it has no box of its own.
@@ -375,7 +391,10 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
             view! { <Layer items=vec![item] screen width=look.width height=look.height /> }
                 .into_any()
         }
-        SlideKind::Button { label } => view! { <span class="back">{label}</span> }.into_any(),
+        SlideKind::Button { label, look } => {
+            let css = button_style(theme, look, behind);
+            view! { <span class="dk-button" style=css>{label}</span> }.into_any()
+        }
         SlideKind::Qr { address, caption } => view! {
             <div class="dk-qr">
                 {crate::cases::qr_code(&address, f64::from(look.width.min(look.height)) * 0.12)}
@@ -759,7 +778,9 @@ pub(crate) const CSS: &str = r#"
 .dk-blur{position:absolute;inset:-60px;background-size:cover;background-position:center;filter:blur(40px) brightness(.6)}
 .dk-start{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;cursor:pointer;z-index:20}
 button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;display:block}
-.dk-element .back{display:inline-block;margin:0}
+.dk-button{display:flex;align-items:center;justify-content:center;width:100%;height:100%;box-sizing:border-box;
+  border:calc(var(--fu,1px)*3) solid transparent;padding:0 .4em;overflow:hidden;white-space:nowrap;font-weight:700;
+  line-height:1.2;font-family:var(--font-body)}
 .dk-hug{pointer-events:none}
 .dk-hugged{display:inline-block;vertical-align:top;max-width:100%;max-height:100%;overflow:hidden;pointer-events:auto}
 .dk-words{white-space:pre-wrap;line-height:1.35}

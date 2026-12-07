@@ -2,6 +2,7 @@
 //! adding, moving and removing them, and their toolbar.
 
 use super::{
+    measure,
     tools::{choice, link_tool, toggle},
     Pick, State,
 };
@@ -372,10 +373,17 @@ pub(super) fn over(state: State) -> impl IntoView {
 
 fn typing_box(state: State, id: Uuid, field: CardField, at: [f32; 4]) -> impl IntoView {
     let limit = field.limit();
+    let behind = state.deck.with_untracked(|d| d.theme.background.clone());
     let area = NodeRef::<html::Textarea>::new();
     Effect::new(move |_| {
         if let Some(a) = area.get() {
+            let behind = behind.clone();
             request_animation_frame(move || {
+                if let Some(css) =
+                    measure::part_element(id, field).and_then(|el| measure::copied(&el, &behind))
+                {
+                    let _ = a.set_attribute("style", &css);
+                }
                 let _ = a.focus();
             });
         }

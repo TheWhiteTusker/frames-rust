@@ -92,6 +92,79 @@ fn percent(found: Vec<(Uuid, Sides)>, slide: &web_sys::DomRect) -> Vec<(Uuid, [f
         .collect()
 }
 
+/// The words of a card's field, as drawn.
+pub(super) fn part_element(id: Uuid, field: CardField) -> Option<web_sys::Element> {
+    all(".sd-stage .dk-block [data-part]")
+        .into_iter()
+        .filter(shown)
+        .find(|el| {
+            el.get_attribute("data-part").is_some_and(|v| {
+                v.split_once(':')
+                    .is_some_and(|(i, f)| i.parse() == Ok(id) && CardField::named(f) == Some(field))
+            })
+        })
+}
+
+/// The words or button of an element, as drawn.
+pub(super) fn element_words(id: Uuid) -> Option<web_sys::Element> {
+    all(&format!(
+        ".sd-stage [data-fit=\"{id}\"] .dk-words, .sd-stage [data-fit=\"{id}\"] .dk-button"
+    ))
+    .into_iter()
+    .next()
+}
+
+/// The style of a typing box that looks like what is drawn: the same font, size and colours, and
+/// a button's shape. `behind` is used where nothing drawn around the words has a colour.
+pub(super) fn copied(el: &web_sys::Element, behind: &str) -> Option<String> {
+    let stage = el.closest(".stage").ok()??;
+    let wide = stage.dyn_ref::<web_sys::HtmlElement>()?.offset_width();
+    let scale = stage.get_bounding_client_rect().width() / f64::from(wide.max(1));
+    let look = |of: &web_sys::Element| window().get_computed_style(of).ok().flatten();
+    let own = look(el)?;
+    let get = |name: &str| own.get_property_value(name).unwrap_or_default();
+    // A length as it is on the window; "normal" stays.
+    let sized = |value: String| match value.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) {
+        Some(px) => format!("{:.2}px", px * scale),
+        None => value,
+    };
+    let mut css = String::new();
+    for name in [
+        "font-family",
+        "font-weight",
+        "font-style",
+        "text-align",
+        "text-transform",
+        "color",
+    ] {
+        css.push_str(&format!("{name}:{};", get(name)));
+    }
+    for name in ["font-size", "line-height", "letter-spacing"] {
+        css.push_str(&format!("{name}:{};", sized(get(name))));
+    }
+    let mut at = Some(el.clone());
+    let mut fill = None;
+    while let Some(e) = at.filter(|e| *e != stage) {
+        fill = look(&e)
+            .and_then(|s| s.get_property_value("background-color").ok())
+            .filter(|c| c != "rgba(0, 0, 0, 0)" && c != "transparent");
+        at = fill.is_none().then(|| e.parent_element()).flatten();
+    }
+    css.push_str(&format!(
+        "background:{};",
+        fill.as_deref().unwrap_or(behind)
+    ));
+    if el.class_list().contains("dk-button") {
+        css.push_str(&format!(
+            "text-align:center;align-content:center;white-space:pre;border:{} solid {};border-radius:{};",
+            sized(get("border-top-width")),
+            get("border-top-color"),
+            sized(get("border-top-left-radius")),
+        ));
+    }
+    Some(css)
+}
+
 pub(super) fn take(state: State) {
     let Some(slide) = all(".sd-stage .sd-over").into_iter().next() else {
         return;

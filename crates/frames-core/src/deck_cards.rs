@@ -508,6 +508,7 @@ impl Deck {
             [3.75, 4.0, 9.0, 7.0],
             SlideKind::Button {
                 label: "Back".into(),
+                look: Default::default(),
             },
         );
         back.link = Some(Link::Back);

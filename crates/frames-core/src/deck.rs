@@ -3,12 +3,12 @@
 //! old model; the content it was made from stays inside it (`original`), so nothing is lost.
 //! Positions and sizes are percentages (0 to 100) of the screen.
 
+use crate::{contrast_text, FeedbackWall, MapView, TextSize, Welcome};
 use crate::{
     Attachment, Detail, Filter, FilterId, Ink, InteractiveFrame, ItemColors, LayerItem, LayerKind,
     LayerShape, MainView, Marker, MediaId, MediaRef, PictureFocus, ShowKind, ShowcaseStyle,
     TextStyle, Theme, TimelineLayout, TouchPin,
 };
-use crate::{FeedbackWall, MapView, Welcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -128,6 +128,65 @@ pub enum TextRole {
     Body,
 }
 
+/// The outline of a button.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonShape {
+    #[default]
+    Pill,
+    Rounded,
+    Outline,
+    /// Words only.
+    Text,
+}
+
+/// How a button looks. `fill` is a brand colour; "Auto" is the accent. The words' colour follows
+/// from what they are on, so they can always be read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ButtonLook {
+    pub fill: Ink,
+    pub shape: ButtonShape,
+    pub size: TextSize,
+}
+
+/// A button's colours on a slide.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ButtonPaint {
+    pub fill: Option<String>,
+    pub words: String,
+    pub border: Option<String>,
+}
+
+impl ButtonLook {
+    pub fn paint(&self, theme: &Theme, behind: &str) -> ButtonPaint {
+        let colour = theme.ink(self.fill).unwrap_or(&theme.accent).to_string();
+        // On what is behind: the chosen colour where it can be read, else a readable one.
+        let ink = if self.fill == Ink::Auto {
+            Ink::Accent
+        } else {
+            self.fill
+        };
+        match self.shape {
+            ButtonShape::Pill | ButtonShape::Rounded => ButtonPaint {
+                words: contrast_text(&colour),
+                fill: Some(colour),
+                border: None,
+            },
+            ButtonShape::Outline => ButtonPaint {
+                fill: None,
+                words: theme.text_ink(ink, behind),
+                border: Some(colour),
+            },
+            ButtonShape::Text => ButtonPaint {
+                fill: None,
+                words: theme.text_ink(ink, behind),
+                border: None,
+            },
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SlideKind {
@@ -153,6 +212,8 @@ pub enum SlideKind {
     Button {
         #[serde(default)]
         label: String,
+        #[serde(default)]
+        look: ButtonLook,
     },
     Qr {
         #[serde(default)]
@@ -618,9 +679,15 @@ impl Deck {
             };
             let mut back = SlideElement::new(
                 eid(0),
-                [3.75, 4.0, if portrait { 18.0 } else { 9.0 }, 7.0],
+                // The button fills its box: lower on a tall screen, to keep its shape.
+                if portrait {
+                    [3.75, 4.0, 18.0, 4.0]
+                } else {
+                    [3.75, 4.0, 9.0, 7.0]
+                },
                 SlideKind::Button {
                     label: "Back".into(),
+                    look: ButtonLook::default(),
                 },
             )
             .anchored(Anchor::TopLeft);
@@ -1169,5 +1236,25 @@ mod tests {
         assert_eq!(ids, [picture, video]);
         assert_eq!(slider[0].touches.len(), 1);
         assert_eq!(notes.len(), 2, "{notes:?}");
+    }
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::*;
+
+    #[test]
+    fn a_button_saved_before_styles_still_loads_and_stays_readable() {
+        let old: SlideKind = serde_json::from_str(r#"{"kind":"button","label":"Back"}"#).unwrap();
+        let SlideKind::Button { look, .. } = old else {
+            panic!("not a button");
+        };
+        assert_eq!(look, ButtonLook::default());
+        let theme = Theme::default();
+        for shape in [ButtonShape::Pill, ButtonShape::Outline, ButtonShape::Text] {
+            let paint = ButtonLook { shape, ..look }.paint(&theme, &theme.background);
+            let on = paint.fill.unwrap_or_else(|| theme.background.clone());
+            assert!(crate::contrast_ratio(&paint.words, &on).unwrap() >= 4.5);
+        }
     }
 }

@@ -248,7 +248,7 @@ impl State {
     fn start_typing(self, id: Uuid) {
         let words = self.slide_now().and_then(|s| match &s.element(id)?.kind {
             SlideKind::Text { text, .. } => Some(text.clone()),
-            SlideKind::Button { label } => Some(label.clone()),
+            SlideKind::Button { label, .. } => Some(label.clone()),
             _ => None,
         });
         if let Some(words) = words {
@@ -270,7 +270,7 @@ impl State {
             .slide_now()
             .and_then(|s| match &s.element(id)?.kind {
                 SlideKind::Text { text, .. } => Some(*text != words),
-                SlideKind::Button { label } => Some(*label != words),
+                SlideKind::Button { label, .. } => Some(*label != words),
                 _ => None,
             })
             .unwrap_or(false);
@@ -279,7 +279,7 @@ impl State {
                 if let Some(e) = s.element_mut(id) {
                     match &mut e.kind {
                         SlideKind::Text { text, .. } => *text = words,
-                        SlideKind::Button { label } => *label = words,
+                        SlideKind::Button { label, .. } => *label = words,
                         _ => {}
                     }
                 }
