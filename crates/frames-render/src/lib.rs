@@ -8,6 +8,7 @@ mod caret;
 mod cases;
 #[cfg(test)]
 mod contrast_tests;
+mod deck;
 mod design;
 mod edit;
 mod fonts;
@@ -31,6 +32,7 @@ mod views;
 mod welcome;
 
 pub use caret::{caret_at_end, double_press, place_caret, select_all, set_press, Press};
+pub use deck::DeckView;
 pub use design::cell_text_colour;
 pub use design::{
     design_background, design_box_style, design_content, design_page_style, design_text_style,

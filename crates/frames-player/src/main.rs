@@ -1,5 +1,5 @@
-use frames_core::{DesignFrame, FrameKind, InteractiveFrame, MediaId};
-use frames_render::{DesignPlayer, MediaKinds, Player};
+use frames_core::{Deck, DesignFrame, FrameKind, InteractiveFrame, MediaId};
+use frames_render::{DeckView, DesignPlayer, MediaKinds, Player};
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
 use serde::Deserialize;
@@ -26,6 +26,13 @@ enum Load {
         frame: Box<DesignFrame>,
         kinds: HashMap<MediaId, String>,
     },
+    /// A frame converted to slides, to look at. Nothing is saved.
+    Slides {
+        deck: Box<Deck>,
+        notes: Vec<String>,
+        name: String,
+        kinds: HashMap<MediaId, String>,
+    },
     Ready {
         name: String,
         frame: Box<InteractiveFrame>,
@@ -49,6 +56,11 @@ fn slug_from_url() -> Option<String> {
 }
 
 async fn load(slug: &str) -> Result<Load, String> {
+    // `slides/{slug}` or `slides/template:{id}`: the same frame converted to slides.
+    let (slug, slides) = match slug.strip_prefix("slides/") {
+        Some(rest) => (rest, true),
+        None => (slug, false),
+    };
     let url = match slug.strip_prefix("template:") {
         Some(id) => format!("/api/templates/{id}"),
         None => format!("/api/play/{slug}"),
@@ -71,6 +83,10 @@ async fn load(slug: &str) -> Result<Load, String> {
             .map_err(|e| format!("Unreadable frame: {e}"))?
     };
     let design = play.kind == FrameKind::Design;
+    if slides && design {
+        return Err("DIY frames do not change.".into());
+    }
+    let original = slides.then(|| play.content.clone());
     let (frame, design_frame) = if design {
         let d: DesignFrame =
             serde_json::from_value(play.content).map_err(|e| format!("Unreadable frame: {e}"))?;
@@ -97,6 +113,16 @@ async fn load(slug: &str) -> Result<Load, String> {
         });
     }
     let frame = frame.ok_or_else(|| "Unreadable frame".to_string())?;
+    if let Some(original) = original {
+        let video = |id| kinds.get(&id).is_some_and(|m| m.starts_with("video/"));
+        let (deck, notes) = Deck::from_frame(&frame, original, &video)?;
+        return Ok(Load::Slides {
+            deck: Box::new(deck),
+            notes,
+            name: play.name,
+            kinds,
+        });
+    }
     Ok(Load::Ready {
         name: play.name,
         frame: Box::new(frame),
@@ -133,6 +159,15 @@ fn App() -> impl IntoView {
             view! { <DesignPlayer frame=*frame kinds=MediaKinds(std::sync::Arc::new(kinds)) /> }
                 .into_any()
         }
+        Load::Slides {
+            deck,
+            notes,
+            name,
+            kinds,
+        } => view! {
+            <DeckView deck=*deck notes title=name kinds=MediaKinds(std::sync::Arc::new(kinds)) />
+        }
+        .into_any(),
         Load::Ready { name, frame, kinds } => {
             view! { <Player frame=*frame title=name kinds /> }.into_any()
         }

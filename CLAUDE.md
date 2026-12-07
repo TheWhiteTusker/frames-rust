@@ -94,6 +94,7 @@ architecture doc for the design.
 
 - Plain words on screen. No "app", "module", "NEEDS_INPUT", or technical notes in labels.
 - Every setting has one home. Don't add the same control in two places.
+- **Old editor, until stage 10** (the rules down to the end of this list):
 - Interactive editor: it is always in edit mode; the header has ⋯, "Preview" and "Push to screen".
   A style comes with its template. "+ Add" sits at the top-left of the canvas area.
   - Top toolbar = how the selected thing looks, limited to the brand.
@@ -104,6 +105,26 @@ architecture doc for the design.
 - Choices are preselected to the sensible default (default brand, default theme, Single colour).
 - Follow the Canva-style editor layout: header, left icon rail with panels, contextual toolbar,
   right panel only when needed, screen tabs under the canvas. (The DIY editor keeps Edit | Preview.)
+
+### New editor (Interactive, from stage 1; replaces the old editor rules at stage 10)
+
+- A frame is a deck of slides. A "section" is an ordinary slide that a card links to. Smart blocks
+  (timeline, showcase, case-study wheel, feedback wall, guest list, media slider) are elements.
+- Any element can link to a slide, "Previous slide", "Next slide" or "Back" (where you came from).
+- Strips, Folders and the case-study wheel open in place; open the card on the canvas to edit it.
+- No style switching: each style is its own template. "+" between cards adds one; drag to reorder.
+- Heading, subtitle and logo are anchored to a top corner; blocks arrange themselves; warn when
+  free-placed elements may need fixing after a size change.
+- Header: back, name, undo, redo, save status, ⋯, Preview, Push to screen. Menu bar: Frame, Edit,
+  Insert, Slide, Arrange. Toolbar by selection (looks), ending with Link. Left: slide list only.
+  No floating bar: actions are in menus, right-click and shortcuts.
+- Right panel hidden except: media slider, map, touchpoint, Brand…, Settings…, media library.
+- Filter names and colours and wall speed: the block's toolbar. Section colour mode: Brand panel.
+- Touchpoints sit only on pictures in a media slider. Maps exist only as slider items.
+- Feedback and guest cards have no linked slides. "Layout" is the template's slide arrangement.
+- Auto-play comes later: keep the old one working; do not port it.
+- Converted frames keep their original content until the user signs off stage 10. Back up the
+  database before any migration.
 
 ### Reporting
 

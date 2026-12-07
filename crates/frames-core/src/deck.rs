@@ -1,0 +1,948 @@
+//! The new model of an interactive frame: a deck of slides. Smart blocks (a timeline, a showcase)
+//! are elements on a slide, and anything can link to another slide. `Deck::from_frame` converts the
+//! old model; the content it was made from stays inside it (`original`), so nothing is lost.
+//! Positions and sizes are percentages (0 to 100) of the screen.
+
+use crate::{
+    Attachment, Detail, Filter, FilterId, Ink, InteractiveFrame, ItemColors, LayerItem, LayerKind,
+    LayerShape, MainView, Marker, MediaId, MediaRef, PictureFocus, ShowKind, ShowcaseStyle,
+    TextStyle, Theme, TimelineLayout,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+pub const DECK_VERSION: u32 = 2;
+const IDLE_SECS: u32 = 60;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Deck {
+    pub schema_version: u32,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub theme: Theme,
+    #[serde(default)]
+    pub item_colors: ItemColors,
+    /// No welcome loop, though slides may be marked for one.
+    #[serde(default)]
+    pub welcome_off: bool,
+    /// Back to the start after this long without a touch.
+    #[serde(default)]
+    pub idle_secs: u32,
+    pub slides: Vec<Slide>,
+    /// The content this was converted from, kept until the new editor is signed off.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub original: Value,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Slide {
+    pub id: Uuid,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub welcome_loop: bool,
+    /// A picture or video behind everything, shown whole over a blurred copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<MediaId>,
+    #[serde(default)]
+    pub elements: Vec<SlideElement>,
+}
+
+/// Which corner an element keeps its place from when the screen's size changes.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchor {
+    #[default]
+    Free,
+    TopLeft,
+    TopRight,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Link {
+    Slide(Uuid),
+    /// The slide before or after this one in the list.
+    Previous,
+    Next,
+    /// Where the visitor came from.
+    Back,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SlideElement {
+    pub id: Uuid,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default)]
+    pub anchor: Anchor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+    pub kind: SlideKind,
+    #[serde(default)]
+    pub rotate: u16,
+    #[serde(default)]
+    pub transparency: u8,
+    #[serde(default)]
+    pub border: u8,
+    #[serde(default)]
+    pub border_ink: Ink,
+    #[serde(default)]
+    pub radius: Option<u16>,
+    #[serde(default)]
+    pub weight: u8,
+    #[serde(default)]
+    pub dashed: bool,
+    #[serde(default)]
+    pub arrows: u8,
+    #[serde(default)]
+    pub locked: bool,
+}
+
+/// What a piece of text is for; it sets its usual size.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TextRole {
+    #[default]
+    Plain,
+    /// With no words of its own, it shows the frame's name.
+    Heading,
+    Subtitle,
+    Label,
+    Title,
+    Body,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SlideKind {
+    Text {
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        style: TextStyle,
+        #[serde(default)]
+        role: TextRole,
+    },
+    Image {
+        #[serde(default)]
+        media: Option<MediaId>,
+    },
+    Logo,
+    Shape {
+        #[serde(default)]
+        shape: LayerShape,
+        #[serde(default)]
+        ink: Ink,
+    },
+    Button {
+        #[serde(default)]
+        label: String,
+    },
+    Qr {
+        #[serde(default)]
+        address: String,
+        #[serde(default)]
+        caption: String,
+    },
+    /// Pictures, videos and maps, shown one at a time.
+    Slider {
+        #[serde(default)]
+        media: Vec<SliderItem>,
+    },
+    Block(Box<SmartBlock>),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SliderItem {
+    #[serde(flatten)]
+    pub media: MediaRef,
+    /// Touchpoints on this picture; their `x` and `y` are on the picture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub touches: Vec<LayerItem>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(tag = "block", rename_all = "snake_case")]
+pub enum BlockView {
+    Timeline { layout: TimelineLayout },
+    Showcase { style: ShowcaseStyle },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SmartBlock {
+    #[serde(flatten)]
+    pub view: BlockView,
+    #[serde(default)]
+    pub filters: Vec<Filter>,
+    #[serde(default)]
+    pub cards: Vec<Card>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Card {
+    pub id: Uuid,
+    /// A timeline's step or year.
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub cover: Option<MediaId>,
+    #[serde(default)]
+    pub rotate: u16,
+    #[serde(default)]
+    pub focus: PictureFocus,
+    #[serde(default)]
+    pub marker: Marker,
+    #[serde(default)]
+    pub colour: Option<u32>,
+    #[serde(default)]
+    pub filters: Vec<FilterId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<String, TextStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+    /// Strips and Folders open in place: what they open to stays on the card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<Box<Detail>>,
+}
+
+/// An id made from another, so converting the same content twice gives the same deck.
+fn derived(base: Uuid, n: u128) -> Uuid {
+    Uuid::from_u128(base.as_u128().rotate_left(17) ^ (0x5de0_u128 << 96) ^ n)
+}
+
+impl SlideElement {
+    fn new(id: Uuid, at: [f32; 4], kind: SlideKind) -> Self {
+        Self {
+            id,
+            x: at[0],
+            y: at[1],
+            w: at[2],
+            h: at[3],
+            anchor: Anchor::Free,
+            link: None,
+            kind,
+            rotate: 0,
+            transparency: 0,
+            border: 0,
+            border_ink: Ink::default(),
+            radius: None,
+            weight: 0,
+            dashed: false,
+            arrows: 0,
+            locked: false,
+        }
+    }
+
+    fn anchored(mut self, anchor: Anchor) -> Self {
+        self.anchor = anchor;
+        self
+    }
+
+    /// A free-hand item of the old model; a touchpoint is not an element any more.
+    fn from_layer(item: &LayerItem) -> Option<Self> {
+        let kind = match &item.kind {
+            LayerKind::Text {
+                text,
+                style,
+                align,
+                ink,
+            } => SlideKind::Text {
+                text: text.clone(),
+                style: TextStyle {
+                    align: Some(*align),
+                    ink: *ink,
+                    ..*style
+                },
+                role: TextRole::Plain,
+            },
+            LayerKind::Image { media } => SlideKind::Image { media: *media },
+            LayerKind::Logo => SlideKind::Logo,
+            LayerKind::Shape { shape, ink } => SlideKind::Shape {
+                shape: *shape,
+                ink: *ink,
+            },
+            LayerKind::Touch(_) => return None,
+        };
+        let mut e = Self::new(item.id, [item.x, item.y, item.w, item.h], kind);
+        e.rotate = item.rotate;
+        e.transparency = item.transparency;
+        e.border = item.border;
+        e.border_ink = item.border_ink;
+        e.radius = item.radius;
+        e.weight = item.weight;
+        e.dashed = item.dashed;
+        e.arrows = item.arrows;
+        e.locked = item.locked;
+        Some(e)
+    }
+}
+
+/// One section of the old model, before it is a card and maybe a slide.
+struct Section<'a> {
+    card: Card,
+    detail: &'a Detail,
+}
+
+fn text(
+    id: Uuid,
+    at: [f32; 4],
+    words: &str,
+    role: TextRole,
+    styles: &BTreeMap<String, TextStyle>,
+    key: &str,
+) -> SlideElement {
+    let style = styles.get(key).copied().unwrap_or_default();
+    SlideElement::new(
+        id,
+        at,
+        SlideKind::Text {
+            text: words.to_string(),
+            style,
+            role,
+        },
+    )
+}
+
+fn picture_item(id: MediaId, title: &str, voice_over: Option<MediaId>) -> SliderItem {
+    SliderItem {
+        media: MediaRef {
+            id,
+            title: title.to_string(),
+            rotate: 0,
+            headline: String::new(),
+            caption: String::new(),
+            voice_over,
+            map: None,
+        },
+        touches: Vec::new(),
+    }
+}
+
+/// A section's pictures, maps and videos as slider items, in the order they were shown.
+fn slider_items(d: &Detail, name: &str, notes: &mut Vec<String>) -> Vec<SliderItem> {
+    let mut items: Vec<SliderItem> = d
+        .media
+        .iter()
+        .map(|m| SliderItem {
+            media: m.clone(),
+            touches: Vec::new(),
+        })
+        .collect();
+    for a in &d.attachments {
+        match a {
+            Attachment::Map {
+                image,
+                pins,
+                regions,
+                ..
+            } => {
+                if let Some(id) = image.filter(|i| !i.is_nil()) {
+                    items.push(picture_item(id, "", None));
+                }
+                if !pins.is_empty() || !regions.is_empty() {
+                    notes.push(format!(
+                        "{name}: the old map's pins and regions are not shown (kept in the original)."
+                    ));
+                }
+            }
+            Attachment::Video {
+                chapters,
+                auto_advance,
+                title,
+                description,
+            } => {
+                for (i, c) in chapters.iter().enumerate() {
+                    if c.video.is_nil() {
+                        continue;
+                    }
+                    let words = if c.title.is_empty() { title } else { &c.title };
+                    let mut item = picture_item(c.video, words, c.voice_over);
+                    if i == 0 {
+                        item.media.caption = description.clone();
+                    }
+                    items.push(item);
+                }
+                if *auto_advance || chapters.iter().any(|c| !c.transcript.is_empty()) {
+                    notes.push(format!(
+                        "{name}: video transcripts and auto-advance are not shown (kept in the original)."
+                    ));
+                }
+            }
+            // Turned into touchpoints when the content loads.
+            Attachment::Touchpoints { .. } => {}
+        }
+    }
+    items
+}
+
+/// Moves touchpoints onto picture items: the picture one was pinned to, else the first. Those with
+/// no picture to go to are listed and left out.
+fn place_touches(
+    items: &mut [SliderItem],
+    layer: &[LayerItem],
+    name: &str,
+    is_video: &dyn Fn(MediaId) -> bool,
+    notes: &mut Vec<String>,
+) {
+    for item in layer {
+        let LayerKind::Touch(t) = &item.kind else {
+            continue;
+        };
+        let takes = |s: &SliderItem| s.media.map.is_none() && !is_video(s.media.id);
+        let pinned = t.pin.as_ref().and_then(|p| {
+            let id = p.to.strip_prefix("pic:")?.parse::<Uuid>().ok()?;
+            let at = items.iter().position(|s| s.media.id == id && takes(s))?;
+            Some((at, p.x * 100.0, p.y * 100.0))
+        });
+        let found = pinned.or_else(|| {
+            let at = items.iter().position(takes)?;
+            Some((at, 50.0, 50.0))
+        });
+        let label = if t.label.is_empty() {
+            "unnamed"
+        } else {
+            &t.label
+        };
+        let Some((at, x, y)) = found else {
+            notes.push(format!(
+                "{name}: touchpoint \"{label}\" has no picture to sit on and is left out."
+            ));
+            continue;
+        };
+        if pinned.is_none() {
+            notes.push(format!(
+                "{name}: touchpoint \"{label}\" moved to the middle of the first picture."
+            ));
+        }
+        let mut moved = item.clone();
+        (moved.x, moved.y) = (x, y);
+        if let LayerKind::Touch(t) = &mut moved.kind {
+            t.pin = None;
+        }
+        items[at].touches.push(moved);
+    }
+}
+
+impl Deck {
+    /// The old content as a deck, with a list of what could not be carried over. `original` is the
+    /// content as it was stored.
+    pub fn from_frame(
+        f: &InteractiveFrame,
+        original: Value,
+        is_video: &dyn Fn(MediaId) -> bool,
+    ) -> Result<(Deck, Vec<String>), &'static str> {
+        if f.showcase.kind != ShowKind::Products {
+            return Err("Case studies, feedback walls and welcome screens are converted later.");
+        }
+        let mut notes = Vec::new();
+        let styles = &f.text_styles;
+        let portrait = f.height > f.width;
+        let logo = f.theme.logo.is_some();
+
+        let (view, filters, sections): (BlockView, &Vec<Filter>, Vec<Section>) = match &f.main {
+            MainView::Timeline {
+                layout,
+                filters,
+                events,
+            } => {
+                let sections = events
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, e)| Section {
+                        card: Card {
+                            id: e.id,
+                            label: e.label(),
+                            title: e.detail.title.clone(),
+                            text: e.text.clone(),
+                            cover: e.detail.media.first().map(|m| m.id),
+                            rotate: e.detail.media.first().map_or(0, |m| m.rotate),
+                            focus: PictureFocus::default(),
+                            marker: e.marker.clone(),
+                            colour: Some(e.colour.unwrap_or(ix as u32)),
+                            filters: e.filter.into_iter().collect(),
+                            styles: BTreeMap::new(),
+                            link: None,
+                            open: None,
+                        },
+                        detail: &e.detail,
+                    })
+                    .collect();
+                (BlockView::Timeline { layout: *layout }, filters, sections)
+            }
+            MainView::Showcase { filters, items } => {
+                let sections = items
+                    .iter()
+                    .map(|i| Section {
+                        card: Card {
+                            id: i.id,
+                            label: String::new(),
+                            title: i.detail.title.clone(),
+                            text: i.text.clone(),
+                            cover: i.cover,
+                            rotate: i.cover_rotate,
+                            focus: i.picture_focus,
+                            marker: Marker::default(),
+                            colour: None,
+                            filters: i.filter.into_iter().chain(i.more_filters.clone()).collect(),
+                            styles: BTreeMap::new(),
+                            link: None,
+                            open: None,
+                        },
+                        detail: &i.detail,
+                    })
+                    .collect();
+                (
+                    BlockView::Showcase {
+                        style: f.showcase.style,
+                    },
+                    filters,
+                    sections,
+                )
+            }
+        };
+        let in_place = matches!(
+            view,
+            BlockView::Showcase {
+                style: ShowcaseStyle::Strips | ShowcaseStyle::Folders
+            }
+        );
+
+        let main_id = derived(Uuid::nil(), 1);
+        let mut cards = Vec::new();
+        let mut section_slides = Vec::new();
+        for (n, Section { mut card, detail }) in sections.into_iter().enumerate() {
+            let name = if detail.title.is_empty() {
+                format!("Section {}", n + 1)
+            } else {
+                detail.title.clone()
+            };
+            let key = |field: &str| format!("{}.{field}", card.id);
+            card.styles = ["year", "title", "text"]
+                .into_iter()
+                .filter_map(|field| Some((field.to_string(), *styles.get(&key(field))?)))
+                .collect();
+            if in_place {
+                card.open = Some(Box::new(detail.clone()));
+                cards.push(card);
+                continue;
+            }
+            let slide_id = derived(card.id, 1);
+            card.link = Some(Link::Slide(slide_id));
+            let eid = |n: u128| derived(card.id, 10 + n);
+
+            let mut items = slider_items(detail, &name, &mut notes);
+            place_touches(&mut items, &detail.layer, &name, is_video, &mut notes);
+
+            // Where the old screen had them: words left and pictures right, or pictures on top.
+            let (tag, title, sub, body, extra, slider) = if portrait {
+                (
+                    [5.0, 57.0, 90.0, 3.0],
+                    [5.0, 60.0, 90.0, 7.0],
+                    [5.0, 67.0, 90.0, 4.0],
+                    [5.0, 72.0, 90.0, 17.0],
+                    [5.0, 90.0, 90.0, 8.0],
+                    [5.0, 12.0, 90.0, 43.0],
+                )
+            } else {
+                (
+                    [3.75, 15.0, 40.5, 4.0],
+                    [3.75, 19.5, 40.5, 11.0],
+                    [3.75, 31.0, 40.5, 5.0],
+                    [3.75, 38.0, 40.5, 40.0],
+                    [3.75, 80.0, 40.5, 15.0],
+                    [47.6, 15.0, 48.65, 80.0],
+                )
+            };
+            let mut back = SlideElement::new(
+                eid(0),
+                [3.75, 4.0, if portrait { 18.0 } else { 9.0 }, 7.0],
+                SlideKind::Button {
+                    label: "Back".into(),
+                },
+            )
+            .anchored(Anchor::TopLeft);
+            back.link = Some(Link::Back);
+            let mut elements = vec![back];
+            if logo {
+                elements.push(
+                    SlideElement::new(eid(1), [82.25, 4.0, 14.0, 7.0], SlideKind::Logo)
+                        .anchored(Anchor::TopRight),
+                );
+            }
+            if !card.label.is_empty() {
+                elements.push(text(
+                    eid(2),
+                    tag,
+                    &card.label,
+                    TextRole::Label,
+                    styles,
+                    &key("year"),
+                ));
+            }
+            elements.push(text(
+                eid(3),
+                title,
+                &detail.title,
+                TextRole::Title,
+                styles,
+                &key("title"),
+            ));
+            if !detail.subtitle.is_empty() {
+                elements.push(text(
+                    eid(4),
+                    sub,
+                    &detail.subtitle,
+                    TextRole::Subtitle,
+                    styles,
+                    &key("subtitle"),
+                ));
+            }
+            if !detail.body.is_empty() {
+                elements.push(text(
+                    eid(5),
+                    body,
+                    &detail.body,
+                    TextRole::Body,
+                    styles,
+                    &key("body"),
+                ));
+            }
+            let facts: Vec<String> = detail
+                .facts
+                .iter()
+                .filter(|x| !x.label.is_empty() || !x.value.is_empty())
+                .map(|x| format!("{}: {}", x.label, x.value))
+                .collect();
+            let [ex, ey, ew, eh] = extra;
+            let code = !detail.link.trim().is_empty();
+            if !facts.is_empty() {
+                let w = if code { ew * 0.6 } else { ew };
+                elements.push(text(
+                    eid(6),
+                    [ex, ey, w, eh],
+                    &facts.join("\n"),
+                    TextRole::Plain,
+                    styles,
+                    "",
+                ));
+            }
+            if code {
+                elements.push(SlideElement::new(
+                    eid(7),
+                    [ex + ew * 0.65, ey, ew * 0.35, eh],
+                    SlideKind::Qr {
+                        address: detail.link.clone(),
+                        caption: detail.link_caption.clone(),
+                    },
+                ));
+            }
+            if !items.is_empty() {
+                elements.push(SlideElement::new(
+                    eid(8),
+                    slider,
+                    SlideKind::Slider { media: items },
+                ));
+            }
+            elements.extend(detail.layer.iter().filter_map(SlideElement::from_layer));
+            if !detail.related.is_empty() {
+                notes.push(format!(
+                    "{name}: \"related\" sections are left out (kept in the original)."
+                ));
+            }
+            section_slides.push(Slide {
+                id: slide_id,
+                name,
+                welcome_loop: false,
+                background: None,
+                elements,
+            });
+            cards.push(card);
+        }
+
+        // The welcome loop: one slide for each picture, or a plain one where it had none.
+        let mut slides = Vec::new();
+        let count = if f.idle.off {
+            f.idle.slides.len()
+        } else {
+            f.idle.slides.len().max(1)
+        };
+        for i in 0..count {
+            let id = derived(Uuid::nil(), 100 + i as u128);
+            let eid = |n: u128| derived(id, n);
+            let shown = f.idle.slides.get(i);
+            let mut elements = Vec::new();
+            let headline = shown.map_or("", |s| s.headline.as_str());
+            let caption = shown.map_or("", |s| s.caption.as_str());
+            if !headline.is_empty() {
+                elements.push(text(
+                    eid(1),
+                    [8.0, 62.0, 84.0, 12.0],
+                    headline,
+                    TextRole::Title,
+                    styles,
+                    &format!("slide{i}.headline"),
+                ));
+            }
+            if !caption.is_empty() {
+                elements.push(text(
+                    eid(2),
+                    [8.0, 75.0, 84.0, 7.0],
+                    caption,
+                    TextRole::Subtitle,
+                    styles,
+                    &format!("slide{i}.caption"),
+                ));
+            }
+            if !f.idle.prompt.is_empty() {
+                elements.push(text(
+                    eid(3),
+                    [8.0, 88.0, 84.0, 6.0],
+                    &f.idle.prompt,
+                    TextRole::Label,
+                    styles,
+                    "prompt",
+                ));
+            }
+            elements.extend(f.idle.layer.iter().filter_map(|l| {
+                let mut e = SlideElement::from_layer(l)?;
+                e.id = derived(e.id, i as u128);
+                Some(e)
+            }));
+            slides.push(Slide {
+                id,
+                name: format!("Welcome {}", i + 1),
+                welcome_loop: true,
+                background: shown.map(|s| s.id),
+                elements,
+            });
+        }
+
+        // The main screen. Touchpoints on it go to the section they were pinned to.
+        for item in &f.layer {
+            let LayerKind::Touch(t) = &item.kind else {
+                continue;
+            };
+            let to = t
+                .pin
+                .as_ref()
+                .and_then(|p| p.to.strip_prefix("item:")?.parse::<Uuid>().ok());
+            let slider = to
+                .and_then(|id| {
+                    let at = derived(id, 1);
+                    section_slides.iter_mut().find(|s| s.id == at)
+                })
+                .and_then(|s| {
+                    s.elements.iter_mut().find_map(|e| match &mut e.kind {
+                        SlideKind::Slider { media } => Some(media),
+                        _ => None,
+                    })
+                });
+            match slider {
+                Some(media) => place_touches(
+                    media,
+                    std::slice::from_ref(item),
+                    "Main screen",
+                    is_video,
+                    &mut notes,
+                ),
+                None => place_touches(
+                    &mut [],
+                    std::slice::from_ref(item),
+                    "Main screen",
+                    is_video,
+                    &mut notes,
+                ),
+            }
+        }
+        let block = SmartBlock {
+            view,
+            filters: filters.clone(),
+            cards,
+        };
+        let top = if portrait { 14.0 } else { 18.0 };
+        let mut elements = vec![
+            SlideElement::new(
+                derived(main_id, 1),
+                [0.0, top, 100.0, 100.0 - top],
+                SlideKind::Block(Box::new(block)),
+            ),
+            text(
+                derived(main_id, 2),
+                [3.75, 4.0, 70.0, 8.0],
+                &f.heading,
+                TextRole::Heading,
+                styles,
+                "heading",
+            )
+            .anchored(Anchor::TopLeft),
+        ];
+        if !f.subtitle.is_empty() {
+            elements.push(
+                text(
+                    derived(main_id, 3),
+                    [3.75, 12.0, 70.0, 5.0],
+                    &f.subtitle,
+                    TextRole::Subtitle,
+                    styles,
+                    "subtitle",
+                )
+                .anchored(Anchor::TopLeft),
+            );
+        }
+        if logo {
+            elements.push(
+                SlideElement::new(
+                    derived(main_id, 4),
+                    [82.25, 4.0, 14.0, 7.0],
+                    SlideKind::Logo,
+                )
+                .anchored(Anchor::TopRight),
+            );
+        }
+        elements.extend(f.layer.iter().filter_map(SlideElement::from_layer));
+        slides.push(Slide {
+            id: main_id,
+            name: "Main".into(),
+            welcome_loop: false,
+            background: None,
+            elements,
+        });
+        slides.extend(section_slides);
+
+        let deck = Deck {
+            schema_version: DECK_VERSION,
+            width: f.width,
+            height: f.height,
+            theme: f.theme.clone(),
+            item_colors: f.item_colors,
+            welcome_off: f.idle.off,
+            idle_secs: if f.idle.timeout_secs == 0 {
+                IDLE_SECS
+            } else {
+                f.idle.timeout_secs
+            },
+            slides,
+            original,
+        };
+        Ok((deck, notes))
+    }
+
+    /// Where a link leads from the slide at `from`; `came` is where the visitor was before.
+    pub fn follow(&self, link: Link, from: usize, came: Option<usize>) -> Option<usize> {
+        match link {
+            Link::Slide(id) => self.slides.iter().position(|s| s.id == id),
+            Link::Previous => from.checked_sub(1),
+            Link::Next => (from + 1 < self.slides.len()).then_some(from + 1),
+            Link::Back => came,
+        }
+    }
+
+    /// The first slide that is not part of the welcome loop.
+    pub fn start(&self) -> usize {
+        self.slides
+            .iter()
+            .position(|s| !s.welcome_loop)
+            .unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builtin_templates;
+
+    fn convert(content: Value) -> Option<(Deck, Vec<String>)> {
+        let f: InteractiveFrame = serde_json::from_value(content.clone()).ok()?;
+        Deck::from_frame(&f, content, &|_| false).ok()
+    }
+
+    fn block(deck: &Deck) -> &SmartBlock {
+        deck.slides
+            .iter()
+            .flat_map(|s| &s.elements)
+            .find_map(|e| match &e.kind {
+                SlideKind::Block(b) => Some(b.as_ref()),
+                _ => None,
+            })
+            .expect("a smart block")
+    }
+
+    #[test]
+    fn built_in_templates_come_linked_and_load_again() {
+        let media = |_: &str| Some(Uuid::from_u128(7));
+        let mut done = 0;
+        for t in builtin_templates(&Theme::default(), &media) {
+            let content = serde_json::to_value(&t.content).unwrap();
+            let Some((deck, _)) = convert(content.clone()) else {
+                continue;
+            };
+            done += 1;
+            for card in &block(&deck).cards {
+                match (card.link, &card.open) {
+                    (Some(link), None) => assert!(deck.follow(link, 0, None).is_some()),
+                    (None, Some(_)) => {}
+                    other => panic!("{}: {other:?}", t.name),
+                }
+            }
+            let (again, _) = convert(content).unwrap();
+            let saved = serde_json::to_value(&deck).unwrap();
+            assert_eq!(saved, serde_json::to_value(&again).unwrap(), "{}", t.name);
+            let loaded: Deck = serde_json::from_value(saved.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&loaded).unwrap(), saved, "{}", t.name);
+        }
+        assert!(done >= 10, "only {done} converted");
+    }
+
+    #[test]
+    fn a_section_becomes_a_linked_slide_and_keeps_its_content() {
+        let (item, picture, video) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let content = serde_json::json!({
+            "width": 1920, "height": 1080,
+            "main": { "kind": "timeline", "events": [{
+                "id": item, "year": 2020,
+                "detail": {
+                    "title": "Start", "body": "Words",
+                    "facts": [{ "label": "Client", "value": "Acme" }],
+                    "media": [{ "id": picture }],
+                    "attachments": [{ "kind": "video", "chapters": [
+                        { "title": "Tour", "video": video, "transcript": "Hello" }
+                    ]}],
+                    "layer": [{ "id": Uuid::from_u128(4), "x": 20.0, "y": 30.0, "w": 0.0, "h": 0.0,
+                        "kind": { "kind": "touch", "label": "Door" } }]
+                }
+            }]}
+        });
+        let (deck, notes) = convert(content.clone()).unwrap();
+        assert_eq!(deck.original, content);
+        // A welcome slide, the main slide and the section's.
+        assert_eq!(deck.slides.len(), 3);
+        assert_eq!(deck.start(), 1);
+        let Some(Link::Slide(to)) = block(&deck).cards[0].link else {
+            panic!("no link");
+        };
+        let slide = deck.slides.iter().find(|s| s.id == to).unwrap();
+        assert!(slide.elements.iter().any(|e| e.link == Some(Link::Back)));
+        let slider = slide
+            .elements
+            .iter()
+            .find_map(|e| match &e.kind {
+                SlideKind::Slider { media } => Some(media),
+                _ => None,
+            })
+            .unwrap();
+        let ids: Vec<_> = slider.iter().map(|s| s.media.id).collect();
+        assert_eq!(ids, [picture, video]);
+        assert_eq!(slider[0].touches.len(), 1);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+    }
+}

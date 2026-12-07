@@ -627,3 +627,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** cleanup: left rail only Sections; Brand… and Settings… in the header menu open in the right panel; right panel
   closes on ×, Esc, empty canvas. "+ Add" has no Video (needs a model change). Editor tests, fmt, clippy pass; editor built.
   Not checked on screen.
+- **2026-12-07:** new editor stage 1 of 10 ("go" given): deck model and converter for timelines and showcases
+  (`frames-core/src/deck.rs`), view only at `/play/slides/{slug}`; nothing saved, no migration. CLAUDE.md has "New editor".
+  Core, render, editor, media_refs tests, fmt, clippy pass; player built. Not seen on screen. Next: stage 2 (player).
