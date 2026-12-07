@@ -334,7 +334,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     };
 
     // Which rail panel is pinned open, and whether the canvas shows the selected item's details.
-    let panel = RwSignal::new(Some(rail::Panel::Items));
+    let panel = RwSignal::new(true);
     let details = RwSignal::new(false);
 
     // ---- Editing on the canvas ----
@@ -819,6 +819,52 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         ),
     });
 
+    // Whether the right panel has something to show: the frame's brand or settings, or what cannot
+    // be seen or edited on the canvas.
+    let aside = Memo::new(move |_| {
+        if ed.sheet.get().is_some() {
+            return true;
+        }
+        if let Some(id) = ed.layer.get() {
+            return ed.frame.with(|f| {
+                matches!(
+                    model::find_layer(f, id).map(|l| &l.kind),
+                    Some(LayerKind::Touch(_))
+                )
+            });
+        }
+        let wanted = match ed.valid_sel() {
+            Sel::Media(..) | Sel::Attach(..) => true,
+            Sel::Item(_) => {
+                let own_screen = ed.frame.with(|f| {
+                    matches!(
+                        f.showcase.kind,
+                        frames_core::ShowKind::Products | frames_core::ShowKind::CaseStudies
+                    )
+                });
+                own_screen && matches!(screen.get(), StillScreen::Detail(_))
+            }
+            Sel::Main => ed.qr_picked.get(),
+            Sel::Welcome => false,
+        };
+        wanted && !ed.shut.get()
+    });
+    // ×, Esc and a click on empty canvas close it.
+    let close_aside = move || {
+        ed.sheet.set(None);
+        ed.layer.set(None);
+        if let Sel::Media(id, _) | Sel::Attach(id, _) = ed.sel_now() {
+            ed.select(Sel::Item(id));
+        }
+        ed.shut.set(true);
+    };
+    // Picking something on the canvas puts the brand or settings away.
+    Effect::new(move |_| {
+        if ed.layer.get().is_some() {
+            ed.sheet.set(None);
+        }
+    });
+
     // Keyboard: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo; arrows, Delete, Escape and Ctrl+D
     // work on the selected card. None of it applies while typing in a box (which has its own undo).
     let keys = window_event_listener(ev::keydown, move |e| {
@@ -845,6 +891,11 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                 .flatten()
                 .is_some()
         {
+            return;
+        }
+        if e.key() == "Escape" && aside.get_untracked() {
+            close_aside();
+            e.prevent_default();
             return;
         }
         let layer = ed.layer.get_untracked().filter(|id| {
@@ -951,8 +1002,8 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             return;
         }
         let Some(id) = selected_item() else {
-            if e.key() == "Escape" && panel.get_untracked().is_some() {
-                panel.set(None);
+            if e.key() == "Escape" && panel.get_untracked() {
+                panel.set(false);
                 e.prevent_default();
             }
             return;
@@ -1039,32 +1090,6 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let brand_id = doc.brand_id;
     let size_text = move || ed.frame.with(|f| format!("{} × {}", f.width, f.height));
 
-    // Whether the right panel has something that cannot be seen or edited on the canvas.
-    let aside = Memo::new(move |_| {
-        if let Some(id) = ed.layer.get() {
-            return ed.frame.with(|f| {
-                matches!(
-                    model::find_layer(f, id).map(|l| &l.kind),
-                    Some(LayerKind::Touch(_))
-                )
-            });
-        }
-        match ed.valid_sel() {
-            Sel::Media(..) | Sel::Attach(..) => true,
-            Sel::Item(_) => {
-                let own_screen = ed.frame.with(|f| {
-                    matches!(
-                        f.showcase.kind,
-                        frames_core::ShowKind::Products | frames_core::ShowKind::CaseStudies
-                    )
-                });
-                own_screen && matches!(screen.get(), StillScreen::Detail(_))
-            }
-            Sel::Main => ed.qr_picked.get(),
-            Sel::Welcome => false,
-        }
-    });
-
     view! {
         <div class="fx-editor">
             <overlays::EditorHeader
@@ -1081,6 +1106,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                 on_save_template=Callback::new(move |()| templating.set(true))
                 on_push=Callback::new(move |()| pushing.set(true))
                 on_preview=Callback::new(open_preview)
+                on_sheet=Callback::new(move |sheet| ed.sheet.set(Some(sheet)))
             />
             {ed.template.then(|| view! { <overlays::TemplateBanner /> })}
             {move || {
@@ -1089,12 +1115,12 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             <div class="fx-editor-body">
                 <div
                     class="fx-editor-panes fx-v2"
-                    class:fx-no-panel=move || panel.get().is_none()
+                    class:fx-no-panel=move || !panel.get()
                     class:dc-no-right=move || !aside.get()
                     style=move || widths.get().style()
                 >
                     <rail::Rail open=panel guests=ed.frame.with_untracked(model::is_welcome) />
-                    {move || panel.get().map(|p| view! { <rail::RailPanel ed panel=p /> })}
+                    {move || panel.get().then(|| view! { <rail::RailPanel ed /> })}
                     <section class="fx-pane fx-pane-preview" aria-label="Canvas">
                         <toolbar::Toolbar ed ui screen=screen_key />
                         <floating::FloatBar
@@ -1163,6 +1189,8 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                     }
                                     _ => {}
                                 }
+                                ed.sheet.set(None);
+                                ed.shut.set(true);
                             }
                             // A double-click on a card opens its section. On words it types in
                             // them instead, and they keep the event to themselves.
@@ -1294,14 +1322,40 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                             .then(|| {
                                 view! {
                                     <aside class="fx-pane fx-pane-props" aria-label="Properties">
-                                        <Props ed />
+                                        <button
+                                            type="button"
+                                            class="fx-icon-btn"
+                                            style="float:right"
+                                            title="Close (Esc)"
+                                            aria-label="Close panel"
+                                            on:click=move |_| close_aside()
+                                        >
+                                            "×"
+                                        </button>
+                                        {move || match ed.sheet.get() {
+                                            Some(state::Sheet::Brand) => {
+                                                view! {
+                                                    <h2 class="fx-props-title">"Brand"</h2>
+                                                    <props::BrandPanel ed />
+                                                }
+                                                    .into_any()
+                                            }
+                                            Some(state::Sheet::Settings) => {
+                                                view! {
+                                                    <h2 class="fx-props-title">"Settings"</h2>
+                                                    <props::SettingsPanel ed />
+                                                }
+                                                    .into_any()
+                                            }
+                                            None => view! { <Props ed /> }.into_any(),
+                                        }}
                                     </aside>
                                 }
                             })
                     }}
                     <edges::Edges
                         widths
-                        left=Signal::derive(move || panel.get().is_some())
+                        left=Signal::derive(move || panel.get())
                         right=Signal::derive(move || aside.get())
                     />
                 </div>

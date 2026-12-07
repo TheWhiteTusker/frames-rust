@@ -1,5 +1,6 @@
 //! The editor's "save as template" dialog and the right end of its top bar.
 
+use super::state::Sheet;
 use super::{save_label, state::Save};
 use crate::{api, dialogs::Modal, icons::Icon, pickers::BrandOptions};
 use leptos::{
@@ -168,6 +169,9 @@ pub fn EditorHeader(
     /// Shows the "Preview" button. The DIY editor has its own switch instead.
     #[prop(optional)]
     on_preview: Option<Callback<()>>,
+    /// "Brand…" and "Settings…" in the menu. The DIY editor has its own panels.
+    #[prop(optional)]
+    on_sheet: Option<Callback<Sheet>>,
 ) -> impl IntoView {
     let back = if template {
         ("/frames", "Back to templates")
@@ -234,11 +238,27 @@ pub fn EditorHeader(
                 }}
             </div>
             <div class="fx-bar-end">
-                {if template {
-                    on_preview.map(|run| view! { <PreviewButton run /> }).into_any()
-                } else {
-                    view! { <FrameActions on_save_template on_push on_preview /> }.into_any()
-                }}
+                {(!template || on_sheet.is_some())
+                    .then(|| {
+                        view! {
+                            <More
+                                on_save_template=(!template).then_some(on_save_template)
+                                on_sheet
+                            />
+                        }
+                    })}
+                {on_preview.map(|run| view! { <PreviewButton run /> })}
+                {(!template)
+                    .then(|| {
+                        view! {
+                            <crate::ui::Button
+                                kind=crate::ui::Kind::Primary
+                                on:click=move |_| on_push.run(())
+                            >
+                                "Push to screen"
+                            </crate::ui::Button>
+                        }
+                    })}
             </div>
         </header>
     }
@@ -249,15 +269,27 @@ fn PreviewButton(run: Callback<()>) -> impl IntoView {
     view! { <crate::ui::Button on:click=move |_| run.run(())>"Preview"</crate::ui::Button> }
 }
 
-/// A frame's actions: a menu (Save as template), preview and push to screen. A template has only
-/// the preview.
+/// The header's menu. A template cannot be saved as a template again.
 #[component]
-fn FrameActions(
-    on_save_template: Callback<()>,
-    on_push: Callback<()>,
-    on_preview: Option<Callback<()>>,
+fn More(
+    on_save_template: Option<Callback<()>>,
+    on_sheet: Option<Callback<Sheet>>,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
+    let row = move |words: &'static str, run: Callback<()>| {
+        view! {
+            <button
+                type="button"
+                role="menuitem"
+                on:click=move |_| {
+                    open.set(false);
+                    run.run(());
+                }
+            >
+                {words}
+            </button>
+        }
+    };
     view! {
         <div class="fx-menu-wrap">
             <button
@@ -272,23 +304,17 @@ fn FrameActions(
             </button>
             <Show when=move || open.get()>
                 <crate::ui::Menu on_close=Callback::new(move |()| open.set(false))>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        on:click=move |_| {
-                            open.set(false);
-                            on_save_template.run(());
-                        }
-                    >
-                        "Save as template"
-                    </button>
+                    {on_sheet
+                        .map(|show| {
+                            view! {
+                                {row("Brand…", Callback::new(move |()| show.run(Sheet::Brand)))}
+                                {row("Settings…", Callback::new(move |()| show.run(Sheet::Settings)))}
+                            }
+                        })}
+                    {on_save_template.map(|run| row("Save as template", run))}
                 </crate::ui::Menu>
             </Show>
         </div>
-        {on_preview.map(|run| view! { <PreviewButton run /> })}
-        <crate::ui::Button kind=crate::ui::Kind::Primary on:click=move |_| on_push.run(())>
-            "Push to screen"
-        </crate::ui::Button>
     }
 }
 

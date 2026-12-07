@@ -622,3 +622,8 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   opens a card's section; filters and picture focus on the card toolbar; welcome loop pictures and welcome screen logo and
   background moved to Settings. Case study cards got their toolbar and floating bar. Editor, render, core tests, fmt, clippy
   pass; editor built. API tests not run. Not checked on screen. Stages A-D are all done.
+- **2026-12-07:** Slides-style Interactive editor redesign requested. Read code only; sent a staged plan, conversion plan and
+  questions. No code or data changed. Waiting for the user's "go".
+- **2026-12-07:** cleanup: left rail only Sections; Brand… and Settings… in the header menu open in the right panel; right panel
+  closes on ×, Esc, empty canvas. "+ Add" has no Video (needs a model change). Editor tests, fmt, clippy pass; editor built.
+  Not checked on screen.
