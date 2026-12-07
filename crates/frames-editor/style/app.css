@@ -936,3 +936,4 @@
 .fx-preview-close{justify-content:flex-end}
 .fx-logo-pick{display:flex;align-items:center;gap:var(--space-3);width:100%;padding:var(--space-2);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text);cursor:grab}
 .fx-logo-pick img{width:5rem;height:2.5rem;object-fit:contain}
+.fx-count{position:fixed;z-index:60;transform:translateX(-100%);padding:2px 8px;border-radius:var(--radius-pill);background:var(--surface-raised);border:1px solid var(--border);color:var(--text-muted);font-size:var(--text-caption);pointer-events:none}

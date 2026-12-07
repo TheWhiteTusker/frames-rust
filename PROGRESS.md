@@ -608,3 +608,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   no Style or Numbering; labels are typed text (old ones converted on load); Section colours and logos in the Brand panel; "+ Add"
   alone at top-left. Core, render, editor tests, fmt, clippy pass; both apps built. API tests not run (no local database).
   Not checked on screen. Next: B (all text on canvas), C (toolbar, floating bar), D (right panel); wait for the user's test.
+- **2026-12-07:** stage B: every text is typed on the canvas, with limits and a counter. Not typed there: case study wheel
+  cards (use the open case), an open folder's large title (use its tab), filter names. Core, editor, render tests, fmt, clippy
+  pass; both web apps built. API tests not run. Not checked on screen. Next: C after the user's test.

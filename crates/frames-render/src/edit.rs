@@ -7,6 +7,7 @@ use crate::{
     caret,
     layer::{layer_css, text_css, Box4, FrameLook},
 };
+use frames_core::ShowKind;
 use frames_core::{ItemId, TextStyle};
 use leptos::{html, prelude::*};
 use uuid::Uuid;
@@ -22,6 +23,38 @@ pub enum Field {
     Text,
     /// The longer text on an item's details.
     Body,
+    /// A folder's two halves of that text: the points on the left, the words on the right.
+    Points,
+    More,
+    // A case study.
+    Client,
+    Location,
+    Challenge,
+    Approach,
+    Solution,
+    ResultValue(u8),
+    ResultLabel(u8),
+    Quote,
+    QuoteBy,
+    // A feedback card or a guest; the title is the name.
+    Words,
+    Designation,
+    Company,
+}
+
+/// Text that belongs to the screen and to no section.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScreenText {
+    /// A feedback wall's words beside the QR code.
+    QrTitle,
+    QrLine,
+    /// A welcome screen's own words.
+    Headline,
+    Line,
+    /// The welcome loop's words.
+    SlideHeadline(u8),
+    SlideCaption(u8),
+    Prompt,
 }
 
 /// A part of the frame that can be selected or edited on the canvas.
@@ -31,6 +64,7 @@ pub enum NodePath {
     Heading,
     /// The line under the heading.
     Subtitle,
+    Screen(ScreenText),
     Item(ItemId),
     ItemField(ItemId, Field),
     /// An item's attachment, by its position in the item's list.
@@ -42,7 +76,9 @@ pub enum NodePath {
 impl NodePath {
     pub fn item(self) -> Option<ItemId> {
         match self {
-            NodePath::Heading | NodePath::Subtitle | NodePath::Layer(_) => None,
+            NodePath::Heading | NodePath::Subtitle | NodePath::Screen(_) | NodePath::Layer(_) => {
+                None
+            }
             NodePath::Item(id) | NodePath::ItemField(id, _) | NodePath::Attachment(id, _) => {
                 Some(id)
             }
@@ -54,6 +90,15 @@ impl NodePath {
         match self {
             NodePath::Heading => Some("heading".into()),
             NodePath::Subtitle => Some("subtitle".into()),
+            NodePath::Screen(text) => Some(match text {
+                ScreenText::QrTitle => "qr_title".into(),
+                ScreenText::QrLine => "qr_line".into(),
+                ScreenText::Headline => "headline".into(),
+                ScreenText::Line => "line".into(),
+                ScreenText::SlideHeadline(i) => format!("slide{i}.headline"),
+                ScreenText::SlideCaption(i) => format!("slide{i}.caption"),
+                ScreenText::Prompt => "prompt".into(),
+            }),
             NodePath::ItemField(id, field) => {
                 let name = match field {
                     Field::Year => "year",
@@ -61,12 +106,119 @@ impl NodePath {
                     Field::Subtitle => "subtitle",
                     Field::Text => "text",
                     Field::Body => "body",
+                    Field::Points => "points",
+                    Field::More => "more",
+                    Field::Client => "client",
+                    Field::Location => "location",
+                    Field::Challenge => "challenge",
+                    Field::Approach => "approach",
+                    Field::Solution => "solution",
+                    Field::ResultValue(i) => return Some(format!("{id}.result{i}.value")),
+                    Field::ResultLabel(i) => return Some(format!("{id}.result{i}.label")),
+                    Field::Quote => "quote",
+                    Field::QuoteBy => "quote_by",
+                    Field::Words => "words",
+                    Field::Designation => "designation",
+                    Field::Company => "company",
                 };
                 Some(format!("{id}.{name}"))
             }
             NodePath::Item(_) | NodePath::Attachment(..) | NodePath::Layer(_) => None,
         }
     }
+}
+
+impl NodePath {
+    /// The most characters that can be typed here; `None` for free-hand text.
+    pub fn limit(self, kind: ShowKind) -> Option<usize> {
+        let title = match kind {
+            ShowKind::Products => 60,
+            _ => frames_core::CASE_TITLE_MAX,
+        };
+        Some(match self {
+            NodePath::Heading => 60,
+            NodePath::Subtitle => 100,
+            NodePath::Screen(text) => match text {
+                ScreenText::QrTitle | ScreenText::QrLine => frames_core::QR_WORDS_MAX,
+                ScreenText::Headline => frames_core::HEADLINE_MAX,
+                ScreenText::Line => frames_core::WELCOME_LINE_MAX,
+                ScreenText::SlideHeadline(_) => 60,
+                ScreenText::SlideCaption(_) => 120,
+                ScreenText::Prompt => 40,
+            },
+            NodePath::ItemField(_, field) => match field {
+                Field::Year => 24,
+                Field::Title => title,
+                Field::Subtitle => 100,
+                Field::Text => 80,
+                Field::Body => 1200,
+                Field::Points => 400,
+                Field::More => 800,
+                Field::Client => frames_core::CLIENT_MAX,
+                Field::Location => frames_core::LOCATION_MAX,
+                Field::Challenge | Field::Approach | Field::Solution => frames_core::CASE_BLOCK_MAX,
+                Field::ResultValue(_) => frames_core::RESULT_VALUE_MAX,
+                Field::ResultLabel(_) => frames_core::RESULT_LABEL_MAX,
+                Field::Quote => frames_core::QUOTE_MAX,
+                Field::QuoteBy => frames_core::QUOTE_BY_MAX,
+                Field::Words => frames_core::FEEDBACK_MAX,
+                Field::Designation | Field::Company => frames_core::PERSON_MAX,
+            },
+            NodePath::Item(_) | NodePath::Attachment(..) | NodePath::Layer(_) => return None,
+        })
+    }
+
+    /// Enter makes a new line here rather than ending the typing.
+    pub fn multiline(self) -> bool {
+        matches!(
+            self,
+            NodePath::ItemField(
+                _,
+                Field::Body
+                    | Field::Points
+                    | Field::More
+                    | Field::Challenge
+                    | Field::Approach
+                    | Field::Solution
+                    | Field::Quote
+                    | Field::Words
+            )
+        )
+    }
+}
+
+/// "32/40" under the right-hand end of the box being typed in; `None` takes it away.
+fn counter(at: Option<(&web_sys::HtmlElement, usize, usize)>) {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let old = document.query_selector(".fx-count").ok().flatten();
+    let Some((field, typed, max)) = at else {
+        if let Some(old) = old {
+            old.remove();
+        }
+        return;
+    };
+    let shown = old.or_else(|| {
+        let new = document.create_element("div").ok()?;
+        new.set_class_name("fx-count");
+        document.body()?.append_child(&new).ok()?;
+        Some(new)
+    });
+    if let Some(shown) = shown {
+        let rect = field.get_bounding_client_rect();
+        let place = format!(
+            "left:{:.0}px;top:{:.0}px",
+            rect.right(),
+            rect.bottom() + 6.0
+        );
+        let _ = shown.set_attribute("style", &place);
+        shown.set_text_content(Some(&format!("{typed}/{max}")));
+    }
+}
+
+fn length(field: &web_sys::HtmlElement) -> usize {
+    field.inner_text().trim_end_matches('\n').chars().count()
 }
 
 /// The CSS for the style a piece of text was given; empty when it has none.
@@ -260,10 +412,23 @@ pub fn EditText(
         }
     });
 
+    let max = path.limit(use_context::<ShowKind>().unwrap_or(ShowKind::Products));
+    Effect::new(move |_| {
+        if let (true, Some(max), Some(field)) = (active(), max, el.get()) {
+            counter(Some((&field, length(&field), max)));
+        }
+    });
+    on_cleanup(move || {
+        if ctx.editing.try_get_untracked().flatten() == Some(path) {
+            counter(None);
+        }
+    });
+
     let commit = move || {
         if !active() {
             return;
         }
+        counter(None);
         let text = el
             .get_untracked()
             .map(|e| e.inner_text())
@@ -290,7 +455,32 @@ pub fn EditText(
                 // Typing moves the cursor on from where the click put it.
                 caret::set_press(None);
                 if let Some(e) = el.get_untracked() {
-                    ctx.on_input_text.run((path, e.inner_text()));
+                    let mut text = e.inner_text();
+                    if let Some(max) = max {
+                        // A paste can go past the end; typing is stopped before it does.
+                        if length(&e) > max {
+                            text = text.chars().take(max).collect();
+                            e.set_inner_text(&text);
+                            caret::caret_at_end(&e);
+                        }
+                        counter(Some((&e, length(&e), max)));
+                    }
+                    ctx.on_input_text.run((path, text));
+                }
+            }
+            on:beforeinput=move |e| {
+                let (Some(max), Some(field)) = (max, el.get_untracked()) else {
+                    return;
+                };
+                let adds = matches!(
+                    e.input_type().as_str(),
+                    "insertText" | "insertParagraph" | "insertLineBreak"
+                );
+                let picked = web_sys::window()
+                    .and_then(|w| w.get_selection().ok().flatten())
+                    .is_some_and(|s| !s.is_collapsed());
+                if active() && adds && !picked && length(&field) >= max {
+                    e.prevent_default();
                 }
             }
             on:click=move |e| {
@@ -311,8 +501,10 @@ pub fn EditText(
                 }
                 let owner = path.item();
                 let selected_item = ctx.selected.get_untracked().and_then(NodePath::item);
-                if matches!(path, NodePath::Heading | NodePath::Subtitle)
-                    || (owner.is_some() && owner == selected_item)
+                if matches!(
+                    path,
+                    NodePath::Heading | NodePath::Subtitle | NodePath::Screen(_)
+                ) || (owner.is_some() && owner == selected_item)
                 {
                     caret::set_press(Some(caret::Press {
                         x: e.client_x().into(),
@@ -352,8 +544,8 @@ pub fn EditText(
                 }
                 match e.key().as_str() {
                     "Enter" => {
-                        // The longer text has paragraphs, so Enter is a new line there.
-                        if matches!(path, NodePath::ItemField(_, Field::Body)) {
+                        // Longer text has lines of its own, so Enter is a new line there.
+                        if path.multiline() {
                             return;
                         }
                         e.prevent_default();
@@ -366,6 +558,7 @@ pub fn EditText(
                     "Escape" => {
                         e.prevent_default();
                         caret::set_press(None);
+                        counter(None);
                         if let Some(t) = el.get_untracked() {
                             t.set_inner_html(&restore);
                         }

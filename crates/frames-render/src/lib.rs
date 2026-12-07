@@ -36,6 +36,7 @@ pub use design::{
     design_background, design_box_style, design_content, design_page_style, design_text_style,
     DesignPage, DesignPlayer, DesignStill, Letterbox, PageTouches,
 };
+pub use edit::ScreenText;
 pub use edit::{edit_ctx, EditCtx, EditOff, EditText, Field, NodePath};
 pub use icons::{icon_path, MarkerIcon};
 pub use items::layout_of;

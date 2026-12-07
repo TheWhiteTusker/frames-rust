@@ -361,13 +361,13 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         editing.set(None);
         ed.select(match path {
             Some(NodePath::Layer(id)) => return ed.layer.set(Some(id)),
-            None | Some(NodePath::Heading | NodePath::Subtitle) => Sel::Main,
+            None | Some(NodePath::Heading | NodePath::Subtitle | NodePath::Screen(_)) => Sel::Main,
             Some(NodePath::Item(id) | NodePath::ItemField(id, _)) => Sel::Item(id),
             Some(NodePath::Attachment(id, n)) => Sel::Attach(id, n),
         });
     };
     let delete = move |path: NodePath| match path {
-        NodePath::Heading | NodePath::Subtitle => {}
+        NodePath::Heading | NodePath::Subtitle | NodePath::Screen(_) => {}
         NodePath::Layer(id) => ed.edit("", |f| model::remove_layer(f, id)),
         NodePath::Attachment(id, n) => {
             ed.edit_detail("", id, |d| {

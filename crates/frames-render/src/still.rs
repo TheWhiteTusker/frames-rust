@@ -91,6 +91,7 @@ pub fn Still(
         }
     }
     provide_context(shows);
+    provide_context(crate::views::OnTimeline(is_timeline));
     let vars = format!(
         "{}{}",
         theme_vars(&theme),

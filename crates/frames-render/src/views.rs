@@ -2,7 +2,7 @@ use crate::cases::{case_main, Wall};
 use crate::welcome::welcome_main;
 use crate::{
     attachments::{attachment_kind, screen_ready, AttachmentView},
-    edit::{edit_ctx, style_of, styled_text, EditText, Field, NodePath},
+    edit::{edit_ctx, style_of, styled_text, EditText, Field, NodePath, ScreenText},
     items::Item,
     mapview::{MapFull, MapPicture},
     media::{turn_class, MediaView, Turned},
@@ -21,6 +21,10 @@ use frames_core::{
 };
 use leptos::prelude::*;
 use std::sync::Arc;
+
+/// Whether the sections are a timeline's, which have labels.
+#[derive(Clone, Copy)]
+pub(crate) struct OnTimeline(pub bool);
 
 /// Seconds each welcome-loop slide stays up.
 pub(crate) const SLIDE_SECS: u64 = 6;
@@ -48,17 +52,19 @@ pub fn Idle(
     } else {
         prompt
     };
+    let editing = edit_ctx().is_some();
     let slides = slides
         .into_iter()
         .enumerate()
         .map(|(i, s)| {
-            let words = (!s.headline.is_empty() || !s.caption.is_empty()).then(|| {
+            let words = (editing || !s.headline.is_empty() || !s.caption.is_empty()).then(|| {
+                let at = i as u8;
                 view! {
                     <div class="idle-words">
-                        {(!s.headline.is_empty())
-                            .then(|| view! { <div class="idle-headline">{s.headline.clone()}</div> })}
-                        {(!s.caption.is_empty())
-                            .then(|| view! { <div class="idle-body">{s.caption.clone()}</div> })}
+                        <EditText path=NodePath::Screen(ScreenText::SlideHeadline(at))
+                            value=s.headline.clone() placeholder="Add a headline" class="idle-headline" />
+                        <EditText path=NodePath::Screen(ScreenText::SlideCaption(at))
+                            value=s.caption.clone() placeholder="Add a caption" class="idle-body" />
                     </div>
                 }
             });
@@ -76,13 +82,46 @@ pub fn Idle(
         })
         .collect_view();
 
+    let logo = logo
+        .map(|id| view! { <div class="idle-logo"><MediaView id class="frame-logo-img" /></div> });
+    let said = NodePath::Screen(ScreenText::Prompt);
+    if editing {
+        // Words cannot be typed inside a button; and each slide can be turned to.
+        let turn = move |by: u64| {
+            if count > 1 {
+                tick.update(|t| *t = ((*t / SLIDE_SECS + by) % count) * SLIDE_SECS);
+            }
+        };
+        let arrows = (count > 1).then(|| {
+            view! {
+                <div class="idle-turn">
+                    <button type="button" aria-label="Previous slide"
+                        on:click=move |e| { e.stop_propagation(); turn(count - 1) }>"‹"</button>
+                    <span>{move || format!("Slide {} of {count}", current() + 1)}</span>
+                    <button type="button" aria-label="Next slide"
+                        on:click=move |e| { e.stop_propagation(); turn(1) }>"›"</button>
+                </div>
+            }
+        });
+        return view! {
+            <div class="idle" class:pictures=(count > 0)>
+                {slides}
+                {logo}
+                <EditText path=said value=prompt placeholder="Add a prompt" class="idle-prompt" />
+                {arrows}
+            </div>
+        }
+        .into_any();
+    }
+    let prompt = styled_text(style_of(said), prompt);
     view! {
         <button class="idle" class:pictures=(count > 0) on:click=move |_| on_start.run(())>
             {slides}
-            {logo.map(|id| view! { <div class="idle-logo"><MediaView id class="frame-logo-img" /></div> })}
+            {logo}
             <div class="idle-prompt">{prompt}</div>
         </button>
     }
+    .into_any()
 }
 
 fn tag_color(filters: &[Filter], id: Option<FilterId>) -> String {
@@ -746,7 +785,9 @@ pub fn ItemDetail(
         .into_any(),
     };
     // Only a timeline item has a label.
-    let tag = (!item.tag.is_empty()).then(|| words(field(Field::Year), &item.tag, "Add a label"));
+    let timeline = use_context::<OnTimeline>().is_some_and(|t| t.0);
+    let tag = (!item.tag.is_empty() || (edit.is_some() && timeline))
+        .then(|| words(field(Field::Year), &item.tag, "Add a label"));
     let title = words(field(Field::Title), &item.detail.title, "Add a title");
     let subtitle = words(
         field(Field::Subtitle),
@@ -850,6 +891,10 @@ pub const CSS: &str = r#"
 .idle.pictures{background:#101114}
 .idle-slide{position:absolute;inset:0;opacity:0;transition:opacity 1s}
 .idle-slide.active{opacity:1}
+.idle-slide:not(.active){pointer-events:none}
+.idle-turn{position:absolute;right:48px;top:48px;display:flex;align-items:center;gap:16px;padding:8px 16px;
+  background:rgba(0,0,0,.6);color:#fff;border-radius:999px;font-size:24px}
+.idle-turn button{background:none;border:0;color:inherit;font-size:36px;padding:0 12px}
 .idle-slide .fill{position:relative}
 .idle-back{position:absolute;inset:0;overflow:hidden}
 .idle-back-media{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.2);

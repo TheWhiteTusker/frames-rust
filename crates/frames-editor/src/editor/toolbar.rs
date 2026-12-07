@@ -10,7 +10,7 @@ use frames_core::{
     Align, Ink, LayerItem, LayerKind, LayerShape, MainView, ShowKind, ShowcaseStyle, TextSize,
     TextStyle, WallSpeed,
 };
-use frames_render::{Field, NodePath};
+use frames_render::{Field, NodePath, ScreenText};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -263,7 +263,13 @@ pub(super) fn toggled(path: NodePath, style: TextStyle, bold: bool) -> TextStyle
 fn heavy(path: NodePath, style: TextStyle) -> bool {
     match path {
         NodePath::Heading => true,
-        NodePath::ItemField(_, field) => matches!(field, Field::Title | Field::Year),
+        NodePath::ItemField(_, field) => {
+            matches!(field, Field::Title | Field::Year | Field::ResultValue(_))
+        }
+        NodePath::Screen(text) => matches!(
+            text,
+            ScreenText::QrTitle | ScreenText::Headline | ScreenText::SlideHeadline(_)
+        ),
         NodePath::Layer(_) => style.size == TextSize::L,
         _ => false,
     }
@@ -597,6 +603,7 @@ pub fn Toolbar(ed: Editor, ui: CanvasUi, #[prop(into)] screen: Signal<ScreenKey>
                 NodePath::Heading | NodePath::Subtitle => {
                     layer.is_none() && ui.selected_item.get().is_none()
                 }
+                NodePath::Screen(_) => layer.is_none(),
                 _ => layer.is_none() && ui.selected_item.get() == path.item(),
             };
             // Free-hand text keeps the same controls while typed in, handled below.

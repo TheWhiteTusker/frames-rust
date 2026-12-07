@@ -1,10 +1,10 @@
 //! Changes to a frame's content that the editor makes: finding items, adding, removing, moving.
 
 use frames_core::{
-    Attachment, Chapter, Detail, Filter, InteractiveFrame, LayerItem, LayerKind, MainView, Marker,
-    Pin, Point, ShowcaseItem, TextStyle, TimelineEvent, Touchpoint,
+    join_body, split_body, Attachment, Chapter, Detail, Filter, InteractiveFrame, LayerItem,
+    LayerKind, MainView, Marker, Pin, Point, ShowcaseItem, TextStyle, TimelineEvent, Touchpoint,
 };
-use frames_render::{Field, NodePath};
+use frames_render::{Field, NodePath, ScreenText};
 use uuid::Uuid;
 
 // ---- Typing on the canvas ----
@@ -35,14 +35,10 @@ pub fn typed(
         NodePath::ItemField(id, Field::Text) => set_text(&mut f, id, text),
         NodePath::ItemField(id, field) => {
             if let Some(d) = detail_mut(&mut f, id) {
-                match field {
-                    Field::Title => d.title = text.to_string(),
-                    Field::Subtitle => d.subtitle = text.to_string(),
-                    Field::Body => d.body = text.to_string(),
-                    Field::Year | Field::Text => {}
-                }
+                set_field(d, field, text);
             }
         }
+        NodePath::Screen(which) => set_screen_text(&mut f, which, text),
         _ => {}
     }
     if let Some(key) = path.style_key() {
@@ -51,6 +47,82 @@ pub fn typed(
         }
     }
     f
+}
+
+/// One of a section's own texts.
+fn set_field(d: &mut Detail, field: Field, text: &str) {
+    let value = text.to_string();
+    match field {
+        Field::Title => d.title = value,
+        Field::Subtitle => d.subtitle = value,
+        Field::Body => d.body = value,
+        Field::Points => d.body = join_body(text, &split_body(&d.body).1),
+        Field::More => d.body = join_body(&split_body(&d.body).0, text),
+        Field::Client => d.case.client = value,
+        Field::Location => d.case.location = value,
+        Field::Challenge => d.case.challenge = value,
+        Field::Approach => d.case.approach = value,
+        Field::Solution => d.case.solution = value,
+        Field::ResultValue(i) | Field::ResultLabel(i) => {
+            let at = usize::from(i);
+            // A result is made when something is first typed in its place.
+            if d.case.results.len() <= at {
+                if value.is_empty() {
+                    return;
+                }
+                d.case.results.resize_with(at + 1, Default::default);
+            }
+            let result = &mut d.case.results[at];
+            if matches!(field, Field::ResultValue(_)) {
+                result.value = value;
+            } else {
+                result.label = value;
+            }
+        }
+        Field::Quote => d.case.quote = value,
+        Field::QuoteBy => d.case.quote_by = value,
+        Field::Words => d.said.words = value,
+        Field::Designation => d.said.designation = value,
+        Field::Company => d.said.company = value,
+        // Kept elsewhere than the section's details.
+        Field::Year | Field::Text => {}
+    }
+}
+
+/// One of the screen's own texts.
+fn set_screen_text(f: &mut InteractiveFrame, which: ScreenText, text: &str) {
+    let value = text.to_string();
+    let brand = f.theme.brand_name.clone();
+    match which {
+        ScreenText::QrTitle => f.wall.qr_title = value,
+        ScreenText::QrLine => f.wall.qr_line = value,
+        // The design's own words stay the design's until others are typed.
+        ScreenText::Headline => {
+            if f.welcome.headline.is_some() || value != f.welcome.headline_for(&brand) {
+                f.welcome.headline = Some(value);
+            }
+        }
+        ScreenText::Line => {
+            if f.welcome.line.is_some() || value != f.welcome.line_shown() {
+                f.welcome.line = Some(value);
+            }
+        }
+        ScreenText::SlideHeadline(i) => {
+            if let Some(s) = f.idle.slides.get_mut(usize::from(i)) {
+                s.headline = value;
+            }
+        }
+        ScreenText::SlideCaption(i) => {
+            if let Some(s) = f.idle.slides.get_mut(usize::from(i)) {
+                s.caption = value;
+            }
+        }
+        ScreenText::Prompt => {
+            if !f.idle.prompt.is_empty() || value != "Touch to explore" {
+                f.idle.prompt = value;
+            }
+        }
+    }
 }
 
 /// Whether two versions of the content are the same.

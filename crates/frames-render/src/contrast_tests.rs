@@ -720,7 +720,9 @@ fn the_accent_marks_labels_only_where_it_reads() {
 fn every_text_colour_comes_from_its_background() {
     // Fixed pairs: white on the dark of the welcome pictures, video controls,
     // the swipe hint and the editor's toolbar.
-    const ON_DARK: [&str; 7] = [
+    const ON_DARK: [&str; 8] = [
+        // The editor's slide arrows, on their own 60% black.
+        ".idle-turn",
         // Over its own 62% black shade.
         ".stage .wl-spot",
         ".idle-words",

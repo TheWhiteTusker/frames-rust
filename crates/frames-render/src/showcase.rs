@@ -873,31 +873,43 @@ fn folders(
 fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> impl IntoView {
     let ctx = edit_ctx();
     let (left, right) = split_body(&item.detail.body);
-    let points: Vec<String> = left
-        .lines()
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .collect();
-    let paragraphs: Vec<String> = right
-        .split("\n\n")
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .collect();
-    // In the editor an empty folder shows where each thing goes.
+    // In the editor each half is typed where it stands.
     let editing = ctx.is_some();
-    let no_words = editing && paragraphs.is_empty();
-    let points = if points.is_empty() {
-        editing.then(|| {
-            view! { <ul class="folder-points folder-empty"><li>"Add points"</li></ul> }.into_any()
-        })
+    let points = if editing {
+        let path = NodePath::ItemField(item.id, Field::Points);
+        Some(view! { <EditText path value=left placeholder="Add points" class="folder-points folder-typed" /> }.into_any())
     } else {
-        let rows = points
-            .into_iter()
-            .map(|p| view! { <li>{p}</li> })
-            .collect_view();
-        Some(view! { <ul class="folder-points">{rows}</ul> }.into_any())
+        let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::Points));
+        let rows: Vec<_> = left
+            .lines()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|p| view! { <li>{crate::edit::styled_text(css.clone(), p.to_string())}</li> })
+            .collect();
+        (!rows.is_empty()).then(|| view! { <ul class="folder-points">{rows}</ul> }.into_any())
+    };
+    let words = if editing {
+        let path = NodePath::ItemField(item.id, Field::More);
+        view! { <EditText path value=right placeholder="Add a description" class="folder-words" /> }
+            .into_any()
+    } else {
+        let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::More));
+        right
+            .split("\n\n")
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|p| view! { <p>{crate::edit::styled_text(css.clone(), p.to_string())}</p> })
+            .collect_view()
+            .into_any()
+    };
+    let line = if editing {
+        let path = NodePath::ItemField(item.id, Field::Text);
+        view! { <EditText path value=short_line(&item) placeholder="Add a short line" class="folder-line" /> }
+            .into_any()
+    } else {
+        let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::Text));
+        view! { <p class="folder-line">{crate::edit::styled_text(css, short_line(&item))}</p> }
+            .into_any()
     };
     let id = item.id;
     let more = (ctx.is_none()
@@ -930,9 +942,8 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
                     .into_any()),
                 }}
                 <h2>{name_of(&item)}</h2>
-                <p class="folder-line">{short_line(&item)}</p>
-                {paragraphs.into_iter().map(|p| view! { <p>{p}</p> }).collect_view()}
-                {no_words.then(|| view! { <p class="folder-empty">"Add a description"</p> })}
+                {line}
+                {words}
             </div>
             <div class="folder-more">
                 <Extras item=item.clone() />
@@ -1193,6 +1204,7 @@ pub const CSS: &str = r#"
 .folder-body{position:absolute;left:0;right:0;bottom:0;pointer-events:auto;box-shadow:0 -4px 18px rgba(0,0,0,.25)}
 .folder-page{display:flex;gap:calc(var(--fu,1px)*40);padding:calc(var(--fu,1px)*20) calc(var(--fu,1px)*40);overflow:hidden}
 .down .folder-page{flex-direction:column;gap:20px}
+.folder-typed,.folder-words{white-space:pre-line;min-width:8em}
 .folder-points{flex:0 0 24%;margin:0;padding:0 24px 0 28px;font-size:var(--fs-sub);line-height:1.35;
   border-right:2px solid currentColor;align-self:stretch;overflow:hidden}
 .down .folder-points{flex:0 0 auto;border-right:0}
