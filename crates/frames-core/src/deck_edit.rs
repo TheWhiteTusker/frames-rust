@@ -65,12 +65,22 @@ impl SlideElement {
 }
 
 impl Deck {
+    /// The number a slide is known by: welcome slides are not counted while they are hidden.
+    pub fn number(&self, at: usize) -> usize {
+        let hidden = if crate::SHOW_WELCOME_LOOP {
+            0
+        } else {
+            self.start()
+        };
+        (at + 1).saturating_sub(hidden)
+    }
+
     /// Where a link leads, in words.
     pub fn link_name(&self, link: Link) -> String {
         match link {
             Link::Slide(id) => self.slides.iter().position(|s| s.id == id).map_or_else(
                 || "A slide that is gone".to_string(),
-                |i| format!("Slide {} · {}", i + 1, self.slides[i].name),
+                |i| format!("Slide {} · {}", self.number(i), self.slides[i].name),
             ),
             Link::Previous => "Previous slide".into(),
             Link::Next => "Next slide".into(),

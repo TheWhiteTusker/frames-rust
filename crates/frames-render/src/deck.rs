@@ -669,6 +669,10 @@ pub fn DeckPlayer(
     #[prop(into)] title: String,
     #[prop(optional)] kinds: MediaKinds,
 ) -> impl IntoView {
+    let mut deck = deck;
+    if !frames_core::SHOW_WELCOME_LOOP && deck.slides.iter().any(|s| !s.welcome_loop) {
+        deck.slides.retain(|s| !s.welcome_loop);
+    }
     provide_views(&deck, kinds);
     let (width, height) = (deck.width, deck.height);
     let shows = ShowState::new();

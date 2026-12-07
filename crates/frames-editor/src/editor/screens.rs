@@ -205,7 +205,8 @@ pub fn ScreensBar(
             .map(|ix| thumb(StillScreen::Detail(ix), format!("Section {}", ix + 1)))
             .collect_view();
         view! {
-            {thumb(StillScreen::Welcome, "Welcome".to_string())}
+            {frames_core::SHOW_WELCOME_LOOP
+                .then(|| thumb(StillScreen::Welcome, "Welcome".to_string()))}
             {thumb(StillScreen::Main, main_name.to_string())}
             {details}
         }

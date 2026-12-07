@@ -630,11 +630,13 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
                 checked=Signal::derive(move || ed.frame.with(|f| f.autoplay_show_details))
                 on_set=Callback::new(move |v| ed.edit("", |f| f.autoplay_show_details = v))
             />
-            <Check
-                label="Welcome loop"
-                checked=Signal::derive(move || !ed.frame.with(|f| f.idle.off))
-                on_set=Callback::new(move |v: bool| ed.edit("", |f| f.idle.off = !v))
-            />
+            {frames_core::SHOW_WELCOME_LOOP.then(|| view! {
+                <Check
+                    label="Welcome loop"
+                    checked=Signal::derive(move || !ed.frame.with(|f| f.idle.off))
+                    on_set=Callback::new(move |v: bool| ed.edit("", |f| f.idle.off = !v))
+                />
+            })}
             <Num
                 label="Start over after (seconds without a touch)"
                 min="5"
@@ -732,6 +734,7 @@ fn LoopSlides(ed: Editor) -> impl IntoView {
     };
     let new_slide = RwSignal::new(None::<Uuid>);
     view! {
+        <div style:display=if frames_core::SHOW_WELCOME_LOOP { "" } else { "none" }>
         <span class="fx-label-text">"Welcome loop pictures"</span>
         <div class="fx-props-group">{slides}</div>
         <MediaField
@@ -746,6 +749,7 @@ fn LoopSlides(ed: Editor) -> impl IntoView {
                 new_slide.set(None);
             })
         />
+        </div>
     }
 }
 

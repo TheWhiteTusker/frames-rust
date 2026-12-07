@@ -792,7 +792,8 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                 {act(open, "Transition: fade", true, move || state.transition(Transition::Fade))}
                 {act(open, "Transition: slide", true, move || state.transition(Transition::Slide))}
                 {later(&["Layout"])}
-                {row(open, welcome, on(State::toggle_welcome))}
+                {frames_core::SHOW_WELCOME_LOOP
+                    .then(|| row(open, welcome, on(State::toggle_welcome)))}
             }
             .into_any()
         }
@@ -1103,8 +1104,11 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         deck.slides
             .iter()
             .enumerate()
+            .filter(|(_, s)| frames_core::SHOW_WELCOME_LOOP || !s.welcome_loop)
             .map(|(i, s)| {
-                let heading = if welcomes > 0 && i == 0 {
+                let heading = if !frames_core::SHOW_WELCOME_LOOP {
+                    None
+                } else if welcomes > 0 && i == 0 {
                     Some("Welcome loop")
                 } else if welcomes > 0 && i == welcomes {
                     Some("Slides")
@@ -1112,7 +1116,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     None
                 };
                 let inset = linked.contains(&s.id);
-                let label = format!("{} · {}", i + 1, s.name);
+                let label = format!("{} · {}", deck.number(i), s.name);
                 let picture = (!narrow.get_untracked()).then(|| {
                     view! {
                         <div

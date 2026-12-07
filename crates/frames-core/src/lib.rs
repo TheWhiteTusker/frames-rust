@@ -700,6 +700,9 @@ pub struct InteractiveFrame {
 /// Filters on timelines and showcases are hidden for now; what frames hold is kept.
 pub const SHOW_FILTERS: bool = false;
 
+/// The welcome loop (the idle screen) is hidden for now; what frames hold is kept.
+pub const SHOW_WELCOME_LOOP: bool = false;
+
 fn yes() -> bool {
     true
 }

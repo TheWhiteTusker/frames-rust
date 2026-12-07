@@ -370,14 +370,14 @@ fn settings_panel(state: State) -> impl IntoView {
                         at
                     })
             })}
-            {toggle("Welcome loop", welcome, move || {
+            {frames_core::SHOW_WELCOME_LOOP.then(|| toggle("Welcome loop", welcome, move || {
                 state
                     .change(|d, at| {
                         d.welcome_off = welcome;
                         at
                     });
                 state.side.set(None);
-            })}
+            }))}
         </aside>
     }
 }

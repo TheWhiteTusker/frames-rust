@@ -156,6 +156,7 @@ pub fn Player(
             .map(|i| i.detail.media.iter().any(|m| kinds.is_video(m.id)))
             .collect()
     };
+    let loops = frames_core::SHOW_WELCOME_LOOP && !idle.off;
     let plan = Arc::new(tour(
         &items,
         is_timeline,
@@ -167,10 +168,10 @@ pub fn Player(
             ),
         (idle.slides.len() as u32 * SLIDE_SECS as u32).max(8),
         &videos,
-        !idle.off,
+        loops,
     ));
     // Where the screen rests when nobody is using it.
-    let rest = if idle.off { Screen::Main } else { Screen::Idle };
+    let rest = if loops { Screen::Idle } else { Screen::Main };
     let screen = RwSignal::new(plan[0].screen);
     let plan_ix = RwSignal::new(0usize);
     let left = RwSignal::new(plan[0].secs);

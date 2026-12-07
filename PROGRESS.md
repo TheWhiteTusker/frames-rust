@@ -676,3 +676,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   filter settings in the new editor; saved filters kept. Old editor settings unchanged. Tests, fmt, clippy pass; both apps built.
 - **2026-12-07:** from the user's screenshot: wrapped text that does not fit its box is set smaller (was cut off); the slide
   player highlights a button only when a remote or keyboard is used. Core, render, editor tests, fmt, clippy pass; both apps built.
+- **2026-12-07:** welcome loop (idle screen) hidden for now (`frames_core::SHOW_WELCOME_LOOP`): not played, welcome slides and
+  settings hidden in both editors, saved ones kept; bigger preview close button. Tests, fmt, clippy pass; both apps built.

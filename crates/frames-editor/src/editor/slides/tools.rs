@@ -366,6 +366,7 @@ pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
         let places = state.deck.with_untracked(|d| {
             d.slides
                 .iter()
+                .filter(|s| frames_core::SHOW_WELCOME_LOOP || !s.welcome_loop)
                 .map(|s| Link::Slide(s.id))
                 .chain([Link::Previous, Link::Next, Link::Back])
                 .map(|l| (Some(l), d.link_name(l)))
