@@ -1,17 +1,27 @@
 //! The new editor, being built: a frame as a deck of slides. It works on a trial copy kept in
-//! this browser; the saved frame is never written. So far: the layout and the slide list.
+//! this browser; the saved frame is never written. So far: the layout, the slide list, and editing
+//! text, shapes, lines and pictures.
 
-use super::overlays::PreviewFrame;
+mod canvas;
+mod tools;
+
+use super::{
+    fields::{Accept, MediaPicker},
+    overlays::PreviewFrame,
+};
 use crate::{
     api::{self, FrameDoc},
     icons::Icon,
     ui,
 };
-use frames_core::{Deck, InteractiveFrame};
+use frames_core::{
+    AlignTo, Deck, InteractiveFrame, LayerShape, Order, Slide, SlideElement, SlideKind, TextRole,
+};
 use frames_render::{MediaKinds, SlideStill};
 use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
 use leptos_router::hooks::use_params_map;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// How many changes can be undone.
 const UNDO_MAX: usize = 50;
@@ -89,6 +99,15 @@ pub fn SlidesPage() -> impl IntoView {
     }
 }
 
+/// What the media library was opened for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    Picture,
+    Video,
+    Replace(Uuid),
+    Background,
+}
+
 #[derive(Clone, Copy)]
 struct State {
     /// The deck without its original content, which is only carried along.
@@ -100,6 +119,19 @@ struct State {
     failed: RwSignal<bool>,
     slug: StoredValue<String>,
     name: StoredValue<String>,
+    /// The selected elements of the slide being shown.
+    sel: RwSignal<Vec<Uuid>>,
+    /// The element being typed in, and the words so far.
+    typing: RwSignal<Option<Uuid>>,
+    draft: RwSignal<String>,
+    clipboard: RwSignal<Vec<SlideElement>>,
+    picking: RwSignal<Option<Pick>>,
+    /// Where the right-click menu of the selection is open.
+    context: RwSignal<Option<[f64; 3]>>,
+    drag: StoredValue<Option<canvas::Drag>>,
+    /// Where the dragged elements are now; the deck changes when they are let go.
+    live: RwSignal<Vec<(Uuid, [f32; 4])>>,
+    guides: RwSignal<(Option<f32>, Option<f32>)>,
 }
 
 impl State {
@@ -141,6 +173,226 @@ impl State {
         self.at.set(at);
         self.deck.set(deck);
         self.keep();
+    }
+
+    /// The slide being shown.
+    fn slide(self) -> Option<Slide> {
+        let at = self.at.get();
+        self.deck.with(|d| d.slides.get(at).cloned())
+    }
+
+    fn slide_now(self) -> Option<Slide> {
+        let at = self.at.get_untracked();
+        self.deck.with_untracked(|d| d.slides.get(at).cloned())
+    }
+
+    /// One change to the slide being shown.
+    fn on_slide(self, f: impl FnOnce(&mut Slide)) {
+        self.change(|d, at| {
+            if let Some(slide) = d.slides.get_mut(at) {
+                f(slide);
+            }
+            at
+        });
+    }
+
+    fn start_typing(self, id: Uuid) {
+        let words = self.slide_now().and_then(|s| match &s.element(id)?.kind {
+            SlideKind::Text { text, .. } => Some(text.clone()),
+            SlideKind::Button { label } => Some(label.clone()),
+            _ => None,
+        });
+        if let Some(words) = words {
+            self.sel.set(vec![id]);
+            self.draft.set(words);
+            self.typing.set(Some(id));
+        }
+    }
+
+    /// Keeps what was typed. Safe to call when nothing is being typed.
+    fn finish_typing(self) {
+        let Some(id) = self.typing.try_get_untracked().flatten() else {
+            return;
+        };
+        self.typing.set(None);
+        let words = self.draft.get_untracked();
+        let changed = self
+            .slide_now()
+            .and_then(|s| match &s.element(id)?.kind {
+                SlideKind::Text { text, .. } => Some(*text != words),
+                SlideKind::Button { label } => Some(*label != words),
+                _ => None,
+            })
+            .unwrap_or(false);
+        if changed {
+            self.on_slide(|s| {
+                if let Some(e) = s.element_mut(id) {
+                    match &mut e.kind {
+                        SlideKind::Text { text, .. } => *text = words,
+                        SlideKind::Button { label } => *label = words,
+                        _ => {}
+                    }
+                }
+            });
+        }
+    }
+
+    /// A new element in the middle of the slide, selected.
+    fn insert(self, kind: SlideKind, w: f32, h: f32) {
+        self.finish_typing();
+        let element = SlideElement::new(
+            Uuid::new_v4(),
+            [(100.0 - w) / 2.0, (100.0 - h) / 2.0, w, h],
+            kind,
+        );
+        let id = element.id;
+        let mut put = id;
+        self.on_slide(|s| put = s.paste(&[element]).first().copied().unwrap_or(id));
+        self.sel.set(vec![put]);
+    }
+
+    fn insert_text(self) {
+        self.insert(
+            SlideKind::Text {
+                text: String::new(),
+                style: Default::default(),
+                role: TextRole::Plain,
+            },
+            30.0,
+            10.0,
+        );
+        if let Some(id) = self.sel.get_untracked().first() {
+            self.start_typing(*id);
+        }
+    }
+
+    fn insert_shape(self, shape: LayerShape) {
+        let (w, h) = match shape {
+            LayerShape::Line => (30.0, 3.0),
+            _ => (20.0, 30.0),
+        };
+        self.insert(
+            SlideKind::Shape {
+                shape,
+                ink: Default::default(),
+            },
+            w,
+            h,
+        );
+    }
+
+    fn picked(self, pick: Pick, media: Uuid) {
+        self.picking.set(None);
+        match pick {
+            Pick::Picture | Pick::Video => {
+                self.insert(SlideKind::Image { media: Some(media) }, 30.0, 40.0);
+            }
+            Pick::Replace(id) => self.on_slide(|s| {
+                if let Some(e) = s.element_mut(id) {
+                    // A logo given another picture is that picture.
+                    e.kind = SlideKind::Image { media: Some(media) };
+                }
+            }),
+            Pick::Background => self.on_slide(|s| s.background = Some(media)),
+        }
+    }
+
+    fn selected(self) -> bool {
+        !self.sel.with_untracked(Vec::is_empty)
+    }
+
+    fn copy(self) {
+        let sel = self.sel.get_untracked();
+        if let Some(copies) = self.slide_now().map(|s| s.copies(&sel)) {
+            if !copies.is_empty() {
+                self.clipboard.set(copies);
+            }
+        }
+    }
+
+    fn remove(self) {
+        let sel = self.sel.get_untracked();
+        self.on_slide(|s| s.remove(&sel));
+        self.sel.set(Vec::new());
+    }
+
+    fn cut(self) {
+        self.copy();
+        self.remove();
+    }
+
+    fn put(self, items: &[SlideElement]) {
+        if items.is_empty() {
+            return;
+        }
+        let mut ids = Vec::new();
+        self.on_slide(|s| ids = s.paste(items));
+        self.sel.set(ids);
+    }
+
+    fn paste(self) {
+        self.put(&self.clipboard.get_untracked());
+    }
+
+    fn copy_here(self) {
+        let sel = self.sel.get_untracked();
+        if let Some(copies) = self.slide_now().map(|s| s.copies(&sel)) {
+            self.put(&copies);
+        }
+    }
+
+    fn select_all(self) {
+        let all = self.slide_now().map_or_else(Vec::new, |s| {
+            s.elements
+                .iter()
+                .filter(|e| !matches!(e.kind, SlideKind::Block(_)))
+                .map(|e| e.id)
+                .collect()
+        });
+        self.sel.set(all);
+    }
+
+    fn arrange(self, order: Order) {
+        let sel = self.sel.get_untracked();
+        self.on_slide(|s| s.arrange(&sel, order));
+    }
+
+    fn align(self, to: AlignTo) {
+        let sel = self.sel.get_untracked();
+        self.on_slide(|s| s.align(&sel, to));
+    }
+
+    fn group(self, on: bool) {
+        let sel = self.sel.get_untracked();
+        self.on_slide(|s| s.group(&sel, on));
+    }
+
+    fn locked(self) -> bool {
+        let sel = self.sel.get_untracked();
+        self.slide_now()
+            .is_some_and(|s| s.elements.iter().any(|e| sel.contains(&e.id) && e.locked))
+    }
+
+    fn toggle_lock(self) {
+        let (sel, on) = (self.sel.get_untracked(), !self.locked());
+        self.on_slide(|s| {
+            for e in &mut s.elements {
+                if sel.contains(&e.id) {
+                    e.locked = on;
+                }
+            }
+        });
+    }
+
+    fn nudge(self, dx: f32, dy: f32) {
+        let sel = self.sel.get_untracked();
+        self.on_slide(|s| {
+            for e in &mut s.elements {
+                if sel.contains(&e.id) && !e.locked {
+                    e.set_bounds([e.x + dx, e.y + dy, e.w, e.h]);
+                }
+            }
+        });
     }
 
     fn undo(self) {
@@ -200,6 +452,41 @@ fn row(
     }
 }
 
+/// A row that does `run` when `can`, and is greyed out otherwise.
+fn act(
+    open: RwSignal<Option<&'static str>>,
+    words: &'static str,
+    can: bool,
+    run: impl Fn() + Send + Sync + 'static,
+) -> impl IntoView {
+    row(open, words, can.then(|| Callback::new(move |()| run())))
+}
+
+/// What can be done with the selection; the Edit and Arrange menus and right-click share these.
+fn clipboard_rows(state: State, open: RwSignal<Option<&'static str>>) -> impl IntoView {
+    let has = state.selected();
+    let held = !state.clipboard.with_untracked(Vec::is_empty);
+    view! {
+        {act(open, "Cut (Ctrl+X)", has, move || state.cut())}
+        {act(open, "Copy (Ctrl+C)", has, move || state.copy())}
+        {act(open, "Paste (Ctrl+V)", held, move || state.paste())}
+        {act(open, "Duplicate (Ctrl+D)", has, move || state.copy_here())}
+        {act(open, "Delete (Del)", has, move || state.remove())}
+    }
+}
+
+fn order_rows(state: State, open: RwSignal<Option<&'static str>>) -> impl IntoView {
+    let has = state.selected();
+    let lock = if state.locked() { "Unlock" } else { "Lock" };
+    view! {
+        {act(open, "Bring forward", has, move || state.arrange(Order::Forward))}
+        {act(open, "Bring to front", has, move || state.arrange(Order::Front))}
+        {act(open, "Send backward", has, move || state.arrange(Order::Backward))}
+        {act(open, "Send to back", has, move || state.arrange(Order::Back))}
+        {act(open, lock, has, move || state.toggle_lock())}
+    }
+}
+
 fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> impl IntoView {
     let on = |f: fn(State)| Some(Callback::new(move |()| f(state)));
     let later =
@@ -220,23 +507,24 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
         "Edit" => view! {
             {row(open, "Undo (Ctrl+Z)", on(State::undo))}
             {row(open, "Redo (Ctrl+Y)", on(State::redo))}
-            {later(&["Cut", "Copy", "Paste", "Duplicate", "Delete", "Select all"])}
+            {clipboard_rows(state, open)}
+            {act(open, "Select all (Ctrl+A)", true, move || state.select_all())}
         }
         .into_any(),
-        "Insert" => later(&[
-            "Text",
-            "Picture",
-            "Video",
-            "Shape",
-            "Line",
-            "Table",
-            "Icon",
-            "Logo",
-            "QR",
-            "Media slider",
-            "Link",
-        ])
-        .into_any(),
+        "Insert" => {
+            let logo = state.deck.with_untracked(|d| d.theme.logo.is_some());
+            view! {
+                {act(open, "Text", true, move || state.insert_text())}
+                {act(open, "Picture", true, move || state.picking.set(Some(Pick::Picture)))}
+                {act(open, "Video", true, move || state.picking.set(Some(Pick::Video)))}
+                {act(open, "Rectangle", true, move || state.insert_shape(LayerShape::Rect))}
+                {act(open, "Circle", true, move || state.insert_shape(LayerShape::Circle))}
+                {act(open, "Line", true, move || state.insert_shape(LayerShape::Line))}
+                {act(open, "Logo", logo, move || state.insert(SlideKind::Logo, 14.0, 9.0))}
+                {later(&["Table", "Icon", "QR", "Media slider", "Link"])}
+            }
+            .into_any()
+        }
         "Slide" => {
             let welcome = if state.in_welcome() {
                 "Remove from welcome loop"
@@ -245,24 +533,36 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
             };
             view! {
                 {row(open, "New slide", on(State::add))}
-                {row(open, "Duplicate slide (Ctrl+D)", on(State::duplicate))}
-                {row(open, "Delete slide (Del)", delete)}
-                {later(&["Background", "Transition", "Layout"])}
+                {row(open, "Duplicate slide", on(State::duplicate))}
+                {row(open, "Delete slide", delete)}
+                {act(open, "Background", true, move || state.picking.set(Some(Pick::Background)))}
+                {later(&["Transition", "Layout"])}
                 {row(open, welcome, on(State::toggle_welcome))}
             }
             .into_any()
         }
-        _ => later(&[
-            "Bring forward",
-            "Bring to front",
-            "Send backward",
-            "Send to back",
-            "Align",
-            "Group",
-            "Ungroup",
-            "Lock / Unlock",
-        ])
-        .into_any(),
+        _ => {
+            let has = state.selected();
+            let several = state.sel.with_untracked(|s| s.len() > 1);
+            let aligns = [
+                ("Align left", AlignTo::Left),
+                ("Align centre", AlignTo::Centre),
+                ("Align right", AlignTo::Right),
+                ("Align top", AlignTo::Top),
+                ("Align middle", AlignTo::Middle),
+                ("Align bottom", AlignTo::Bottom),
+            ]
+            .into_iter()
+            .map(|(words, to)| act(open, words, has, move || state.align(to)))
+            .collect_view();
+            view! {
+                {order_rows(state, open)}
+                {aligns}
+                {act(open, "Group (Ctrl+G)", several, move || state.group(true))}
+                {act(open, "Ungroup (Ctrl+Shift+G)", has, move || state.group(false))}
+            }
+            .into_any()
+        }
     }
 }
 
@@ -285,9 +585,34 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         failed: RwSignal::new(false),
         slug: StoredValue::new(slug.clone()),
         name: StoredValue::new(name.clone()),
+        sel: RwSignal::new(Vec::new()),
+        typing: RwSignal::new(None),
+        draft: RwSignal::new(String::new()),
+        clipboard: RwSignal::new(Vec::new()),
+        picking: RwSignal::new(None),
+        context: RwSignal::new(None),
+        drag: StoredValue::new(None),
+        live: RwSignal::new(Vec::new()),
+        guides: RwSignal::new((None, None)),
     };
     state.keep();
-    let kinds = StoredValue::new(kinds);
+    let kinds = RwSignal::new(kinds);
+    // Another slide: nothing of it is selected yet.
+    let shown = Memo::new(move |_| {
+        let at = state.at.get();
+        state.deck.with(|d| d.slides.get(at).map(|s| s.id))
+    });
+    Effect::new(move |_| {
+        shown.track();
+        state.sel.set(Vec::new());
+        state.typing.set(None);
+    });
+    let moves = window_event_listener(ev::pointermove, move |e| canvas::pointer_moved(state, &e));
+    let ups = window_event_listener(ev::pointerup, move |_| canvas::pointer_up(state));
+    on_cleanup(move || {
+        moves.remove();
+        ups.remove();
+    });
     let menu = RwSignal::new(None::<&'static str>);
     let narrow = RwSignal::new(false);
     let zoom = RwSignal::new(0.0f64);
@@ -305,16 +630,40 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             previewing.set(false);
             return;
         }
-        if typing || previewing.get_untracked() || menu.get_untracked().is_some() {
+        if typing
+            || previewing.get_untracked()
+            || menu.get_untracked().is_some()
+            || state.picking.get_untracked().is_some()
+        {
             return;
         }
         let ctrl = e.ctrl_key() || e.meta_key();
+        let has = state.selected();
+        // With nothing selected on the slide, the keys that remove or copy act on the slide only
+        // when the slide list has the focus.
+        let on_list = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|t| t.closest(".sd-list").ok().flatten().is_some());
+        let step = if e.shift_key() { 2.0 } else { 0.25 };
         match (ctrl, e.key().to_lowercase().as_str()) {
             (true, "z") if e.shift_key() => state.redo(),
             (true, "z") => state.undo(),
             (true, "y") => state.redo(),
-            (true, "d") => state.duplicate(),
-            (false, "delete") => state.delete(),
+            (true, "c") if has => state.copy(),
+            (true, "x") if has => state.cut(),
+            (true, "v") => state.paste(),
+            (true, "a") => state.select_all(),
+            (true, "d") if has => state.copy_here(),
+            (true, "d") if on_list => state.duplicate(),
+            (true, "g") => state.group(!e.shift_key()),
+            (false, "delete" | "backspace") if has => state.remove(),
+            (false, "delete") if on_list => state.delete(),
+            (false, "escape") if has => state.sel.set(Vec::new()),
+            (false, "arrowleft") if has => state.nudge(-step, 0.0),
+            (false, "arrowright") if has => state.nudge(step, 0.0),
+            (false, "arrowup") if has => state.nudge(0.0, -step),
+            (false, "arrowdown") if has => state.nudge(0.0, step),
             (false, "arrowup") => state.at.update(|a| *a = a.saturating_sub(1)),
             (false, "arrowdown") => {
                 let last = state.deck.with_untracked(|d| d.slides.len()) - 1;
@@ -411,7 +760,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                                 deck=deck.clone()
                                 index=i
                                 title=title.get_value()
-                                kinds=kinds.get_value()
+                                kinds=kinds.get()
                             />
                         </div>
                     }
@@ -466,10 +815,42 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 deck
                 index=state.at.get()
                 title=title.get_value()
-                kinds=kinds.get_value()
+                kinds=kinds.get()
                 zoom=zoom.get()
+                over=move || canvas::handles(state)
             />
         }
+    };
+    let selection_menu = move || {
+        state.context.get().map(|at| {
+            let close = Callback::new(move |()| state.context.set(None));
+            let shut = RwSignal::new(None::<&'static str>);
+            view! {
+                <ui::Menu on_close=close at>
+                    <div on:click=move |_| state.context.set(None)>
+                        {clipboard_rows(state, shut)}
+                        {order_rows(state, shut)}
+                    </div>
+                </ui::Menu>
+            }
+        })
+    };
+    let picker = move || {
+        state.picking.get().map(|pick| {
+            let accept = match pick {
+                Pick::Video => Accept::Video,
+                Pick::Picture => Accept::Image,
+                Pick::Replace(_) | Pick::Background => Accept::Any,
+            };
+            view! {
+                <MediaPicker
+                    kinds
+                    accept
+                    on_close=Callback::new(move |()| state.picking.set(None))
+                    on_pick=Callback::new(move |media| state.picked(pick, media))
+                />
+            }
+        })
     };
     let context_menu = move || {
         context.get().map(|at| {
@@ -548,7 +929,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 </div>
             </header>
             <nav class="sd-menubar" aria-label="Menus">{bar}</nav>
-            <div class="sd-tools">"Selecting and editing what is on a slide comes next."</div>
+            <div class="sd-tools" role="toolbar" aria-label="Looks">{tools::toolbar(state)}</div>
             <div class="sd-body">
                 <aside class="sd-list" class:narrow=move || narrow.get() aria-label="Slides">
                     <button
@@ -569,11 +950,21 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     </button>
                 </aside>
                 <main class="sd-canvas">
-                    <div class="sd-stage">{canvas}</div>
+                    <div
+                        class="sd-stage"
+                        on:pointerdown=move |_| {
+                            state.finish_typing();
+                            state.sel.set(Vec::new());
+                        }
+                    >
+                        {canvas}
+                    </div>
                     <div class="sd-zoom" role="group" aria-label="Zoom">{zooms}</div>
                 </main>
             </div>
             {context_menu}
+            {selection_menu}
+            {picker}
             {move || {
                 previewing
                     .get()

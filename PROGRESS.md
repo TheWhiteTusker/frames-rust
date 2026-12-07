@@ -636,3 +636,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** new editor stage 3 at `/slides/{slug}` (nothing links to it): header, menu bar, slide list, canvas, zoom,
   preview; new, duplicate, delete, drag, welcome loop, undo. Works on a trial copy in the browser (localStorage), so no database
   write or migration until stage 10. Core, render, editor tests, fmt, clippy pass; both apps built. Not seen on screen. Next: stage 4.
+- **2026-12-07:** new editor stage 4 (`/slides/{slug}`): select, move, resize with guides, type in place, toolbar, insert,
+  clipboard, group, lock, arrange, align, right-click, shortcuts. Heading, subtitle, logo and welcome slides are now ordinary
+  elements. Core, render, editor tests, fmt, clippy pass; both apps built. Not seen on screen. Next: stage 5 (links).

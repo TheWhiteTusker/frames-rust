@@ -5,17 +5,17 @@
 use crate::{
     items::Item,
     layer::{FrameLook, Layer},
-    media::{MediaKinds, MediaView, Turned},
+    media::{media_url, MediaKinds, MediaView, Turned},
     pan::Playing,
     remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
     showcase::ShowState,
     stage::{theme_vars, Stage},
     still::measured_area,
-    views::{Browse, Idle, ItemDetail},
+    views::{Browse, ItemDetail},
 };
 use frames_core::{
     Align, BlockView, Card, Deck, Detail, FeedbackWall, FilterId, FontRole, ItemColors, LayerItem,
-    LayerShape, Link, MediaRef, ShowKind, ShowcaseLook, Slide, SlideElement, SlideKind, SliderItem,
+    LayerKind, Link, MediaRef, ShowKind, ShowcaseLook, Slide, SlideElement, SlideKind, SliderItem,
     SmartBlock, TextRole, TextStyle, Theme, TimelineLayout, Welcome,
 };
 use leptos::prelude::*;
@@ -128,16 +128,6 @@ fn item_of(card: &Card, ix: usize) -> Item {
     }
 }
 
-/// Heading, subtitle and logo of a slide with a smart block: the block's header shows them, where
-/// they have always been, and moves them with its style.
-fn in_header(e: &SlideElement) -> bool {
-    match &e.kind {
-        SlideKind::Text { role, .. } => matches!(role, TextRole::Heading | TextRole::Subtitle),
-        SlideKind::Logo => e.anchor != frames_core::Anchor::Free,
-        _ => false,
-    }
-}
-
 #[derive(Clone)]
 struct Look {
     theme: Theme,
@@ -189,15 +179,10 @@ fn smart_block(
             nav.follow(*link);
         }
     });
-    let mut theme = look.item_theme.clone();
-    if !slide
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, SlideKind::Logo))
-    {
-        theme.logo = None;
-    }
+    let theme = look.item_theme.clone();
+    // The block's own heading and logo only hold their room: the slide's elements show them.
     view! {
+        <div class="dk-block">
         <Browse
             is_timeline
             title
@@ -213,10 +198,11 @@ fn smart_block(
             look=show
             animate=look.animate
         />
+        </div>
     }
 }
 
-fn words_style(theme: &Theme, style: TextStyle, role: TextRole) -> String {
+fn words_style(theme: &Theme, style: TextStyle, role: TextRole, behind: &str) -> String {
     let big = matches!(role, TextRole::Heading | TextRole::Title);
     let size = match role {
         TextRole::Heading | TextRole::Title => "var(--fs-heading)",
@@ -229,8 +215,8 @@ fn words_style(theme: &Theme, style: TextStyle, role: TextRole) -> String {
         FontRole::Auto => big,
     };
     let colour = match (theme.ink(style.ink), role) {
-        (None, TextRole::Label) => "var(--label)".to_string(),
-        _ => theme.text_ink(style.ink, &theme.background),
+        (None, TextRole::Label) if behind == theme.background => "var(--label)".to_string(),
+        _ => theme.text_ink(style.ink, behind),
     };
     let align = match style.align {
         Some(Align::Center) => "center",
@@ -284,7 +270,8 @@ fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView 
     }
 }
 
-fn element(e: SlideElement, look: &Look, nav: Nav) -> AnyView {
+/// `behind` is the colour its words are over.
+fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
     let place = format!(
         "left:{}%;top:{}%;width:{}%;height:{}%;opacity:{};",
         e.x,
@@ -307,7 +294,7 @@ fn element(e: SlideElement, look: &Look, nav: Nav) -> AnyView {
             } else {
                 text
             };
-            let css = words_style(theme, style, role);
+            let css = words_style(theme, style, role, behind);
             view! { <div class="dk-words" style=css>{shown}</div> }.into_any()
         }
         SlideKind::Image { media } => media
@@ -315,19 +302,21 @@ fn element(e: SlideElement, look: &Look, nav: Nav) -> AnyView {
             .into_any(),
         SlideKind::Logo => theme
             .logo
-            .map(|id| view! { <MediaView id class="dk-fit" /> })
+            .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" /> })
             .into_any(),
+        // Drawn as the old free-hand shapes are, filling the element's box.
         SlideKind::Shape { shape, ink } => {
-            let fill = theme.ink(ink).unwrap_or(&theme.accent).to_string();
-            let css = match shape {
-                LayerShape::Line => format!("border-top:4px solid {fill}"),
-                LayerShape::Circle => format!("height:100%;border-radius:50%;background:{fill}"),
-                LayerShape::Rect => format!(
-                    "height:100%;border-radius:{}px;background:{fill}",
-                    e.radius.map_or(theme.radius, u32::from)
-                ),
-            };
-            view! { <div style=css></div> }.into_any()
+            let mut item = LayerItem::new(LayerKind::Shape { shape, ink });
+            (item.x, item.y, item.w, item.h) = (0.0, 0.0, 100.0, 100.0);
+            item.border = e.border;
+            item.border_ink = e.border_ink;
+            item.radius = e.radius;
+            item.weight = e.weight;
+            item.dashed = e.dashed;
+            item.arrows = e.arrows;
+            let screen = theme.background.clone();
+            view! { <Layer items=vec![item] screen width=look.width height=look.height /> }
+                .into_any()
         }
         SlideKind::Button { label } => view! { <span class="back">{label}</span> }.into_any(),
         SlideKind::Qr { address, caption } => view! {
@@ -356,13 +345,14 @@ fn slide_view(
     filter: RwSignal<Option<FilterId>>,
     nav: Nav,
 ) -> impl IntoView {
-    let blocked = slide
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, SlideKind::Block(_)));
-    let behind = slide
-        .background
-        .map(|id| view! { <MediaView id class="dk-back" /> });
+    // The whole picture, over a blurred copy so there are no bars.
+    let behind = slide.background.map(|id| {
+        let blur = format!("background-image:url({})", media_url(id));
+        view! {
+            <div class="dk-blur" style=blur></div>
+            <MediaView id class="dk-back" />
+        }
+    });
     let elements = slide
         .elements
         .iter()
@@ -370,59 +360,10 @@ fn slide_view(
             SlideKind::Block(block) => {
                 smart_block(block.as_ref().clone(), &slide, look, filter, nav).into_any()
             }
-            _ if blocked && in_header(e) => ().into_any(),
-            _ => element(e.clone(), look, nav),
+            _ => element(e.clone(), look, nav, &slide.behind(e.id, &look.theme)),
         })
         .collect_view();
     view! { {behind} {elements} }
-}
-
-/// The welcome slides as the welcome loop shows them.
-fn welcome_loop(deck: &Deck) -> (Vec<MediaRef>, String, Vec<Vec<SlideElement>>) {
-    let mut pictures = Vec::new();
-    let mut prompt = String::new();
-    let mut free = Vec::new();
-    for s in deck.slides.iter().filter(|s| s.welcome_loop) {
-        let words = |wanted: TextRole| {
-            s.elements
-                .iter()
-                .find_map(|e| match &e.kind {
-                    SlideKind::Text { text, role, .. } if *role == wanted => Some(text.clone()),
-                    _ => None,
-                })
-                .unwrap_or_default()
-        };
-        if prompt.is_empty() {
-            prompt = words(TextRole::Label);
-        }
-        if let Some(id) = s.background {
-            pictures.push(MediaRef {
-                id,
-                title: String::new(),
-                rotate: 0,
-                headline: words(TextRole::Title),
-                caption: words(TextRole::Subtitle),
-                voice_over: None,
-                map: None,
-            });
-        }
-        free.push(
-            s.elements
-                .iter()
-                .filter(|e| {
-                    !matches!(
-                        &e.kind,
-                        SlideKind::Text {
-                            role: TextRole::Title | TextRole::Subtitle | TextRole::Label,
-                            ..
-                        }
-                    )
-                })
-                .cloned()
-                .collect(),
-        );
-    }
-    (pictures, prompt, free)
 }
 
 /// What the shared views look for.
@@ -472,6 +413,9 @@ pub fn SlideStill(
     /// A fixed zoom (1.0 = actual size); 0 fits the slide inside its box.
     #[prop(optional)]
     zoom: f64,
+    /// Drawn exactly over the slide, at its size on the page: the editor's handles.
+    #[prop(optional, into)]
+    over: Option<ViewFn>,
 ) -> impl IntoView {
     provide_views(&deck, kinds);
     provide_context(ShowState::new());
@@ -489,33 +433,7 @@ pub fn SlideStill(
         came: RwSignal::new(Vec::new()),
         resting: RwSignal::new(false),
     };
-    let body = slide.map(|slide| {
-        if slide.welcome_loop {
-            let alone = Deck {
-                slides: vec![slide],
-                ..nav.deck.with_value(Clone::clone)
-            };
-            let (pictures, prompt, free) = welcome_loop(&alone);
-            let over = free
-                .into_iter()
-                .flatten()
-                .map(|e| element(e, &look, nav))
-                .collect_view();
-            view! {
-                <Idle
-                    slides=pictures
-                    prompt
-                    logo=look.theme.logo
-                    tick=RwSignal::new(0)
-                    on_start=Callback::new(|()| {})
-                />
-                {over}
-            }
-            .into_any()
-        } else {
-            slide_view(slide, &look, RwSignal::new(None), nav).into_any()
-        }
-    });
+    let body = slide.map(|slide| slide_view(slide, &look, RwSignal::new(None), nav));
 
     let (area, size) = measured_area();
     let layout = move || {
@@ -537,6 +455,24 @@ pub fn SlideStill(
             "width:{width}px;height:{height}px;left:{left}px;top:{top}px;transform:scale({scale});{vars}"
         )
     };
+    let frame = move || {
+        let (box_w, box_h) = size.get();
+        let (scale, left, top) = if zoom > 0.0 {
+            (zoom, 0.0, 0.0)
+        } else {
+            let scale = (box_w / f64::from(width)).min(box_h / f64::from(height));
+            (
+                scale,
+                (box_w - f64::from(width) * scale) / 2.0,
+                (box_h - f64::from(height) * scale) / 2.0,
+            )
+        };
+        format!(
+            "left:{left}px;top:{top}px;width:{}px;height:{}px",
+            f64::from(width) * scale,
+            f64::from(height) * scale
+        )
+    };
     let scrolls = (zoom > 0.0).then_some("overflow:auto");
     let sizer = (zoom > 0.0).then(|| {
         format!(
@@ -551,6 +487,10 @@ pub fn SlideStill(
                 <div class="stage still" style=layout inert="" aria-hidden="true">
                     {body}
                 </div>
+                {over
+                    .map(|over| {
+                        view! { <div class="dk-handles" style=frame>{over.run()}</div> }
+                    })}
             </div>
         </div>
     }
@@ -582,7 +522,8 @@ pub fn DeckPlayer(
     let theme = deck.theme.clone();
     let look = look_of(&deck, title, true);
     let timeout = deck.idle_secs.max(5);
-    let (pictures, prompt, free) = welcome_loop(&deck);
+    // The welcome slides come first.
+    let welcomes = deck.start();
     let names: Vec<(String, bool)> = deck
         .slides
         .iter()
@@ -668,39 +609,27 @@ pub fn DeckPlayer(
         set_timeout(focus_first, Duration::from_millis(60));
     });
 
-    let logo = theme.logo;
-    let welcome_look = look.clone();
+    // Which welcome slide the loop is on.
+    let turn =
+        Memo::new(move |_| (tick.get() / crate::views::SLIDE_SECS) as usize % welcomes.max(1));
     let body = move || {
-        if nav.resting.get() {
-            let start = Callback::new(move |()| nav.resting.set(false));
-            let free = free.clone();
-            let look = welcome_look.clone();
-            // What was placed freely on the welcome slide now showing.
-            let over = move || {
-                let at = if free.is_empty() {
-                    0
-                } else {
-                    (tick.get() / crate::views::SLIDE_SECS) as usize % free.len()
-                };
-                free.get(at)
-                    .cloned()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|e| element(e, &look, nav))
-                    .collect_view()
-            };
+        let resting = nav.resting.get();
+        let at = if resting { turn.get() } else { nav.at.get() };
+        let slide = nav.deck.with_value(|d| d.slides.get(at).cloned())?;
+        let start = resting.then(|| {
             view! {
-                <Idle slides=pictures.clone() prompt=prompt.clone() logo tick on_start=start />
-                {over}
+                <button
+                    type="button"
+                    class="dk-start"
+                    aria-label="Start"
+                    on:click=move |_| nav.resting.set(false)
+                ></button>
             }
-            .into_any()
-        } else {
-            let at = nav.at.get();
-            nav.deck
-                .with_value(|d| d.slides.get(at).cloned())
-                .map(|s| slide_view(s, &look, filter, nav))
-                .into_any()
-        }
+        });
+        Some(view! {
+            {slide_view(slide, &look, filter, nav)}
+            {start}
+        })
     };
 
     let list = move || {
@@ -748,6 +677,10 @@ pub fn DeckPlayer(
 
 pub(crate) const CSS: &str = r#"
 .dk-element{position:absolute;min-width:0;min-height:0}
+.dk-block .head-words,.dk-block .frame-logo{visibility:hidden}
+.dk-handles{position:absolute}
+.dk-blur{position:absolute;inset:-60px;background-size:cover;background-position:center;filter:blur(40px) brightness(.6)}
+.dk-start{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;cursor:pointer;z-index:20}
 button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;display:block}
 .dk-link .back{display:inline-block;margin:0}
 .dk-words{white-space:pre-wrap;overflow:hidden;line-height:1.35;height:100%}

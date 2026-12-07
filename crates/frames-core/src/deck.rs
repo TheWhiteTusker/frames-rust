@@ -102,6 +102,9 @@ pub struct SlideElement {
     pub arrows: u8,
     #[serde(default)]
     pub locked: bool,
+    /// Elements with the same group are selected and moved together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Uuid>,
 }
 
 /// What a piece of text is for; it sets its usual size.
@@ -221,7 +224,7 @@ fn derived(base: Uuid, n: u128) -> Uuid {
 }
 
 impl SlideElement {
-    fn new(id: Uuid, at: [f32; 4], kind: SlideKind) -> Self {
+    pub fn new(id: Uuid, at: [f32; 4], kind: SlideKind) -> Self {
         Self {
             id,
             x: at[0],
@@ -240,6 +243,7 @@ impl SlideElement {
             dashed: false,
             arrows: 0,
             locked: false,
+            group: None,
         }
     }
 
@@ -708,11 +712,22 @@ impl Deck {
                     &format!("slide{i}.caption"),
                 ));
             }
-            if !f.idle.prompt.is_empty() {
+            if logo {
+                elements.push(
+                    SlideElement::new(eid(4), [3.75, 4.0, 18.0, 9.0], SlideKind::Logo)
+                        .anchored(Anchor::TopLeft),
+                );
+            }
+            {
+                let prompt = if f.idle.prompt.trim().is_empty() {
+                    "Touch to explore"
+                } else {
+                    &f.idle.prompt
+                };
                 elements.push(text(
                     eid(3),
                     [8.0, 88.0, 84.0, 6.0],
-                    &f.idle.prompt,
+                    prompt,
                     TextRole::Label,
                     styles,
                     "prompt",
