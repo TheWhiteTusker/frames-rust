@@ -525,9 +525,6 @@ pub(crate) fn Wall(
                                 Some((at, r, s)) if at == ix => (r, s) == (row, slot),
                                 _ => first,
                             };
-                            let bar = move || {
-                                (here() && chosen()).then(|| view! { <CardBar id below={row == 0} /> })
-                            };
                             // A card is dealt out several times; one copy of it is typed in.
                             let own = item.clone();
                             let body = move || {
@@ -535,7 +532,7 @@ pub(crate) fn Wall(
                                 view! { {said_words(&own, typing)} {who(&own, typing)} }
                             };
                             view! {
-                                <div class="fb-card sc-edit" style=style data-pin=pin data-item=id.to_string()
+                                <div class="fb-card sc-edit" class:fb-here=move || here() && chosen() style=style data-pin=pin data-item=id.to_string()
                                     class:sc-selected=move || marked.get() == Some(ix) || chosen()
                                     on:click=move |e| {
                                         e.stop_propagation();
@@ -543,7 +540,6 @@ pub(crate) fn Wall(
                                         on_open.run(ix);
                                     }>
                                     {body}
-                                    {bar}
                                 </div>
                             }
                             .into_any()
@@ -595,31 +591,6 @@ pub(crate) fn Wall(
             {popup}
         </div>
     }
-}
-
-/// Duplicate, Delete and the rest, beside the selected card in the editor.
-#[component]
-fn CardBar(id: frames_core::ItemId, below: bool) -> impl IntoView {
-    edit_ctx().map(|ctx| {
-        view! {
-            <div class="tl2-toolbar" class:tl2-below=below role="toolbar" aria-label="Card"
-                on:pointerdown=|e| e.stop_propagation()
-                on:click=|e| e.stop_propagation()>
-                <button type="button" title="Duplicate (Ctrl+D)" aria-label="Duplicate"
-                    on:click=move |_| ctx.on_duplicate.run(NodePath::Item(id))>
-                    "⧉"
-                </button>
-                <button type="button" title="Delete (Del)" aria-label="Delete"
-                    on:click=move |_| ctx.on_delete.run(NodePath::Item(id))>
-                    "🗑"
-                </button>
-                <button type="button" title="More" aria-label="More" aria-haspopup="menu"
-                    on:click=move |e| ctx.on_item_menu.run((id, crate::edit::button_rect(&e)))>
-                    "⋯"
-                </button>
-            </div>
-        }
-    })
 }
 
 /// One card, large, over the wall. Closes by ×, a tap outside, or being left alone.
@@ -731,7 +702,6 @@ pub const CSS: &str = r#"
   font-size:calc(var(--au,1px)*17);line-height:1.25}
 .stage .fb-card.sc-selected{outline-offset:-6px;position:relative;overflow:visible}
 /* The selected card's bar reaches beyond its row. */
-.fb-lane:has(.tl2-toolbar){overflow:visible;position:relative;z-index:5}
 .fb-words{white-space:pre-line;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .fb-who{display:block;min-width:0}
 .fb-who .fb-name{font-weight:700}

@@ -8,6 +8,7 @@ use crate::{
     layer::{layer_css, text_css, Box4, FrameLook},
 };
 use frames_core::ShowKind;
+use frames_core::{contrast_ratio, Ink, Theme};
 use frames_core::{ItemId, TextStyle};
 use leptos::{html, prelude::*};
 use uuid::Uuid;
@@ -227,9 +228,45 @@ pub(crate) fn style_of(path: NodePath) -> String {
         .and_then(|l| {
             path.style_key()
                 .and_then(|k| l.styles.get(&k).copied())
-                .map(text_css)
+                .map(|style| field_css(path, style, &l.theme))
         })
         .unwrap_or_default()
+}
+
+/// The CSS of a typed field's style. A chosen colour is used only where it can be read.
+fn field_css(path: NodePath, style: TextStyle, theme: &Theme) -> String {
+    let mut css = text_css(style);
+    if let Some(colour) = theme.ink(style.ink) {
+        if readable(path, theme, style.ink) {
+            css.push_str(&format!("color:{};", crate::stage::css_safe(colour)));
+        }
+    }
+    css
+}
+
+/// Whether a brand colour reads (4.5:1) on every background the text at `path` is drawn on.
+pub fn readable(path: NodePath, theme: &Theme, ink: Ink) -> bool {
+    let Some(colour) = theme.ink(ink) else {
+        return true;
+    };
+    let behind: Vec<&str> = match path {
+        // The welcome loop's words are over its dark pictures.
+        NodePath::Screen(
+            ScreenText::SlideHeadline(_) | ScreenText::SlideCaption(_) | ScreenText::Prompt,
+        ) => vec!["#101114"],
+        // A section's words are on cards and on its own screen.
+        NodePath::ItemField(..) => {
+            let mut on = vec![theme.background.as_str(), theme.surface.as_str()];
+            if !theme.plain_items {
+                on.extend(theme.sequence.iter().map(String::as_str));
+            }
+            on
+        }
+        _ => vec![theme.background.as_str()],
+    };
+    behind
+        .iter()
+        .all(|b| contrast_ratio(colour, b).is_some_and(|r| r >= 4.5))
 }
 
 /// Text with the size, weight and slant it was given.
@@ -319,29 +356,6 @@ pub struct EditCtx {
     pub on_touch_moved: Callback<(Uuid, Box4, Option<frames_core::TouchPin>)>,
     /// Start typing in a free-hand text item.
     pub on_layer_type: Callback<Uuid>,
-    /// Open a free-hand item's menu under this rectangle of the window (`[left, top, bottom]`).
-    pub on_layer_menu: Callback<(Uuid, [f64; 3])>,
-    /// Open a section's menu under this rectangle.
-    pub on_item_menu: Callback<(ItemId, [f64; 3])>,
-}
-
-/// Where the pressed button is on the window: `[left, top, bottom]`.
-pub(crate) fn button_rect(e: &web_sys::MouseEvent) -> [f64; 3] {
-    use leptos::wasm_bindgen::JsCast;
-    e.target()
-        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        .and_then(|t| t.closest("button").ok().flatten())
-        .map_or(
-            [
-                e.client_x().into(),
-                e.client_y().into(),
-                e.client_y().into(),
-            ],
-            |b| {
-                let r = b.get_bounding_client_rect();
-                [r.left(), r.top(), r.bottom()]
-            },
-        )
 }
 
 /// Provided around a preview that sits inside the editor but must not be editable itself.
@@ -375,6 +389,7 @@ pub fn EditText(
     let active = move || ctx.editing.get() == Some(path);
     let stored = style_of(path);
     let scale = use_context::<FrameLook>().map(|l| l.scale);
+    let theme = use_context::<FrameLook>().map(|l| l.theme);
     // While typing, the style chosen so far shows at once. Free-hand text takes it on its box (its
     // size is not relative to anything), other text on the words.
     let free = matches!(path, NodePath::Layer(_));
@@ -386,7 +401,10 @@ pub fn EditText(
         if !active() || free {
             return;
         }
-        let css = text_css(ctx.typing_style.get());
+        let style = ctx.typing_style.get();
+        let css = theme
+            .as_ref()
+            .map_or_else(|| text_css(style), |theme| field_css(path, style, theme));
         if let Some(words) = el.get().and_then(|e| e.first_element_child()) {
             let _ = words.set_attribute("style", &css);
         }

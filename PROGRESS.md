@@ -614,3 +614,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** fixed: headings could not be typed on the canvas (timelines: the card area lay over them; showcases, case
   studies, feedback: never made typeable, though stage B said so). Empty subtitles show a placeholder. Render tests, fmt,
   clippy pass; both web apps built. Not checked on screen.
+- **2026-12-07:** stage C: toolbar by selection (text, shape, line, picture, card, attachment, touchpoint) using brand fonts
+  and colours; one floating bar (Lock, Duplicate, Delete, menu); duplicates removed from the right panel; wall speed moved to
+  Settings. New serde-default fields (TextStyle, line, lock). Core, editor, render tests, fmt, clippy pass; both apps built.
+  API tests not run. Not checked on screen. Next: D after the user's test.

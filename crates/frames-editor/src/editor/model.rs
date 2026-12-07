@@ -492,6 +492,49 @@ pub fn arrange_layer(f: &mut InteractiveFrame, id: Uuid, front: bool) {
     }
 }
 
+/// The free-hand items on the same screen as `id`.
+pub fn layer_beside(f: &mut InteractiveFrame, id: Uuid) -> Option<Vec<LayerItem>> {
+    let (screen, _) = locate(f, id)?;
+    layer_mut(f, screen).map(|list| list.clone())
+}
+
+/// One place forward (over its neighbour) or back.
+pub fn step_layer(f: &mut InteractiveFrame, id: Uuid, forward: bool) {
+    if let Some((s, at)) = locate(f, id) {
+        if let Some(list) = layer_mut(f, s) {
+            let to = if forward { at + 1 } else { at.wrapping_sub(1) };
+            if to < list.len() {
+                list.swap(at, to);
+            }
+        }
+    }
+}
+
+/// Puts an item against an edge or the middle of the screen: `across` and `down` are 0 (start),
+/// 1 (middle) or 2 (end), and `None` leaves that direction alone.
+pub fn align_layer(f: &mut InteractiveFrame, id: Uuid, across: Option<u8>, down: Option<u8>) {
+    change_layer(f, id, |l| {
+        if l.locked {
+            return;
+        }
+        // A touchpoint is placed by its middle and has no size, so it is kept just inside.
+        let to = |at: u8, size: f32| {
+            let edge: f32 = if size == 0.0 { 2.0 } else { 0.0 };
+            match at {
+                0 => edge,
+                1 => (100.0 - size) / 2.0,
+                _ => 100.0 - size - edge,
+            }
+        };
+        if let Some(at) = across {
+            l.x = to(at, l.w);
+        }
+        if let Some(at) = down {
+            l.y = to(at, l.h);
+        }
+    });
+}
+
 /// What a touchpoint can be pinned to on its screen: the free items, the sections of the main
 /// view, and a section's pictures.
 pub fn pin_places(f: &InteractiveFrame, touch: Uuid) -> Vec<(String, String)> {

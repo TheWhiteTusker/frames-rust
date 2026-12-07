@@ -4,6 +4,7 @@
 mod design;
 mod edges;
 mod fields;
+mod floating;
 mod map_dialog;
 mod marker;
 mod model;
@@ -49,6 +50,8 @@ struct CanvasUi {
     typing_style: RwSignal<TextStyle>,
     selected_item: Signal<Option<uuid::Uuid>>,
     add: Callback<LayerItem>,
+    /// Open a section's own screen.
+    open: Callback<uuid::Uuid>,
 }
 
 /// The data type of a picture dragged from the Media panel.
@@ -368,7 +371,12 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     };
     let delete = move |path: NodePath| match path {
         NodePath::Heading | NodePath::Subtitle | NodePath::Screen(_) => {}
-        NodePath::Layer(id) => ed.edit("", |f| model::remove_layer(f, id)),
+        // A locked item stays until it is unlocked.
+        NodePath::Layer(id) => ed.edit("", |f| {
+            if model::find_layer(f, id).is_some_and(|l| !l.locked) {
+                model::remove_layer(f, id);
+            }
+        }),
         NodePath::Attachment(id, n) => {
             ed.edit_detail("", id, |d| {
                 if n < d.attachments.len() {
@@ -693,6 +701,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
         typing_style,
         selected_item: Signal::derive(selected_item),
         add: Callback::new(add_layer),
+        open: Callback::new(open_details),
     };
     // The right panel shows a free-hand item's settings with the same controls as the toolbar.
     provide_context(ui);
@@ -785,12 +794,6 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                 editing.set(None);
             }
             ed.layer.set(id);
-        }),
-        on_layer_menu: Callback::new(move |(id, at): (uuid::Uuid, [f64; 3])| {
-            context.set(Some((at, Pointed::Layer(id))));
-        }),
-        on_item_menu: Callback::new(move |(id, at): (uuid::Uuid, [f64; 3])| {
-            context.set(Some((at, Pointed::Item(id))));
         }),
         on_layer_rect: Callback::new(move |(id, at): (uuid::Uuid, frames_render::Box4)| {
             ed.edit("", |f| {
@@ -897,6 +900,9 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             let nudge = |dx: f32, dy: f32| {
                 ed.edit("nudge", |f| {
                     model::change_layer(f, id, |l| {
+                        if l.locked {
+                            return;
+                        }
                         l.x += dx;
                         l.y += dy;
                         // A pinned touchpoint is placed on its element, so it moves along that.
@@ -1064,6 +1070,17 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     {move || panel.get().map(|p| view! { <rail::RailPanel ed panel=p /> })}
                     <section class="fx-pane fx-pane-preview" aria-label="Canvas">
                         <toolbar::Toolbar ed ui screen=screen_key />
+                        <floating::FloatBar
+                            ed
+                            ui
+                            screen=screen_key
+                            context
+                            on_delete=Callback::new(delete)
+                            on_duplicate=Callback::new(move |path: NodePath| match path {
+                                NodePath::Layer(id) => duplicate_layer(id),
+                                _ => path.item().into_iter().for_each(duplicate),
+                            })
+                        />
                         <div
                             class="fx-preview-stage"
                             // Looked at before the card selects itself: only the picture of a
@@ -1338,46 +1355,41 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                         at + 1 >= count,
                                         Callback::new(move |()| move_by(id, 1)),
                                     )}
-                                    // A guest has no screen of their own.
-                                    {(!ed.frame.with_untracked(model::is_welcome))
-                                        .then(|| row("Open section", false, Callback::new(move |()| open_details(id))))}
-                                    {row("Duplicate (Ctrl+D)", false, Callback::new(move |()| duplicate(id)))}
-                                    {row(
-                                        "Delete (Del)",
-                                        false,
-                                        Callback::new(move |()| delete(NodePath::Item(id))),
-                                    )}
-                                    {paste()}
                                 }
                                     .into_any()
                             }
                             Pointed::Layer(id) => {
+                                let locked = ed.frame.with_untracked(|f| {
+                                    model::find_layer(f, id).is_some_and(|l| l.locked)
+                                });
+                                let step = move |words: &'static str, forward: bool| {
+                                    row(
+                                        words,
+                                        false,
+                                        Callback::new(move |()| {
+                                            ed.edit("", |f| model::step_layer(f, id, forward))
+                                        }),
+                                    )
+                                };
+                                let align = move |words: &'static str, across: Option<u8>, down: Option<u8>| {
+                                    row(
+                                        words,
+                                        locked,
+                                        Callback::new(move |()| {
+                                            ed.edit("", |f| model::align_layer(f, id, across, down))
+                                        }),
+                                    )
+                                };
                                 view! {
-                                    {row(
-                                        "Bring to front (Ctrl+])",
-                                        false,
-                                        Callback::new(move |()| {
-                                            ed.edit("", |f| model::arrange_layer(f, id, true))
-                                        }),
-                                    )}
-                                    {row(
-                                        "Send to back (Ctrl+[)",
-                                        false,
-                                        Callback::new(move |()| {
-                                            ed.edit("", |f| model::arrange_layer(f, id, false))
-                                        }),
-                                    )}
-                                    {row("Copy (Ctrl+C)", false, Callback::new(move |()| copy_layer(id)))}
-                                    {paste()}
-                                    {row("Duplicate (Ctrl+D)", false, Callback::new(move |()| duplicate_layer(id)))}
-                                    {row(
-                                        "Delete (Del)",
-                                        false,
-                                        Callback::new(move |()| {
-                                            ed.edit("", |f| model::remove_layer(f, id));
-                                            ed.layer.set(None);
-                                        }),
-                                    )}
+                                    {step("Bring forward", true)}
+                                    {step("Send back", false)}
+                                    <p class="fx-menu-head">"Align to page"</p>
+                                    {align("Left", Some(0), None)}
+                                    {align("Centre", Some(1), None)}
+                                    {align("Right", Some(2), None)}
+                                    {align("Top", None, Some(0))}
+                                    {align("Middle", None, Some(1))}
+                                    {align("Bottom", None, Some(2))}
                                 }
                                     .into_any()
                             }

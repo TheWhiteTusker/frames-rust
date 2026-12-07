@@ -21,7 +21,6 @@ use uuid::Uuid;
 pub fn Props(ed: Editor) -> impl IntoView {
     // Rebuilt only when the selection changes; the fields inside read the frame reactively.
     let sel = Memo::new(move |_| ed.valid_sel());
-    let ui = use_context::<super::CanvasUi>();
     let free = Memo::new(move |_| {
         let id = ed.layer.get()?;
         ed.frame.with(|f| {
@@ -53,7 +52,6 @@ pub fn Props(ed: Editor) -> impl IntoView {
             }
         })
     };
-    let cover = Memo::new(move |_| ed.cover_picked.get());
     let panel = move || match sel.get() {
         _ if free.get().is_some() => free
             .get()
@@ -61,14 +59,13 @@ pub fn Props(ed: Editor) -> impl IntoView {
                 view! {
                     <h2 class="fx-props-title">{kind}</h2>
                     <div class="fx-layer-settings">
-                        {ui.map(|ui| super::toolbar::layer_settings(ed, ui, id))}
+                        {super::toolbar::layer_settings(ed, id)}
                     </div>
                 }
             })
             .into_any(),
         Sel::Welcome => view! { <WelcomeProps ed /> }.into_any(),
         Sel::Main => view! { <MainProps ed /> }.into_any(),
-        Sel::Item(id) if cover.get() => view! { <CoverProps ed id /> }.into_any(),
         Sel::Item(id) => match ed.frame.with_untracked(|f| f.showcase.kind) {
             ShowKind::Products => view! { <ItemProps ed id /> }.into_any(),
             ShowKind::CaseStudies => view! { <CaseProps ed id /> }.into_any(),
@@ -136,33 +133,6 @@ fn MediaProps(ed: Editor, id: Uuid, i: usize) -> impl IntoView {
             "Back to the section"
         </crate::ui::Button>
         <Pictures ed id />
-    }
-}
-
-/// The settings of a showcase card's own picture.
-#[component]
-fn CoverProps(ed: Editor, id: Uuid) -> impl IntoView {
-    let ui = use_context::<super::CanvasUi>();
-    view! {
-        <h2 class="fx-props-title">"Picture"</h2>
-        <crate::ui::Button on:click=move |_| ed.select(Sel::Item(id))>
-            "Back to the section"
-        </crate::ui::Button>
-        <crate::ui::Button on:click=move |_| {
-            if let Some(ui) = ui {
-                ui.picking.set(Some((id, super::PickFor::Cover)));
-            }
-        }>"Change"</crate::ui::Button>
-        <crate::ui::Button
-            attr:title="Turn 90° clockwise"
-            on:click=move |_| ed.edit("", |f| model::turn_cover(f, id, 90))
-        >
-            "Rotate ↻"
-        </crate::ui::Button>
-        <crate::ui::Button on:click=move |_| {
-            ed.select(Sel::Item(id));
-            ed.edit("", |f| model::remove_cover(f, id));
-        }>"Remove"</crate::ui::Button>
     }
 }
 
@@ -561,6 +531,31 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
         ("auto_play".to_string(), "Auto-play".to_string()),
         ("remote".to_string(), "Remote".to_string()),
     ];
+    let wall = ed.frame.with_untracked(|f| f.showcase.kind) == ShowKind::Feedback;
+    let speed = wall.then(|| {
+        view! {
+            <Pick
+                label="Speed of the cards"
+                value=Signal::derive(move || {
+                    match ed.frame.with(|f| f.wall.speed) {
+                        frames_core::WallSpeed::Slow => "slow",
+                        frames_core::WallSpeed::Medium => "medium",
+                    }
+                    .to_string()
+                })
+                options=vec![("slow".into(), "Slow".into()), ("medium".into(), "Medium".into())]
+                on_set=Callback::new(move |v: String| {
+                    ed.edit("", |f| {
+                        f.wall.speed = if v == "slow" {
+                            frames_core::WallSpeed::Slow
+                        } else {
+                            frames_core::WallSpeed::Medium
+                        }
+                    })
+                })
+            />
+        }
+    });
     let mode_value = Signal::derive(move || {
         match ed.frame.with(|f| f.interaction) {
             Interaction::Touch => "touch",
@@ -571,6 +566,7 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
     });
     view! {
         <div class="fx-props-group">
+            {speed}
             <Pick
                 label="How it is used"
                 value=mode_value
@@ -1409,7 +1405,6 @@ fn Viewer(
 #[component]
 fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
     let preview = use_context::<Preview>();
-    let ui = use_context::<super::CanvasUi>();
     let show_it = use_context::<super::tree::ShowAttachment>();
     // The picture of this section that is selected.
     let open = Memo::new(move |_| match ed.valid_sel() {
@@ -1567,26 +1562,10 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
             }
         });
         let map = matches!(kind, Thumb::Media { map: true, .. });
-        let change = move |_| {
-            if map {
-                mapping.set(Some(Some(i)));
-            } else if let Some(ui) = ui {
-                ui.picking.set(Some((id, super::PickFor::Replace(i))));
-            }
-        };
-        let rotate = (!map).then(|| {
+        let edit_map = map.then(|| {
             view! {
-                <crate::ui::Button
-                    attr:title="Turn 90° clockwise"
-                    on:click=move |_| {
-                        ed.edit_detail("", id, |d| {
-                            if let Some(m) = d.media.get_mut(i) {
-                                m.rotate = (m.rotate + 90) % 360;
-                            }
-                        })
-                    }
-                >
-                    "Rotate ↻"
+                <crate::ui::Button on:click=move |_| mapping.set(Some(Some(i)))>
+                    "Edit map"
                 </crate::ui::Button>
             }
         });
@@ -1594,20 +1573,7 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
             <div class="fx-list-row">
                 {words_fields(ed, id, i)}
                 {voice}
-                <crate::ui::Button on:click=change>"Change"</crate::ui::Button>
-                {rotate}
-                <crate::ui::Button
-                    on:click=move |_| {
-                        ed.select(Sel::Item(id));
-                        ed.edit_detail("", id, |d| {
-                            if i < d.media.len() {
-                                d.media.remove(i);
-                            }
-                        })
-                    }
-                >
-                    "Remove"
-                </crate::ui::Button>
+                {edit_map}
             </div>
         })
     };
@@ -1705,7 +1671,11 @@ fn ShowcaseFields(ed: Editor, id: Uuid) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
+    let grid = Memo::new(move |_| ed.frame.with(|f| f.showcase.style == ShowcaseStyle::Grid));
     let boxes = move || {
+        if grid.get() {
+            return None;
+        }
         let all = filters.get();
         (!all.is_empty()).then(|| {
             let rows = all
@@ -1752,20 +1722,7 @@ fn ShowcaseFields(ed: Editor, id: Uuid) -> impl IntoView {
         }
         .to_string()
     });
-    // A card that has a picture is changed by clicking the picture itself.
-    let ui = use_context::<super::CanvasUi>();
-    let bare = Memo::new(move |_| ed.frame.with(|f| model::cover(f, id).is_none()));
-    let add_picture = move || {
-        ui.filter(|_| bare.get()).map(|ui| {
-            view! {
-                <crate::ui::Button on:click=move |_| ui.picking.set(Some((id, super::PickFor::Cover)))>
-                    "Choose card picture"
-                </crate::ui::Button>
-            }
-        })
-    };
     view! {
-        {add_picture}
         <Text
             label="Short line"
             value=line
@@ -1929,23 +1886,6 @@ fn SectionExtras(ed: Editor, id: Uuid) -> impl IntoView {
     }
 }
 
-/// A timeline section's marker, chosen from a list beside the button.
-#[component]
-fn MarkerButton(id: Uuid) -> impl IntoView {
-    use_context::<super::CanvasUi>().map(|ui| {
-        view! {
-            <crate::ui::Button
-                attr:aria-haspopup="dialog"
-                on:click=move |e: leptos::ev::MouseEvent| {
-                    ui.marking.set(Some((id, e.client_x().into(), e.client_y().into())))
-                }
-            >
-                "Marker ▾"
-            </crate::ui::Button>
-        }
-    })
-}
-
 /// The body of a section. A folder shows it in two places, so it is typed in two boxes.
 #[component]
 fn BodyFields(ed: Editor, id: Uuid) -> impl IntoView {
@@ -2039,7 +1979,6 @@ fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
         <div class="fx-props-group">
             {if timeline {
                 view! {
-                    <MarkerButton id />
                     {label_field(ed, id)}
                     {title()}
                     <Text
@@ -2119,18 +2058,6 @@ fn AttachProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
         </crate::ui::Button>
         {words}
         {body}
-        <crate::ui::Button danger=true
-            on:click=move |_| {
-                ed.edit_detail("", id, |d| {
-                    if n < d.attachments.len() {
-                        d.attachments.remove(n);
-                    }
-                });
-                ed.select(Sel::Item(id));
-            }
-        >
-            "Remove this attachment"
-        </crate::ui::Button>
     }
 }
 

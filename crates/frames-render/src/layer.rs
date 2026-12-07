@@ -10,8 +10,8 @@ use crate::{
     touch::{pin_at, spot, TouchMark, TouchPopup},
 };
 use frames_core::{
-    number_among, touches, Align, ContentScale, LayerItem, LayerKind, LayerShape, TextSize,
-    TextStyle, Theme, TouchPin,
+    number_among, touches, Align, ContentScale, FontRole, LayerItem, LayerKind, LayerShape,
+    TextSize, TextStyle, Theme, TouchPin,
 };
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -56,7 +56,30 @@ pub(crate) fn text_css(style: TextStyle) -> String {
     if style.italic {
         css.push_str("font-style:italic;");
     }
+    css.push_str(font_css(style.font));
+    if let Some(em) = style.spacing.em() {
+        css.push_str(&format!("letter-spacing:{em}em;"));
+    }
+    if let Some(align) = style.align {
+        css.push_str(&format!("display:block;text-align:{};", align_css(align)));
+    }
     css
+}
+
+fn font_css(font: FontRole) -> &'static str {
+    match font {
+        FontRole::Auto => "",
+        FontRole::Heading => "font-family:var(--font-heading);",
+        FontRole::Body => "font-family:var(--font-body);",
+    }
+}
+
+fn align_css(align: Align) -> &'static str {
+    match align {
+        Align::Left => "left",
+        Align::Center => "center",
+        Align::Right => "right",
+    }
 }
 
 /// The size, face, weight and slant of free-hand text in a style.
@@ -67,10 +90,23 @@ pub(crate) fn layer_css(style: TextStyle, scale: &ContentScale) -> String {
         TextSize::L => (scale.heading, "var(--font-heading)"),
     };
     let bold = style.bold.unwrap_or(style.size == TextSize::L);
+    let spacing = style
+        .spacing
+        .em()
+        .map_or_else(String::new, |em| format!("letter-spacing:{em}em;"));
     format!(
-        "font-size:{size:.1}px;font-family:{family};font-weight:{};font-style:{};",
+        "font-size:{size:.1}px;font-family:{family};font-weight:{};font-style:{};{}{spacing}",
         if bold { 700 } else { 400 },
         if style.italic { "italic" } else { "normal" },
+        font_css(style.font),
+    )
+}
+
+/// The colour behind a free-hand item, for choosing one that can be read on it.
+pub fn layer_behind(items: &[LayerItem], id: Uuid, theme: &Theme) -> String {
+    items.iter().position(|i| i.id == id).map_or_else(
+        || theme.background.clone(),
+        |at| behind(items, at, theme, &theme.background),
     )
 }
 
@@ -173,11 +209,7 @@ fn content(
             align,
             ink,
         } => {
-            let align = match align {
-                Align::Left => "left",
-                Align::Center => "center",
-                Align::Right => "right",
-            };
+            let align = align_css(*align);
             let css = format!(
                 "{}text-align:{align};color:{}",
                 layer_css(*style, &look.scale),
@@ -237,18 +269,42 @@ fn content(
                 }
                 .into_any(),
                 LayerShape::Line => {
-                    let thick = 6.0 * look.scale.unit;
+                    let thick = [6.0, 3.0, 12.0][usize::from(item.weight.min(2))] * look.scale.unit;
                     // Taller than wide on the screen: an upright line.
                     let upright = f64::from(item.h) * f64::from(height)
                         > f64::from(item.w) * f64::from(width);
-                    let size = if upright {
-                        format!("width:{thick:.1}px;height:100%")
+                    let along = if upright { "180deg" } else { "90deg" };
+                    let paint = if item.dashed {
+                        format!(
+                            "repeating-linear-gradient({along},{fill} 0 {:.1}px,transparent {:.1}px {:.1}px)",
+                            thick * 3.0, thick * 3.0, thick * 5.0,
+                        )
                     } else {
-                        format!("width:100%;height:{thick:.1}px")
+                        fill.clone()
+                    };
+                    let size = if upright {
+                        format!("width:{thick:.1}px")
+                    } else {
+                        format!("height:{thick:.1}px")
+                    };
+                    let head = |start: bool| {
+                        let points = match (upright, start) {
+                            (false, true) => "0 50%,100% 0,100% 100%",
+                            (false, false) => "100% 50%,0 0,0 100%",
+                            (true, true) => "50% 0,100% 100%,0 100%",
+                            (true, false) => "50% 100%,0 0,100% 0",
+                        };
+                        let side = thick * 4.0;
+                        let wanted = item.arrows & if start { 1 } else { 2 } != 0;
+                        wanted.then(|| view! {
+                            <span style=format!("flex:0 0 {side:.1}px;width:{side:.1}px;height:{side:.1}px;background:{fill};clip-path:polygon({points})")></span>
+                        })
                     };
                     view! {
-                        <div class="ly-line">
-                            <div style=format!("{size};background:{fill};border-radius:{thick:.1}px")></div>
+                        <div class="ly-line" class:ly-upright=upright>
+                            {head(true)}
+                            <div style=format!("flex:1;align-self:center;{size};background:{paint};border-radius:{thick:.1}px")></div>
+                            {head(false)}
                         </div>
                     }
                     .into_any()
@@ -339,6 +395,14 @@ pub(crate) fn Layer(
         }
     }
 
+    // Locked items can be picked, but not dragged or resized.
+    let locked = StoredValue::new(
+        items
+            .iter()
+            .filter(|i| i.locked)
+            .map(|i| i.id)
+            .collect::<Vec<_>>(),
+    );
     let begin =
         move |e: &web_sys::PointerEvent, id: Uuid, at: Box4, corner: Option<(bool, bool)>| {
             let Some(ctx) = edit else { return };
@@ -373,6 +437,9 @@ pub(crate) fn Layer(
         let Some(mut d) = drag.get_untracked() else {
             return;
         };
+        if locked.with_value(|l| l.contains(&d.id)) {
+            return;
+        }
         let (px, py) = (e.client_x() - d.from.0, e.client_y() - d.from.1);
         if !d.moved && px.abs() < 4 && py.abs() < 4 {
             return;
@@ -502,7 +569,7 @@ pub(crate) fn Layer(
                     .unwrap_or(at)
             };
             let selected = move || edit.is_some_and(|c| c.layer.get() == Some(id));
-            let handles = edit.filter(|_| !is_touch).map(|_| {
+            let handles = edit.filter(|_| !is_touch && !item.locked).map(|_| {
                 move || {
                     selected().then(|| {
                         [
@@ -521,36 +588,6 @@ pub(crate) fn Layer(
                             }
                         })
                         .collect_view()
-                    })
-                }
-            });
-            // The small bar beside the selected item.
-            let tools = edit.map(|ctx| {
-                move || {
-                    (selected() && ctx.editing.get() != Some(NodePath::Layer(id))).then(|| {
-                        view! {
-                            <div
-                                class="tl2-toolbar ly-bar"
-                                class:ly-below=move || { now()[1] < 14.0 }
-                                role="toolbar"
-                                aria-label="Item"
-                                on:pointerdown=|e| e.stop_propagation()
-                                on:click=|e| e.stop_propagation()
-                            >
-                                <button type="button" title="Duplicate (Ctrl+D)" aria-label="Duplicate"
-                                    on:click=move |_| ctx.on_duplicate.run(NodePath::Layer(id))>
-                                    "⧉"
-                                </button>
-                                <button type="button" title="Delete (Del)" aria-label="Delete"
-                                    on:click=move |_| ctx.on_delete.run(NodePath::Layer(id))>
-                                    "🗑"
-                                </button>
-                                <button type="button" title="More" aria-label="More" aria-haspopup="menu"
-                                    on:click=move |e| ctx.on_layer_menu.run((id, crate::edit::button_rect(&e)))>
-                                    "⋯"
-                                </button>
-                            </div>
-                        }
                     })
                 }
             });
@@ -573,7 +610,6 @@ pub(crate) fn Layer(
                 >
                     {inner}
                     {handles}
-                    {tools}
                 </div>
             }
         })
@@ -628,6 +664,7 @@ pub const CSS: &str = r#"
   border:3px dashed var(--muted);color:inherit;font-size:var(--fs-text)}
 .ly-shape{width:100%;height:100%}
 .ly-line{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.ly-upright{flex-direction:column}
 .ly-handle{position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;border:4px solid var(--accent);z-index:2}
 .ly-nw{left:-12px;top:-12px;cursor:nwse-resize}
 .ly-ne{right:-12px;top:-12px;cursor:nesw-resize}
@@ -640,8 +677,6 @@ pub const CSS: &str = r#"
 .ly:has(.ly-touch){z-index:300}
 .ly-touch{pointer-events:auto;border-radius:50%}
 .stage .tp-btn{display:flex;padding:0;border:0;background:none;min-width:0;min-height:0;cursor:pointer;border-radius:50%}
-.ly-bar.tl2-toolbar{top:auto;bottom:calc(100% + 18px);width:max-content}
-.ly-bar.tl2-toolbar.ly-below{bottom:auto;top:calc(100% + 18px)}
 .ly-guide{position:absolute;background:var(--accent);pointer-events:none}
 .ly-guide-x{top:0;bottom:0;width:3px;margin-left:-1.5px}
 .ly-guide-y{left:0;right:0;height:3px;margin-top:-1.5px}
@@ -701,6 +736,7 @@ mod tests {
             size: TextSize::L,
             bold: Some(false),
             italic: true,
+            ..TextStyle::default()
         };
         assert_eq!(
             text_css(style),

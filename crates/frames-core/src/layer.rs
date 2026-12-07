@@ -28,6 +28,39 @@ impl TextSize {
     }
 }
 
+/// One of the brand's two fonts; `Auto` keeps the one the text has by itself.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FontRole {
+    #[default]
+    Auto,
+    Heading,
+    Body,
+}
+
+/// The room between letters.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Spacing {
+    Tight,
+    #[default]
+    Normal,
+    Wide,
+    Wider,
+}
+
+impl Spacing {
+    /// In ems; `None` keeps what the text has by itself.
+    pub fn em(self) -> Option<f64> {
+        match self {
+            Spacing::Tight => Some(-0.02),
+            Spacing::Normal => None,
+            Spacing::Wide => Some(0.06),
+            Spacing::Wider => Some(0.14),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(default)]
 pub struct TextStyle {
@@ -36,6 +69,12 @@ pub struct TextStyle {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
     pub italic: bool,
+    pub font: FontRole,
+    pub spacing: Spacing,
+    /// For typed fields. Free-hand text keeps its colour and alignment beside its words.
+    pub ink: Ink,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
 }
 
 /// A colour of the brand's look.
@@ -113,6 +152,17 @@ pub struct LayerItem {
     /// A rectangle's corner radius; the brand's when not set.
     #[serde(default)]
     pub radius: Option<u16>,
+    /// A line's weight: 0 medium, 1 thin, 2 thick.
+    #[serde(default)]
+    pub weight: u8,
+    #[serde(default)]
+    pub dashed: bool,
+    /// A line's arrow ends: bit 1 at its start, bit 2 at its end.
+    #[serde(default)]
+    pub arrows: u8,
+    /// Cannot be moved, resized or deleted until unlocked.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 impl LayerItem {
@@ -141,6 +191,10 @@ impl LayerItem {
             border: 0,
             border_ink: Ink::default(),
             radius: None,
+            weight: 0,
+            dashed: false,
+            arrows: 0,
+            locked: false,
         }
     }
 

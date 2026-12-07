@@ -64,6 +64,9 @@ pub fn TouchSettings(
     /// The frame's width and height, for the maps drawn for it.
     size: (u32, u32),
     kinds: RwSignal<MediaKinds>,
+    /// Style, size, colour and "Show label" too; an editor with them on its toolbar leaves them out.
+    #[prop(default = true)]
+    look: bool,
 ) -> impl IntoView {
     let change = move |key: &'static str, f: &dyn Fn(&mut Touch)| {
         if let Some(mut t) = value.get_untracked() {
@@ -315,32 +318,36 @@ pub fn TouchSettings(
                 on_set=Callback::new(move |v: String| change("touch_label", &|t| t.label = v.clone()))
             />
             {counter(label, LABEL_MAX)}
-            <Check
-                label="Show label"
-                checked=Signal::derive(move || now().show_label)
-                on_set=Callback::new(move |on| change("", &|t| t.show_label = on))
-            />
+            {look.then(|| view! {
+                <Check
+                    label="Show label"
+                    checked=Signal::derive(move || now().show_label)
+                    on_set=Callback::new(move |on| change("", &|t| t.show_label = on))
+                />
+            })}
         </div>
-        <h3 class="fx-props-sub">"Look"</h3>
-        <div class="fx-props-group">
-            <Pick
-                label="Style"
-                value=Signal::derive(move || {
-                    STYLES.iter().find(|s| s.2 == style.get()).map_or("dot", |s| s.0).to_string()
-                })
-                options=STYLES.iter().map(|s| (s.0.to_string(), s.1.to_string())).collect()
-                on_set=Callback::new(move |v: String| {
-                    if let Some(s) = STYLES.iter().find(|s| s.0 == v) {
-                        change("", &|t| t.style = s.2);
-                    }
-                })
-            />
-            {icons}
-            <span class="fx-label-text">"Colour"</span>
-            <div class="fx-inks">{colours}</div>
-            <span class="fx-label-text">"Size"</span>
-            <span class="fx-seg" role="group" aria-label="Size">{sizes}</span>
-        </div>
+        {look.then(|| view! {
+            <h3 class="fx-props-sub">"Look"</h3>
+            <div class="fx-props-group">
+                <Pick
+                    label="Style"
+                    value=Signal::derive(move || {
+                        STYLES.iter().find(|s| s.2 == style.get()).map_or("dot", |s| s.0).to_string()
+                    })
+                    options=STYLES.iter().map(|s| (s.0.to_string(), s.1.to_string())).collect()
+                    on_set=Callback::new(move |v: String| {
+                        if let Some(s) = STYLES.iter().find(|s| s.0 == v) {
+                            change("", &|t| t.style = s.2);
+                        }
+                    })
+                />
+                {icons}
+                <span class="fx-label-text">"Colour"</span>
+                <div class="fx-inks">{colours}</div>
+                <span class="fx-label-text">"Size"</span>
+                <span class="fx-seg" role="group" aria-label="Size">{sizes}</span>
+            </div>
+        })}
         <div class="fx-props-group">{pin}</div>
         {picker}
         {map_dialog}

@@ -173,7 +173,14 @@ fn Floating(
                 (None, Some(anchor)) => place(&el, &anchor.get_bounding_client_rect()),
                 (None, None) => return,
             }
-            focus_first_in(&el);
+            // While text is being typed the cursor stays in it, or opening a list from the
+            // toolbar would end the typing.
+            let typing = document()
+                .active_element()
+                .is_some_and(|a| a.has_attribute("contenteditable"));
+            if !typing {
+                focus_first_in(&el);
+            }
         });
     });
     view! {
