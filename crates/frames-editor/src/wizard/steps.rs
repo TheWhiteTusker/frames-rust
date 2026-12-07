@@ -213,6 +213,13 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
     };
     view! {
         <div class="fx-choice-grid fx-choice-big">
+            <Choice selected=chosen(MainType::Showcase, ShowKind::Welcome) on_select=pick(MainType::Showcase, ShowKind::Welcome)>
+                <span class="fx-choice-text">
+                    <strong>"Welcome screens"</strong>
+                    <span>"One screen that greets your guests."</span>
+                    <small>"Up to six names, with their company."</small>
+                </span>
+            </Choice>
             <Choice selected=chosen(MainType::Timeline, ShowKind::Products) on_select=pick(MainType::Timeline, ShowKind::Products)>
                 <span class="fx-choice-text">
                     <strong>"Timeline"</strong>
@@ -239,13 +246,6 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
                     <strong>"Feedback"</strong>
                     <span>"A moving wall of what people said."</span>
                     <small>"With a QR code to add their own."</small>
-                </span>
-            </Choice>
-            <Choice selected=chosen(MainType::Showcase, ShowKind::Welcome) on_select=pick(MainType::Showcase, ShowKind::Welcome)>
-                <span class="fx-choice-text">
-                    <strong>"Welcome screens"</strong>
-                    <span>"One screen that greets your guests."</span>
-                    <small>"Up to six names, with their company."</small>
                 </span>
             </Choice>
         </div>

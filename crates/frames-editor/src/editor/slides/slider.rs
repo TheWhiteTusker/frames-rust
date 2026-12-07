@@ -1,7 +1,7 @@
 //! The media slider (its panel and toolbar), maps, and touchpoints on any picture, video or map:
 //! a slider's item or one placed on a slide. The right panel also holds the media library.
 
-use super::frame;
+use super::{case_panel, frame};
 use super::{
     tools::{choice, swatches},
     Pick, State,
@@ -500,6 +500,7 @@ pub(super) fn tools(state: State, slider: Uuid) -> AnyView {
 enum Panel {
     Library(Pick),
     Frame(frame::Side),
+    Case(Uuid),
     Touch(Uuid, Uuid),
     Slider(Uuid),
 }
@@ -780,7 +781,7 @@ fn touch_panel(
     }
 }
 
-/// The right panel: shown only for the library, a slider or a touchpoint.
+/// The right panel: shown only for the library, a case study, a slider or a touchpoint.
 pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView {
     let which = Memo::new(move |_| {
         if let Some(pick) = state.picking.get() {
@@ -788,6 +789,9 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
         }
         if let Some(side) = state.side.get() {
             return Some(Panel::Frame(side));
+        }
+        if let Some(card) = case_panel::selected(state) {
+            return Some(Panel::Case(card));
         }
         let sel = state.sel.get();
         let [id] = sel.as_slice() else { return None };
@@ -805,6 +809,7 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
         which.get().map(|panel| match panel {
             Panel::Library(pick) => library(state, pick, kinds).into_any(),
             Panel::Frame(side) => frame::side_panel(state, side),
+            Panel::Case(card) => case_panel::panel(state, card, kinds).into_any(),
             Panel::Touch(slider, touch) => touch_panel(state, slider, touch, kinds).into_any(),
             Panel::Slider(slider) => items_panel(state, slider, kinds).into_any(),
         })

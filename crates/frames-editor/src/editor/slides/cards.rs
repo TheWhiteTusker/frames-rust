@@ -545,8 +545,11 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
             std::time::Duration::ZERO,
         );
     };
-    // A long list is one drop-down.
-    let typed = if fields.len() > 5 {
+    // A case study's words and pictures are in its panel. Elsewhere a long list is one drop-down.
+    let cases = kind == ShowKind::CaseStudies;
+    let typed = if cases {
+        ().into_any()
+    } else if fields.len() > 5 {
         let mut options = vec![(0, "Choose…")];
         options.extend(fields.iter().enumerate().map(|(i, f)| (i + 1, f.0)));
         choice("Type in", options, 0, move |n: usize| {
@@ -563,7 +566,7 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
             .into_any()
     };
     // What an open card shows beside its words.
-    let media = card.open.as_ref().filter(|_| open).map(|d| {
+    let media = card.open.as_ref().filter(|_| open && !cases).map(|d| {
         let some = !d.media.is_empty();
         view! {
             {button("+ Picture or video", move || state.picking.set(Some(Pick::CasePicture(id))))}

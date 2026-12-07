@@ -4,6 +4,7 @@
 
 mod canvas;
 mod cards;
+mod case_panel;
 mod frame;
 mod measure;
 mod slider;

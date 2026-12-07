@@ -686,3 +686,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** wizard: Back top left, Next top right (stays while scrolling). Timeline markers: "Change icon" (or a click on the
   selected card's marker) opens the box of drawn icons, with Label and Picture choices. Editor tests, fmt, clippy (wasm) pass; editor
   built. Not seen on screen.
+- **2026-12-07:** new editor: clicking a case study opens a right panel (list of cases, add/duplicate/delete, pictures and videos, all
+  words); words and pictures left the toolbar (CLAUDE.md panel rule updated). Wizard layouts: Welcome screens first. Editor tests,
+  fmt, clippy (wasm) pass; editor built. Not seen on screen.
