@@ -743,7 +743,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 <div class="fx-menu-wrap">
                     <button
                         type="button"
-                        class="sd-menu"
+                        class="fx-btn fx-btn-sm sd-menu"
                         aria-haspopup="menu"
                         on:click=move |_| {
                             menu.update(|m| *m = if *m == Some(id) { None } else { Some(id) })
@@ -859,16 +859,20 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
     let selection_menu = move || {
         state.context.get().map(|at| {
             let close = Callback::new(move |()| state.context.set(None));
-            let shut = RwSignal::new(None::<&'static str>);
+            // A chosen row clears this, which closes the menu.
+            let shut = RwSignal::new(Some("selection"));
+            Effect::new(move |_| {
+                if shut.get().is_none() {
+                    state.context.set(None);
+                }
+            });
             view! {
                 <ui::Menu on_close=close at>
-                    <div on:click=move |_| state.context.set(None)>
-                        {clipboard_rows(state, shut)}
-                        {order_rows(state, shut)}
-                        {act(shut, "Link (Ctrl+K)", state.linkable().is_some(), move || {
-                            state.open_links()
-                        })}
-                    </div>
+                    {clipboard_rows(state, shut)}
+                    {order_rows(state, shut)}
+                    {act(shut, "Link (Ctrl+K)", state.linkable().is_some(), move || {
+                        state.open_links()
+                    })}
                 </ui::Menu>
             }
         })
@@ -913,7 +917,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         .into_iter()
         .map(|(words, to)| {
             view! {
-                <button type="button" class:on=move || zoom.get() == to on:click=move |_| zoom.set(to)>
+                <button type="button" class="fx-btn fx-btn-sm" class:on=move || zoom.get() == to on:click=move |_| zoom.set(to)>
                     {words}
                 </button>
             }
@@ -972,7 +976,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 <aside class="sd-list" class:narrow=move || narrow.get() aria-label="Slides">
                     <button
                         type="button"
-                        class="sd-fold"
+                        class="fx-btn fx-btn-sm sd-fold"
                         title=move || if narrow.get() { "Show slides" } else { "Hide slides" }
                         on:click=move |_| {
                             narrow.update(|n| *n = !*n);
@@ -983,7 +987,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                         {move || if narrow.get() { "»" } else { "«" }}
                     </button>
                     <div class="sd-slides">{list}</div>
-                    <button type="button" class="sd-add" title="New slide" on:click=move |_| state.add()>
+                    <button type="button" class="fx-btn fx-btn-sm sd-add" title="New slide" on:click=move |_| state.add()>
                         "+"
                     </button>
                 </aside>

@@ -42,7 +42,7 @@ fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
     view! {
         <label class="sd-tool">
             {label}
-            <select on:change=move |e| {
+            <select class="fx-input fx-select" on:change=move |e| {
                 if let Some((value, _)) = event_target_value(&e)
                     .parse::<usize>()
                     .ok()
@@ -57,7 +57,7 @@ fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
 
 fn toggle(words: &'static str, on: bool, run: impl Fn() + 'static) -> impl IntoView {
     view! {
-        <button type="button" class="sd-tool" class:on=on aria-pressed=on.to_string() on:click=move |_| run()>
+        <button type="button" class="fx-btn fx-btn-sm" class:on=on aria-pressed=on.to_string() on:click=move |_| run()>
             {words}
         </button>
     }
@@ -164,12 +164,12 @@ fn text_tools(state: State, e: &SlideElement, style: TextStyle) -> impl IntoView
 fn picture_tools(state: State, e: &SlideElement) -> impl IntoView {
     let (id, turned) = (e.id, e.rotate);
     view! {
-        <button type="button" class="sd-tool" on:click=move |_| state.picking.set(Some(Pick::Replace(id)))>
+        <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.picking.set(Some(Pick::Replace(id)))>
             "Replace"
         </button>
         <button
             type="button"
-            class="sd-tool"
+            class="fx-btn fx-btn-sm"
             title="Turn a quarter"
             on:click=move |_| change(state, id, |e| e.rotate = (turned + 90) % 360)
         >
@@ -267,7 +267,7 @@ fn link_tool(state: State, e: &SlideElement) -> impl IntoView {
         <div class="fx-menu-wrap">
             <button
                 type="button"
-                class="sd-tool"
+                class="fx-btn fx-btn-sm"
                 class:on=now.is_some()
                 title="Link (Ctrl+K)"
                 aria-haspopup="menu"
@@ -305,7 +305,7 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="sd-tool"
+                            class="fx-btn fx-btn-sm"
                             on:click=move |_| state.on_slide(|s| s.background = None)
                         >
                             "Remove background"
@@ -315,7 +315,7 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
                 return view! {
                     <button
                         type="button"
-                        class="sd-tool"
+                        class="fx-btn fx-btn-sm"
                         on:click=move |_| state.picking.set(Some(Pick::Background))
                     >
                         "Background picture"

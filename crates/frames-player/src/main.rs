@@ -29,7 +29,6 @@ enum Load {
     /// A frame converted to slides and played as slides. Nothing is saved.
     Slides {
         deck: Box<Deck>,
-        notes: Vec<String>,
         name: String,
         kinds: HashMap<MediaId, String>,
     },
@@ -90,7 +89,6 @@ async fn load(slug: &str) -> Result<Load, String> {
         let t = trial(slug).ok_or_else(|| "Nothing to preview.".to_string())?;
         return Ok(Load::Slides {
             deck: Box::new(t.deck),
-            notes: Vec::new(),
             name: t.name,
             kinds: media_types().await,
         });
@@ -142,10 +140,9 @@ async fn load(slug: &str) -> Result<Load, String> {
     let frame = frame.ok_or_else(|| "Unreadable frame".to_string())?;
     if let Some(original) = original {
         let video = |id| kinds.get(&id).is_some_and(|m| m.starts_with("video/"));
-        let (deck, notes) = Deck::from_frame(&frame, original, &video)?;
+        let (deck, _) = Deck::from_frame(&frame, original, &video)?;
         return Ok(Load::Slides {
             deck: Box::new(deck),
-            notes,
             name: play.name,
             kinds,
         });
@@ -186,13 +183,8 @@ fn App() -> impl IntoView {
             view! { <DesignPlayer frame=*frame kinds=MediaKinds(std::sync::Arc::new(kinds)) /> }
                 .into_any()
         }
-        Load::Slides {
-            deck,
-            notes,
-            name,
-            kinds,
-        } => view! {
-            <DeckPlayer deck=*deck notes title=name kinds=MediaKinds(std::sync::Arc::new(kinds)) />
+        Load::Slides { deck, name, kinds } => view! {
+            <DeckPlayer deck=*deck title=name kinds=MediaKinds(std::sync::Arc::new(kinds)) />
         }
         .into_any(),
         Load::Ready { name, frame, kinds } => {

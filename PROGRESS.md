@@ -641,3 +641,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   elements. Core, render, editor tests, fmt, clippy pass; both apps built. Not seen on screen. Next: stage 5 (links).
 - **2026-12-07:** new editor stage 5: links (toolbar, Insert, right-click, Ctrl+K; to a slide, Previous, Next, Back, remove).
   "Create a linked slide?" moved to stage 6 with adding cards. Core, editor tests, fmt, clippy pass; editor built. Not seen on screen.
+- **2026-12-07:** from the user's screenshot: fixed the sideways right-click menu; new editor controls and typing box use the app's
+  and brand's styles; removed the "L" slide list from the player. Render, editor tests, fmt, clippy pass; both apps built.

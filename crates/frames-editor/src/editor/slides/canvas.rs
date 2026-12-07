@@ -2,7 +2,7 @@
 //! text where it is.
 
 use super::State;
-use frames_core::{snap, SlideElement, SlideKind, TextRole};
+use frames_core::{snap, Align, FontRole, SlideElement, SlideKind, TextRole, TextStyle};
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use uuid::Uuid;
 
@@ -188,6 +188,47 @@ pub(super) fn pointer_up(state: State) {
     }
 }
 
+/// Typed as it will look: the brand's font and colour, on the colour behind.
+fn looks(state: State, e: &SlideElement, role: TextRole, size: f64) -> String {
+    let style = match &e.kind {
+        SlideKind::Text { style, .. } => *style,
+        _ => TextStyle::default(),
+    };
+    let at = state.at.get_untracked();
+    state.deck.with_untracked(|d| {
+        let behind = d
+            .slides
+            .get(at)
+            .map_or_else(|| d.theme.background.clone(), |s| s.behind(e.id, &d.theme));
+        let heading = match style.font {
+            FontRole::Heading => true,
+            FontRole::Body => false,
+            FontRole::Auto => matches!(role, TextRole::Heading | TextRole::Title),
+        };
+        let font = if heading {
+            &d.theme.heading_font
+        } else {
+            &d.theme.body_font
+        };
+        let bold = style
+            .bold
+            .unwrap_or(matches!(role, TextRole::Heading | TextRole::Title));
+        let align = match style.align {
+            Some(Align::Center) => "center",
+            Some(Align::Right) => "right",
+            _ => "left",
+        };
+        format!(
+            "font-size:{:.2}cqmin;font-family:'{}';font-weight:{};font-style:{};text-align:{align};color:{};background:{behind}",
+            size * style.size.factor(),
+            frames_core::nearest_font(font),
+            if bold { 700 } else { 400 },
+            if style.italic { "italic" } else { "normal" },
+            d.theme.text_ink(style.ink, &behind),
+        )
+    })
+}
+
 fn typing_box(state: State, e: &SlideElement) -> impl IntoView {
     let limit = e.text_limit().unwrap_or(400);
     let role = match &e.kind {
@@ -199,6 +240,7 @@ fn typing_box(state: State, e: &SlideElement) -> impl IntoView {
         TextRole::Body => 2.6,
         _ => 2.8,
     };
+    let look = looks(state, e, role, size);
     let area = NodeRef::<html::Textarea>::new();
     Effect::new(move |_| {
         if let Some(a) = area.get() {
@@ -210,7 +252,7 @@ fn typing_box(state: State, e: &SlideElement) -> impl IntoView {
     view! {
         <textarea
             class="sd-typing"
-            style=format!("font-size:{size}cqmin")
+            style=look
             maxlength=limit.to_string()
             node_ref=area
             prop:value=state.draft.get_untracked()

@@ -499,8 +499,6 @@ pub fn SlideStill(
 #[component]
 pub fn DeckPlayer(
     deck: Deck,
-    /// What the conversion left out or moved.
-    notes: Vec<String>,
     #[prop(into)] title: String,
     #[prop(optional)] kinds: MediaKinds,
 ) -> impl IntoView {
@@ -524,15 +522,6 @@ pub fn DeckPlayer(
     let timeout = deck.idle_secs.max(5);
     // The welcome slides come first.
     let welcomes = deck.start();
-    let names: Vec<(String, bool)> = deck
-        .slides
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let inset = !s.welcome_loop && i > deck.start();
-            (format!("{} · {}", i + 1, s.name), inset)
-        })
-        .collect();
 
     let nav = Nav {
         deck: StoredValue::new(deck),
@@ -544,7 +533,6 @@ pub fn DeckPlayer(
     let filter = RwSignal::new(None::<FilterId>);
     let tick = RwSignal::new(0u64);
     let quiet = RwSignal::new(0u32);
-    let listed = RwSignal::new(false);
 
     set_interval(
         move || {
@@ -571,11 +559,6 @@ pub fn DeckPlayer(
         quiet.set(0);
         if crate::remote::popup_key(&e) {
             e.prevent_default();
-            return;
-        }
-        // "L" shows the slide list, for checking a conversion.
-        if e.key().eq_ignore_ascii_case("l") {
-            listed.update(|l| *l = !*l);
             return;
         }
         let dir = match e.key().as_str() {
@@ -632,33 +615,6 @@ pub fn DeckPlayer(
         })
     };
 
-    let list = move || {
-        listed.get().then(|| {
-            let rows = names
-                .iter()
-                .enumerate()
-                .map(|(i, (name, inset))| {
-                    view! {
-                        <button
-                            type="button"
-                            data-nostop=""
-                            class:on=move || nav.at.get() == i
-                            class:inset=*inset
-                            on:click=move |_| nav.go(i)
-                        >
-                            {name.clone()}
-                        </button>
-                    }
-                })
-                .collect_view();
-            let notes = notes
-                .iter()
-                .map(|n| view! { <li>{n.clone()}</li> })
-                .collect_view();
-            view! { <nav class="dk-list">{rows}<p>"Left out or moved:"</p><ul>{notes}</ul></nav> }
-        })
-    };
-
     view! {
         <style>{CSS}</style>
         <Stage width height theme>
@@ -671,7 +627,6 @@ pub fn DeckPlayer(
                 {body}
             </div>
         </Stage>
-        {list}
     }
 }
 
@@ -694,10 +649,4 @@ button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;
 .dk-media .detail-media{flex:1;height:100%}
 .dk-over{position:absolute;inset:0;pointer-events:none}
 .dk-over button,.dk-over .tp-veil{pointer-events:auto}
-.dk-list{position:fixed;left:0;top:0;bottom:0;width:240px;overflow-y:auto;z-index:50;background:#111;color:#eee;
-  padding:8px;display:flex;flex-direction:column;gap:4px;font:14px system-ui,sans-serif}
-.dk-list button{text-align:left;padding:8px;border:1px solid #666;border-radius:6px;background:#222;color:#eee;cursor:pointer}
-.dk-list button.on{border-color:#c6f432}
-.dk-list .inset{margin-left:16px}
-.dk-list ul{margin:0;padding-left:18px}
 "#;
