@@ -388,7 +388,7 @@ fn row_cards(n: usize, row: usize, rows: usize) -> Vec<usize> {
 }
 
 /// The QR code for `text`, dark on white with its quiet zone.
-fn qr_code(text: &str, side: f64) -> Option<AnyView> {
+pub(crate) fn qr_code(text: &str, side: f64) -> Option<AnyView> {
     let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
     let n = code.width();
     let path: String = code

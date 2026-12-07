@@ -630,3 +630,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** new editor stage 1 of 10 ("go" given): deck model and converter for timelines and showcases
   (`frames-core/src/deck.rs`), view only at `/play/slides/{slug}`; nothing saved, no migration. CLAUDE.md has "New editor".
   Core, render, editor, media_refs tests, fmt, clippy pass; player built. Not seen on screen. Next: stage 2 (player).
+- **2026-12-07:** new editor stage 2: slide player at `/play/slides/{slug}` (real timeline, showcase and picture views; links,
+  Back, welcome loop, idle return, touch and remote; L shows the slide list). No auto-play; old player unchanged. Fixed stage 1:
+  showcase cards lost borrowed pictures. Core, render tests, fmt, clippy pass; player built. Not seen on screen. Next: stage 3.

@@ -1,5 +1,5 @@
 use frames_core::{Deck, DesignFrame, FrameKind, InteractiveFrame, MediaId};
-use frames_render::{DeckView, DesignPlayer, MediaKinds, Player};
+use frames_render::{DeckPlayer, DesignPlayer, MediaKinds, Player};
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
 use serde::Deserialize;
@@ -26,7 +26,7 @@ enum Load {
         frame: Box<DesignFrame>,
         kinds: HashMap<MediaId, String>,
     },
-    /// A frame converted to slides, to look at. Nothing is saved.
+    /// A frame converted to slides and played as slides. Nothing is saved.
     Slides {
         deck: Box<Deck>,
         notes: Vec<String>,
@@ -165,7 +165,7 @@ fn App() -> impl IntoView {
             name,
             kinds,
         } => view! {
-            <DeckView deck=*deck notes title=name kinds=MediaKinds(std::sync::Arc::new(kinds)) />
+            <DeckPlayer deck=*deck notes title=name kinds=MediaKinds(std::sync::Arc::new(kinds)) />
         }
         .into_any(),
         Load::Ready { name, frame, kinds } => {

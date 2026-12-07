@@ -6,7 +6,7 @@
 use crate::{
     Attachment, Detail, Filter, FilterId, Ink, InteractiveFrame, ItemColors, LayerItem, LayerKind,
     LayerShape, MainView, Marker, MediaId, MediaRef, PictureFocus, ShowKind, ShowcaseStyle,
-    TextStyle, Theme, TimelineLayout,
+    TextStyle, Theme, TimelineLayout, TouchPin,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -427,7 +427,11 @@ fn place_touches(
         let mut moved = item.clone();
         (moved.x, moved.y) = (x, y);
         if let LayerKind::Touch(t) = &mut moved.kind {
-            t.pin = None;
+            t.pin = Some(TouchPin {
+                to: format!("pic:{}", items[at].media.id),
+                x: x / 100.0,
+                y: y / 100.0,
+            });
         }
         items[at].touches.push(moved);
     }
@@ -488,7 +492,8 @@ impl Deck {
                             label: String::new(),
                             title: i.detail.title.clone(),
                             text: i.text.clone(),
-                            cover: i.cover,
+                            // Without a picture of its own, a card takes the section's first.
+                            cover: i.cover.or_else(|| i.detail.media.first().map(|m| m.id)),
                             rotate: i.cover_rotate,
                             focus: i.picture_focus,
                             marker: Marker::default(),
@@ -769,11 +774,10 @@ impl Deck {
             filters: filters.clone(),
             cards,
         };
-        let top = if portrait { 14.0 } else { 18.0 };
         let mut elements = vec![
             SlideElement::new(
                 derived(main_id, 1),
-                [0.0, top, 100.0, 100.0 - top],
+                [0.0, 0.0, 100.0, 100.0],
                 SlideKind::Block(Box::new(block)),
             ),
             text(

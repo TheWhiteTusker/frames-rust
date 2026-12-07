@@ -1,88 +1,243 @@
-//! A view of a converted deck, for checking the conversion: the slide list, one slide at a time,
-//! and links that work. Smart blocks are drawn plainly here; their real styles come with the
-//! player for slides. Nothing in it edits or saves.
+//! Plays a deck of slides: links, "Back", the welcome loop, and a return to the start after a quiet
+//! while. Touch and remote work together; there is no auto-play here yet. Smart blocks and media
+//! sliders are drawn by the same views as the old player. Nothing in it edits or saves.
 
-use crate::media::{media_url, MediaKinds, MediaView, Turned};
-use crate::theme_vars;
+use crate::{
+    items::Item,
+    layer::{FrameLook, Layer},
+    media::{MediaKinds, MediaView, Turned},
+    pan::Playing,
+    remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
+    showcase::ShowState,
+    stage::Stage,
+    views::{Browse, Idle, ItemDetail},
+};
 use frames_core::{
-    Align, Card, Deck, FontRole, LayerKind, LayerShape, Link, Slide, SlideElement, SlideKind,
-    SliderItem, SmartBlock, TextRole, TextStyle, Theme,
+    Align, BlockView, Card, Deck, Detail, FeedbackWall, FilterId, FontRole, LayerItem, LayerShape,
+    Link, MediaRef, ShowKind, ShowcaseLook, Slide, SlideElement, SlideKind, SliderItem, SmartBlock,
+    TextRole, TextStyle, Theme, TimelineLayout, Welcome,
 };
 use leptos::prelude::*;
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-/// Where the visitor is, and the way there.
 #[derive(Clone, Copy)]
 struct Nav {
     deck: StoredValue<Deck>,
     at: RwSignal<usize>,
     came: RwSignal<Vec<usize>>,
-    /// The card of a style that opens in place.
-    open: RwSignal<Option<Card>>,
+    /// The welcome loop is showing.
+    resting: RwSignal<bool>,
 }
 
 impl Nav {
     fn go(self, to: usize) {
         let from = self.at.get_untracked();
-        if to != from {
-            self.came.update(|c| c.push(from));
-            self.at.set(to);
+        let welcome = self
+            .deck
+            .with_value(|d| d.slides.get(to).is_some_and(|s| s.welcome_loop));
+        if welcome {
+            self.rest();
+        } else {
+            self.resting.set(false);
+            if to != from {
+                self.came.update(|c| c.push(from));
+                self.at.set(to);
+            }
         }
-        self.open.set(None);
+    }
+
+    /// The welcome loop where there is one, else the first slide.
+    fn rest(self) {
+        let (start, loops) = self
+            .deck
+            .with_value(|d| (d.start(), !d.welcome_off && d.start() > 0));
+        self.came.set(Vec::new());
+        self.at.set(start);
+        self.resting.set(loops);
+    }
+
+    fn back(self) {
+        let to = self.came.try_update(Vec::pop).flatten();
+        match to {
+            Some(to) => self.at.set(to),
+            None => {
+                if self.at.get_untracked() == self.deck.with_value(Deck::start) {
+                    self.rest();
+                } else {
+                    self.go(self.deck.with_value(Deck::start));
+                }
+            }
+        }
     }
 
     fn follow(self, link: Link) {
+        if link == Link::Back {
+            return self.back();
+        }
         let from = self.at.get_untracked();
-        let came = self.came.with_untracked(|c| c.last().copied());
-        let to = self.deck.with_value(|d| d.follow(link, from, came));
-        match (link, to) {
-            (Link::Back, Some(to)) => {
-                self.came.update(|c| {
-                    c.pop();
-                });
-                self.at.set(to);
-            }
-            (_, Some(to)) => self.go(to),
-            // Nowhere to go back to: the first slide.
-            (Link::Back, None) => self.go(self.deck.with_value(Deck::start)),
-            _ => {}
+        if let Some(to) = self.deck.with_value(|d| d.follow(link, from, None)) {
+            self.go(to);
         }
     }
 }
 
-/// A text's usual size, in hundredths of the screen's short side.
-fn size_of(role: TextRole) -> f64 {
-    match role {
-        TextRole::Heading => 5.6,
-        TextRole::Title => 5.0,
-        TextRole::Subtitle => 2.8,
-        TextRole::Label => 2.6,
-        TextRole::Body => 2.4,
-        TextRole::Plain => 2.8,
+/// Typed text styles under the names the shared views look them up by.
+fn styles_of(deck: &Deck) -> BTreeMap<String, TextStyle> {
+    let mut styles = BTreeMap::new();
+    for e in deck.slides.iter().flat_map(|s| &s.elements) {
+        match &e.kind {
+            SlideKind::Text { style, role, .. } => {
+                let key = match role {
+                    TextRole::Heading => "heading",
+                    TextRole::Subtitle => "subtitle",
+                    _ => continue,
+                };
+                styles.entry(key.to_string()).or_insert(*style);
+            }
+            SlideKind::Block(block) => {
+                for card in &block.cards {
+                    for (field, style) in &card.styles {
+                        styles.insert(format!("{}.{field}", card.id), *style);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    styles
+}
+
+fn item_of(card: &Card, ix: usize) -> Item {
+    let detail = card.open.as_deref().cloned().unwrap_or_else(|| Detail {
+        title: card.title.clone(),
+        ..Detail::default()
+    });
+    Item {
+        id: card.id,
+        tag: card.label.clone(),
+        cover: card.cover,
+        filter: card.filters.first().copied(),
+        more_filters: card.filters.iter().skip(1).copied().collect(),
+        focus: card.focus,
+        turn: card.rotate,
+        detail,
+        marker: card.marker.clone(),
+        text: card.text.clone(),
+        colour: card.colour.unwrap_or(ix as u32),
     }
 }
 
-fn words_style(theme: &Theme, style: TextStyle, role: TextRole, over_picture: bool) -> String {
+/// Heading, subtitle and logo of a slide with a smart block: the block's header shows them, where
+/// they have always been, and moves them with its style.
+fn in_header(e: &SlideElement) -> bool {
+    match &e.kind {
+        SlideKind::Text { role, .. } => matches!(role, TextRole::Heading | TextRole::Subtitle),
+        SlideKind::Logo => e.anchor != frames_core::Anchor::Free,
+        _ => false,
+    }
+}
+
+#[derive(Clone)]
+struct Look {
+    theme: Theme,
+    item_theme: Theme,
+    name: String,
+    width: u32,
+    height: u32,
+}
+
+fn smart_block(
+    block: SmartBlock,
+    slide: &Slide,
+    look: &Look,
+    filter: RwSignal<Option<FilterId>>,
+    nav: Nav,
+) -> impl IntoView {
+    let words = |wanted: TextRole| {
+        slide.elements.iter().find_map(|e| match &e.kind {
+            SlideKind::Text { text, role, .. } if *role == wanted => Some(text.clone()),
+            _ => None,
+        })
+    };
+    let title = words(TextRole::Heading)
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| look.name.clone());
+    let subtitle = words(TextRole::Subtitle).unwrap_or_default();
+    let (is_timeline, style, show) = match block.view {
+        BlockView::Timeline { layout } => (true, layout, ShowcaseLook::default()),
+        BlockView::Showcase { style } => (
+            false,
+            TimelineLayout::default(),
+            ShowcaseLook {
+                style,
+                ..ShowcaseLook::default()
+            },
+        ),
+    };
+    let links: Vec<Option<Link>> = block.cards.iter().map(|c| c.link).collect();
+    let items: Vec<Item> = block
+        .cards
+        .iter()
+        .enumerate()
+        .map(|(ix, c)| item_of(c, ix))
+        .collect();
+    let on_open = Callback::new(move |ix: usize| {
+        if let Some(Some(link)) = links.get(ix) {
+            nav.follow(*link);
+        }
+    });
+    let mut theme = look.item_theme.clone();
+    if !slide
+        .elements
+        .iter()
+        .any(|e| matches!(e.kind, SlideKind::Logo))
+    {
+        theme.logo = None;
+    }
+    view! {
+        <Browse
+            is_timeline
+            title
+            subtitle
+            filters=Arc::new(block.filters)
+            items=Arc::new(items)
+            filter
+            on_open
+            width=look.width
+            height=look.height
+            style
+            theme
+            look=show
+            animate=true
+        />
+    }
+}
+
+fn words_style(theme: &Theme, style: TextStyle, role: TextRole) -> String {
+    let big = matches!(role, TextRole::Heading | TextRole::Title);
+    let size = match role {
+        TextRole::Heading | TextRole::Title => "var(--fs-heading)",
+        TextRole::Body => "calc(var(--fs-sub) * 1.15)",
+        _ => "var(--fs-sub)",
+    };
     let heading = match style.font {
         FontRole::Heading => true,
         FontRole::Body => false,
-        FontRole::Auto => matches!(role, TextRole::Heading | TextRole::Title),
+        FontRole::Auto => big,
     };
-    let colour = if over_picture {
-        "#ffffff".to_string()
-    } else {
-        theme.text_ink(style.ink, &theme.background)
+    let colour = match (theme.ink(style.ink), role) {
+        (None, TextRole::Label) => "var(--label)".to_string(),
+        _ => theme.text_ink(style.ink, &theme.background),
     };
     let align = match style.align {
         Some(Align::Center) => "center",
         Some(Align::Right) => "right",
         _ => "left",
     };
-    let bold = style
-        .bold
-        .unwrap_or(matches!(role, TextRole::Heading | TextRole::Title));
+    let bold = style.bold.unwrap_or(big || role == TextRole::Label);
     let mut css = format!(
-        "font-size:{:.2}cqmin;color:{colour};text-align:{align};font-weight:{};font-family:var(--font-{});",
-        size_of(role) * style.size.factor(),
+        "font-size:calc({size} * {});color:{colour};text-align:{align};font-weight:{};font-family:var(--font-{});",
+        style.size.factor(),
         if bold { 700 } else { 400 },
         if heading { "heading" } else { "body" },
     );
@@ -92,95 +247,41 @@ fn words_style(theme: &Theme, style: TextStyle, role: TextRole, over_picture: bo
     if let Some(em) = style.spacing.em() {
         css.push_str(&format!("letter-spacing:{em}em;"));
     }
-    if over_picture {
-        css.push_str("text-shadow:0 0 12px #000;");
-    }
     css
 }
 
-#[component]
-fn Slider(media: Vec<SliderItem>) -> impl IntoView {
-    let at = RwSignal::new(0usize);
-    let media = StoredValue::new(media);
-    let shown = move || {
-        media.with_value(|m| {
-            let item = m.get(at.get())?.clone();
-            let marks = item
-                .touches
-                .iter()
-                .map(|t| {
-                    let label = match &t.kind {
-                        LayerKind::Touch(t) => t.label.clone(),
-                        _ => String::new(),
-                    };
-                    view! {
-                        <span class="dk-touch" style=format!("left:{}%;top:{}%", t.x, t.y) title=label></span>
-                    }
-                })
-                .collect_view();
-            let kind = if item.media.map.is_some() { "Map" } else { "" };
-            Some(view! {
-                <div class="dk-hero">
-                    <Turned id=item.media.id rotate=item.media.rotate class="dk-fit" />
-                    {marks}
-                </div>
-                <p class="dk-caption">{kind} " " {item.media.title} " " {item.media.caption}</p>
-            })
-        })
+/// The pictures, videos and maps, with their touchpoints.
+fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView {
+    let touches: Vec<LayerItem> = media.iter().flat_map(|m| m.touches.clone()).collect();
+    let pictures: Vec<MediaRef> = media.into_iter().map(|m| m.media).collect();
+    let item = Item {
+        id,
+        tag: String::new(),
+        cover: None,
+        filter: None,
+        more_filters: Vec::new(),
+        focus: Default::default(),
+        turn: 0,
+        detail: Detail {
+            media: pictures,
+            ..Detail::default()
+        },
+        marker: Default::default(),
+        text: String::new(),
+        colour: 0,
     };
-    let count = media.with_value(Vec::len);
-    let dots = (count > 1).then(|| {
-        (0..count)
-            .map(|i| {
-                view! {
-                    <button type="button" class:on=move || at.get() == i on:click=move |_| at.set(i)>
-                        {i + 1}
-                    </button>
-                }
-            })
-            .collect_view()
-    });
-    view! { <div class="dk-slider">{shown}<div class="dk-dots">{dots}</div></div> }
-}
-
-#[component]
-fn Cards(block: SmartBlock, nav: Nav) -> impl IntoView {
-    let across = block.cards.len().clamp(1, 4);
-    let cards = block
-        .cards
-        .into_iter()
-        .map(|card| {
-            let cover = card
-                .cover
-                .map(|id| view! { <Turned id rotate=card.rotate class="dk-cover" /> });
-            let label = card.label.clone();
-            let title = card.title.clone();
-            let text = card.text.clone();
-            view! {
-                <button
-                    type="button"
-                    class="dk-card"
-                    on:click=move |_| match card.link {
-                        Some(link) => nav.follow(link),
-                        None => nav.open.set(Some(card.clone())),
-                    }
-                >
-                    {cover}
-                    <span class="dk-label">{label}</span>
-                    <strong>{title}</strong>
-                    <span>{text}</span>
-                </button>
-            }
-        })
-        .collect_view();
+    let screen = look.theme.background.clone();
+    let (width, height) = (look.width, look.height);
     view! {
-        <div class="dk-cards" style=format!("grid-template-columns:repeat({across},minmax(0,1fr))")>
-            {cards}
+        <div class="dk-media">
+            <ItemDetail item attach=RwSignal::new(None) on_close=Callback::new(|()| {}) />
         </div>
+        {(!touches.is_empty())
+            .then(|| view! { <div class="dk-over"><Layer items=touches screen width height /></div> })}
     }
 }
 
-fn element(e: SlideElement, theme: &Theme, nav: Nav, over_picture: bool) -> impl IntoView {
+fn element(e: SlideElement, look: &Look, nav: Nav) -> AnyView {
     let place = format!(
         "left:{}%;top:{}%;width:{}%;height:{}%;opacity:{};",
         e.x,
@@ -189,15 +290,21 @@ fn element(e: SlideElement, theme: &Theme, nav: Nav, over_picture: bool) -> impl
         e.h,
         1.0 - f64::from(e.transparency) / 100.0
     );
+    let theme = &look.theme;
     let link = e.link;
+    // A slider's touchpoints are placed against the whole screen, so it has no box of its own.
+    if let SlideKind::Slider { media } = e.kind {
+        let at = format!("--x:{}%;--y:{}%;--w:{}%;--h:{}%", e.x, e.y, e.w, e.h);
+        return view! { <div style=at>{slider(e.id, media, look)}</div> }.into_any();
+    }
     let inside = match e.kind {
         SlideKind::Text { text, style, role } => {
             let shown = if text.is_empty() && role == TextRole::Heading {
-                nav.title()
+                look.name.clone()
             } else {
                 text
             };
-            let css = words_style(theme, style, role, over_picture);
+            let css = words_style(theme, style, role);
             view! { <div class="dk-words" style=css>{shown}</div> }.into_any()
         }
         SlideKind::Image { media } => media
@@ -210,7 +317,7 @@ fn element(e: SlideElement, theme: &Theme, nav: Nav, over_picture: bool) -> impl
         SlideKind::Shape { shape, ink } => {
             let fill = theme.ink(ink).unwrap_or(&theme.accent).to_string();
             let css = match shape {
-                LayerShape::Line => format!("height:0;margin-top:1cqmin;border-top:4px solid {fill}"),
+                LayerShape::Line => format!("border-top:4px solid {fill}"),
                 LayerShape::Circle => format!("height:100%;border-radius:50%;background:{fill}"),
                 LayerShape::Rect => format!(
                     "height:100%;border-radius:{}px;background:{fill}",
@@ -219,179 +326,335 @@ fn element(e: SlideElement, theme: &Theme, nav: Nav, over_picture: bool) -> impl
             };
             view! { <div style=css></div> }.into_any()
         }
-        SlideKind::Button { label } => view! { <div class="dk-button">{label}</div> }.into_any(),
-        SlideKind::Qr { address, caption } => {
-            view! { <div class="dk-qr"><b>"QR code"</b><span>{caption}</span><small>{address}</small></div> }
-                .into_any()
+        SlideKind::Button { label } => view! { <span class="back">{label}</span> }.into_any(),
+        SlideKind::Qr { address, caption } => view! {
+            <div class="dk-qr">
+                {crate::cases::qr_code(&address, f64::from(look.width.min(look.height)) * 0.12)}
+                <span>{caption}</span>
+            </div>
         }
-        SlideKind::Slider { media } => view! { <Slider media /> }.into_any(),
-        SlideKind::Block(block) => view! { <Cards block=*block nav /> }.into_any(),
+        .into_any(),
+        SlideKind::Block(_) | SlideKind::Slider { .. } => ().into_any(),
     };
-    view! {
-        <div
-            class="dk-element"
-            class:dk-linked=link.is_some()
-            style=place
-            on:click=move |_| link.into_iter().for_each(|l| nav.follow(l))
-        >
-            {inside}
-        </div>
+    match link {
+        Some(link) => view! {
+            <button type="button" class="dk-element dk-link" style=place on:click=move |_| nav.follow(link)>
+                {inside}
+            </button>
+        }
+        .into_any(),
+        None => view! { <div class="dk-element" style=place>{inside}</div> }.into_any(),
     }
 }
 
-impl Nav {
-    fn title(self) -> String {
-        use_context::<FrameName>().map(|n| n.0).unwrap_or_default()
-    }
-}
-
-#[derive(Clone)]
-struct FrameName(String);
-
-fn slide_view(slide: Slide, theme: Theme, nav: Nav) -> impl IntoView {
-    let behind = slide.background.map(|id| {
-        let blur = format!("background-image:url({})", media_url(id));
-        view! { <div class="dk-blur" style=blur></div><MediaView id class="dk-back" /> }
-    });
-    let over = slide.background.is_some();
+fn slide_view(
+    slide: Slide,
+    look: &Look,
+    filter: RwSignal<Option<FilterId>>,
+    nav: Nav,
+) -> impl IntoView {
+    let blocked = slide
+        .elements
+        .iter()
+        .any(|e| matches!(e.kind, SlideKind::Block(_)));
+    let behind = slide
+        .background
+        .map(|id| view! { <MediaView id class="dk-back" /> });
     let elements = slide
         .elements
-        .into_iter()
-        .map(|e| element(e, &theme, nav, over))
+        .iter()
+        .map(|e| match &e.kind {
+            SlideKind::Block(block) => {
+                smart_block(block.as_ref().clone(), &slide, look, filter, nav).into_any()
+            }
+            _ if blocked && in_header(e) => ().into_any(),
+            _ => element(e.clone(), look, nav),
+        })
         .collect_view();
     view! { {behind} {elements} }
 }
 
+/// The welcome slides as the welcome loop shows them.
+fn welcome_loop(deck: &Deck) -> (Vec<MediaRef>, String, Vec<Vec<SlideElement>>) {
+    let mut pictures = Vec::new();
+    let mut prompt = String::new();
+    let mut free = Vec::new();
+    for s in deck.slides.iter().filter(|s| s.welcome_loop) {
+        let words = |wanted: TextRole| {
+            s.elements
+                .iter()
+                .find_map(|e| match &e.kind {
+                    SlideKind::Text { text, role, .. } if *role == wanted => Some(text.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        };
+        if prompt.is_empty() {
+            prompt = words(TextRole::Label);
+        }
+        if let Some(id) = s.background {
+            pictures.push(MediaRef {
+                id,
+                title: String::new(),
+                rotate: 0,
+                headline: words(TextRole::Title),
+                caption: words(TextRole::Subtitle),
+                voice_over: None,
+                map: None,
+            });
+        }
+        free.push(
+            s.elements
+                .iter()
+                .filter(|e| {
+                    !matches!(
+                        &e.kind,
+                        SlideKind::Text {
+                            role: TextRole::Title | TextRole::Subtitle | TextRole::Label,
+                            ..
+                        }
+                    )
+                })
+                .cloned()
+                .collect(),
+        );
+    }
+    (pictures, prompt, free)
+}
+
 #[component]
-pub fn DeckView(
+pub fn DeckPlayer(
     deck: Deck,
+    /// What the conversion left out or moved.
     notes: Vec<String>,
     #[prop(into)] title: String,
     #[prop(optional)] kinds: MediaKinds,
 ) -> impl IntoView {
     provide_context(kinds);
-    provide_context(FrameName(title));
-    let theme = deck.theme.clone();
-    let vars = theme_vars(&theme);
     let (width, height) = (deck.width, deck.height);
-    let start = deck.start();
+    provide_context(FrameLook::new(&deck.theme, width, height, styles_of(&deck)));
+    provide_context(ShowKind::Products);
+    provide_context(FeedbackWall::default());
+    provide_context(Welcome::default());
+    let shows = ShowState::new();
+    provide_context(shows);
+    let pos = RwSignal::new(0.0f64);
+    let dragged = RwSignal::new(false);
+    provide_context(Playing {
+        pos,
+        dragged,
+        auto: Signal::derive(|| false),
+        remote: true,
+        target: Signal::derive(|| None),
+        done: Callback::new(|()| {}),
+    });
+
+    let theme = deck.theme.clone();
+    // The old player's own rule for item colours.
+    let item_theme = {
+        let mut t = theme.clone();
+        match deck.item_colors {
+            frames_core::ItemColors::Palette => {}
+            frames_core::ItemColors::Accent => t.sequence = vec![t.accent.clone()],
+            frames_core::ItemColors::Tints => t.sequence = t.accent_tints(),
+            frames_core::ItemColors::Single => {
+                t.sequence = vec![t.accent.clone()];
+                t.plain_items = true;
+            }
+        }
+        t
+    };
+    let look = Look {
+        theme: theme.clone(),
+        item_theme,
+        name: title,
+        width,
+        height,
+    };
+    let timeout = deck.idle_secs.max(5);
+    let (pictures, prompt, free) = welcome_loop(&deck);
+    let names: Vec<(String, bool)> = deck
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let inset = !s.welcome_loop && i > deck.start();
+            (format!("{} · {}", i + 1, s.name), inset)
+        })
+        .collect();
+
     let nav = Nav {
         deck: StoredValue::new(deck),
-        at: RwSignal::new(start),
+        at: RwSignal::new(0),
         came: RwSignal::new(Vec::new()),
-        open: RwSignal::new(None),
+        resting: RwSignal::new(false),
     };
-    // Welcome slides first, then the rest, with linked ones indented.
-    let list = nav.deck.with_value(|d| {
-        let main = d.start();
-        d.slides
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let name = format!("{} · {}", i + 1, s.name);
-                let inset = !s.welcome_loop && i > main;
-                view! {
-                    <button
-                        type="button"
-                        class:on=move || nav.at.get() == i
-                        class:dk-inset=inset
-                        on:click=move |_| nav.go(i)
-                    >
-                        {name}
-                    </button>
-                }
-            })
-            .collect_view()
-    });
-    let slide = move || {
-        let i = nav.at.get();
-        let slide = nav.deck.with_value(|d| d.slides.get(i).cloned())?;
-        Some(slide_view(slide, theme.clone(), nav))
-    };
-    let open = move || {
-        nav.open.get().map(|card| {
-            let detail = card.open.unwrap_or_default();
-            let media: Vec<SliderItem> = detail
-                .media
-                .iter()
-                .map(|m| SliderItem {
-                    media: m.clone(),
-                    touches: Vec::new(),
-                })
-                .collect();
-            view! {
-                <div class="dk-open">
-                    <button type="button" class="dk-button" on:click=move |_| nav.open.set(None)>
-                        "Close"
-                    </button>
-                    <h2>{detail.title}</h2>
-                    <p>{detail.subtitle}</p>
-                    <p class="dk-words">{detail.body}</p>
-                    <div class="dk-open-media"><Slider media /></div>
-                </div>
+    nav.rest();
+    let filter = RwSignal::new(None::<FilterId>);
+    let tick = RwSignal::new(0u64);
+    let quiet = RwSignal::new(0u32);
+    let listed = RwSignal::new(false);
+
+    set_interval(
+        move || {
+            tick.update(|t| *t += 1);
+            if nav.resting.get_untracked() {
+                return;
             }
+            quiet.update(|q| *q += 1);
+            if quiet.get_untracked() >= timeout {
+                quiet.set(0);
+                filter.set(None);
+                shows.open.set(None);
+                shows.attach.set(None);
+                shows.at.set(0.0);
+                pos.set(0.0);
+                dragged.set(false);
+                nav.rest();
+            }
+        },
+        Duration::from_secs(1),
+    );
+
+    window_event_listener(leptos::ev::keydown, move |e| {
+        quiet.set(0);
+        if crate::remote::popup_key(&e) {
+            e.prevent_default();
+            return;
+        }
+        // "L" shows the slide list, for checking a conversion.
+        if e.key().eq_ignore_ascii_case("l") {
+            listed.update(|l| *l = !*l);
+            return;
+        }
+        let dir = match e.key().as_str() {
+            "ArrowLeft" => Some(Dir::Left),
+            "ArrowRight" => Some(Dir::Right),
+            "ArrowUp" => Some(Dir::Up),
+            "ArrowDown" => Some(Dir::Down),
+            _ => None,
+        };
+        if let Some(dir) = dir {
+            e.prevent_default();
+            move_focus(dir);
+        } else if is_back(&e) {
+            e.prevent_default();
+            if close_full_screen() || map_is_open() {
+                return;
+            }
+            if shows.attach.get_untracked().is_some() {
+                shows.attach.set(None);
+            } else if shows.open.get_untracked().is_some() {
+                shows.open.set(None);
+            } else if !nav.resting.get_untracked() {
+                nav.back();
+            }
+        }
+    });
+    Effect::new(move |_| {
+        nav.at.track();
+        nav.resting.track();
+        shows.open.track();
+        set_timeout(focus_first, Duration::from_millis(60));
+    });
+
+    let logo = theme.logo;
+    let welcome_look = look.clone();
+    let body = move || {
+        if nav.resting.get() {
+            let start = Callback::new(move |()| nav.resting.set(false));
+            let free = free.clone();
+            let look = welcome_look.clone();
+            // What was placed freely on the welcome slide now showing.
+            let over = move || {
+                let at = if free.is_empty() {
+                    0
+                } else {
+                    (tick.get() / crate::views::SLIDE_SECS) as usize % free.len()
+                };
+                free.get(at)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|e| element(e, &look, nav))
+                    .collect_view()
+            };
+            view! {
+                <Idle slides=pictures.clone() prompt=prompt.clone() logo tick on_start=start />
+                {over}
+            }
+            .into_any()
+        } else {
+            let at = nav.at.get();
+            nav.deck
+                .with_value(|d| d.slides.get(at).cloned())
+                .map(|s| slide_view(s, &look, filter, nav))
+                .into_any()
+        }
+    };
+
+    let list = move || {
+        listed.get().then(|| {
+            let rows = names
+                .iter()
+                .enumerate()
+                .map(|(i, (name, inset))| {
+                    view! {
+                        <button
+                            type="button"
+                            data-nostop=""
+                            class:on=move || nav.at.get() == i
+                            class:inset=*inset
+                            on:click=move |_| nav.go(i)
+                        >
+                            {name.clone()}
+                        </button>
+                    }
+                })
+                .collect_view();
+            let notes = notes
+                .iter()
+                .map(|n| view! { <li>{n.clone()}</li> })
+                .collect_view();
+            view! { <nav class="dk-list">{rows}<p>"Left out or moved:"</p><ul>{notes}</ul></nav> }
         })
     };
-    let notes = (!notes.is_empty()).then(|| {
-        let rows = notes
-            .into_iter()
-            .map(|n| view! { <li>{n}</li> })
-            .collect_view();
-        view! { <details class="dk-notes"><summary>"Left out or moved"</summary><ul>{rows}</ul></details> }
-    });
-    let frame = format!(
-        "{vars}aspect-ratio:{width}/{height};width:min(100%, calc((100vh - 32px) * {width} / {height}))"
-    );
+
     view! {
-        <style>{crate::fonts::CSS}{CSS}</style>
-        <div class="dk">
-            <nav class="dk-list">{list}{notes}</nav>
-            <main>
-                <div class="dk-slide" style=frame>
-                    {slide}
-                    {open}
-                </div>
-            </main>
-        </div>
+        <style>{CSS}</style>
+        <Stage width height theme>
+            <div
+                class="player"
+                on:pointerdown=move |_| quiet.set(0)
+                on:pointermove=move |_| quiet.set(0)
+                on:wheel=move |_| quiet.set(0)
+            >
+                {body}
+            </div>
+        </Stage>
+        {list}
     }
 }
 
 const CSS: &str = r#"
-.dk{position:fixed;inset:0;display:flex;background:#111;color:#eee;font:14px system-ui,sans-serif}
-.dk-list{width:220px;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:4px}
-.dk-list button{text-align:left;padding:8px;background:#222;color:#eee;border:1px solid #444;border-radius:6px;cursor:pointer}
-.dk-list button.on{border-color:#c6f432}
-.dk-list .dk-inset{margin-left:16px}
-.dk-notes{margin-top:12px}.dk-notes ul{padding-left:16px}
-.dk main{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:16px}
-.dk-slide{position:relative;container-type:size;overflow:hidden;background:var(--bg);color:var(--on-bg);font-family:var(--font-body)}
-.dk-blur{position:absolute;inset:-40px;background-size:cover;background-position:center;filter:blur(28px)}
-.dk-back{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .dk-element{position:absolute;min-width:0;min-height:0}
-.dk-linked{cursor:pointer}
-.dk-words{white-space:pre-wrap;overflow:hidden;line-height:1.25;height:100%}
+button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;display:block}
+.dk-link .back{display:inline-block;margin:0}
+.dk-words{white-space:pre-wrap;overflow:hidden;line-height:1.35;height:100%}
 .dk-fit{width:100%;height:100%;object-fit:contain;display:block}
-.dk-button{display:inline-block;background:var(--accent);color:var(--on-accent);border:0;border-radius:999px;
-  padding:1.2cqmin 3cqmin;font-size:2.6cqmin;font-weight:700;cursor:pointer}
-.dk-qr{display:flex;flex-direction:column;height:100%;border:2px dashed currentColor;padding:1cqmin;font-size:1.8cqmin;overflow:hidden}
-.dk-slider{display:flex;flex-direction:column;height:100%;min-height:0}
-.dk-hero{position:relative;flex:1;min-height:0}
-.dk-touch{position:absolute;width:2.6cqmin;height:2.6cqmin;transform:translate(-50%,-50%);border-radius:50%;
-  background:var(--accent);border:3px solid #fff}
-.dk-caption{margin:1cqmin 0;font-size:2cqmin}
-.dk-dots{display:flex;gap:1cqmin;justify-content:center}
-.dk-dots button{font-size:1.8cqmin;border:2px solid var(--accent);background:none;color:inherit;border-radius:6px;cursor:pointer}
-.dk-dots button.on{background:var(--accent);color:var(--on-accent)}
-.dk-cards{display:grid;gap:2cqmin;padding:2cqmin 4cqmin;height:100%;overflow-y:auto;align-content:start;box-sizing:border-box}
-.dk-card{display:flex;flex-direction:column;gap:.6cqmin;text-align:left;padding:1.6cqmin;border:0;border-radius:var(--radius);
-  background:var(--card);color:var(--on-card);font:2cqmin var(--font-body);cursor:pointer;min-width:0}
-.dk-card .dk-cover{width:100%;height:20cqmin;object-fit:contain}
-.dk-card strong{font-size:2.6cqmin}
-.dk-label{font-weight:700}
-.dk-open{position:absolute;inset:0;background:var(--bg);color:var(--on-bg);padding:4cqmin;display:flex;flex-direction:column;
-  gap:1cqmin;font-size:2.4cqmin;z-index:2}
-.dk-open .dk-button{align-self:flex-start}
-.dk-open h2{margin:0;font-size:5cqmin;font-family:var(--font-heading)}
-.dk-open .dk-words{height:auto;margin:0}
-.dk-open-media{flex:1;min-height:0}
+.dk-back{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.dk-qr{display:flex;align-items:center;gap:24px;font-size:var(--fs-sub);height:100%}
+.dk-media{position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h)}
+.dk-media:has(.map-full){left:0;top:0;width:100%;height:100%;z-index:30}
+.dk-media .detail{position:static;display:flex;flex-direction:column;padding:0;height:100%}
+.dk-media .detail-head,.dk-media .detail-text{display:none}
+.dk-media .detail-media{flex:1;height:100%}
+.dk-over{position:absolute;inset:0;pointer-events:none}
+.dk-over button,.dk-over .tp-veil{pointer-events:auto}
+.dk-list{position:fixed;left:0;top:0;bottom:0;width:240px;overflow-y:auto;z-index:50;background:#111;color:#eee;
+  padding:8px;display:flex;flex-direction:column;gap:4px;font:14px system-ui,sans-serif}
+.dk-list button{text-align:left;padding:8px;border:1px solid #666;border-radius:6px;background:#222;color:#eee;cursor:pointer}
+.dk-list button.on{border-color:#c6f432}
+.dk-list .inset{margin-left:16px}
+.dk-list ul{margin:0;padding-left:18px}
 "#;
