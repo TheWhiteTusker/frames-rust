@@ -1,7 +1,7 @@
 //! The handles drawn over the slide: selecting, moving and resizing (with guides), and typing in
 //! text where it is.
 
-use super::{measure, State};
+use super::{cards, measure, State};
 use frames_core::{snap, Align, FontRole, Link, SlideElement, SlideKind, TextRole, TextStyle};
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use uuid::Uuid;
@@ -382,49 +382,12 @@ pub(super) fn handles(state: State) -> impl IntoView {
                 })
                 .collect::<Vec<_>>()
         };
-    // The cards of a smart block, under everything else.
-    let cards = move || {
-        let slide = state.slide();
+    let card_goes = move |id: Uuid| {
         state
-            .cards
-            .get()
-            .into_iter()
-            .map(|(id, [x, y, w, h])| {
-                let goes = slide
-                    .iter()
-                    .flat_map(|s| &s.elements)
-                    .find_map(|e| match &e.kind {
-                        SlideKind::Block(b) => b.cards.iter().find(|c| c.id == id)?.link,
-                        _ => None,
-                    })
-                    .map(|link| goes_to(state, link))
-                    .unwrap_or_default();
-                let pick = move || {
-                    state.finish_typing();
-                    state.sel.set(Vec::new());
-                    state.card.set(Some(id));
-                };
-                view! {
-                    <div
-                        class="sd-box sd-card"
-                        class:on=move || state.card.get() == Some(id)
-                        style=format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
-                        title=goes
-                        on:pointerdown=move |e| {
-                            e.stop_propagation();
-                            pick();
-                        }
-                        on:contextmenu=move |e| {
-                            e.prevent_default();
-                            e.stop_propagation();
-                            pick();
-                            let (x, y) = (e.client_x().into(), e.client_y().into());
-                            state.context.set(Some([x, y, y]));
-                        }
-                    ></div>
-                }
-            })
-            .collect_view()
+            .block_now()
+            .and_then(|b| b.card(id)?.link)
+            .map(|link| goes_to(state, link))
+            .unwrap_or_default()
     };
     let guides = move || {
         let (across, down) = state.guides.get();
@@ -433,5 +396,12 @@ pub(super) fn handles(state: State) -> impl IntoView {
             {down.map(|y| view! { <span class="sd-guide h" style=format!("top:{y}%")></span> })}
         }
     };
-    view! { <div class="sd-over">{cards}{boxes}{guides}</div> }
+    view! {
+        <div class="sd-over">
+            {cards::boxes(state, card_goes)}
+            {boxes}
+            {cards::over(state)}
+            {guides}
+        </div>
+    }
 }

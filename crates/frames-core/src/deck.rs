@@ -471,7 +471,12 @@ impl Deck {
                             id: e.id,
                             label: e.label(),
                             title: e.detail.title.clone(),
-                            text: e.text.clone(),
+                            // The plain cards style shows the subtitle where it has no short text.
+                            text: if e.text.is_empty() && *layout == TimelineLayout::Cards {
+                                e.detail.subtitle.clone()
+                            } else {
+                                e.text.clone()
+                            },
                             cover: e.detail.media.first().map(|m| m.id),
                             rotate: e.detail.media.first().map_or(0, |m| m.rotate),
                             focus: PictureFocus::default(),

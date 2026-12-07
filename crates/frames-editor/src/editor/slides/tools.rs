@@ -1,6 +1,6 @@
 //! The toolbar under the menus: how the selected thing looks, limited to the brand.
 
-use super::{Pick, State};
+use super::{cards, Pick, State};
 use crate::ui;
 use frames_core::{
     contrast_ratio, Align, FontRole, Ink, LayerShape, Link, SlideElement, SlideKind, Spacing,
@@ -26,7 +26,7 @@ fn change_style(state: State, id: Uuid, f: impl FnOnce(&mut TextStyle)) {
 }
 
 /// A drop-down of named values.
-fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
+pub(super) fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
     label: &'static str,
     options: Vec<(T, &'static str)>,
     now: T,
@@ -55,7 +55,7 @@ fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
     }
 }
 
-fn toggle(words: &'static str, on: bool, run: impl Fn() + 'static) -> impl IntoView {
+pub(super) fn toggle(words: &'static str, on: bool, run: impl Fn() + 'static) -> impl IntoView {
     view! {
         <button type="button" class="fx-btn fx-btn-sm" class:on=on aria-pressed=on.to_string() on:click=move |_| run()>
             {words}
@@ -234,7 +234,7 @@ fn shape_tools(state: State, e: &SlideElement, shape: LayerShape, ink: Ink) -> i
 }
 
 /// "Link" and the list under it.
-fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
+pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
     let name = state.deck.with_untracked(|d| now.map(|l| d.link_name(l)));
     let rows = move || {
         let places = state.deck.with_untracked(|d| {
@@ -294,10 +294,7 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
         };
         let sel = state.sel.get();
         if state.card.get().is_some() {
-            return match state.link_target() {
-                Some(now) => link_tool(state, now).into_any(),
-                None => "This card opens in place.".into_any(),
-            };
+            return cards::card_tools(state).into_any();
         }
         let picked: Vec<&SlideElement> = slide
             .elements
@@ -326,6 +323,7 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
                         "Background picture"
                     </button>
                     {remove}
+                    {slide.block().map(|b| cards::block_tools(state, b))}
                 }
                 .into_any();
             }

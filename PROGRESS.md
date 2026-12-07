@@ -646,3 +646,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** new editor links and layout fixes: lines, groups and cards (not Strips/Folders, which open in place) can
   link; no link badge, a "Goes to" tooltip instead; text and button boxes fit their words (`editor/slides/measure.rs`); full
   window. Core, render, editor tests, fmt, clippy (wasm) pass; both web apps built. Not seen on screen.
+- **2026-12-07:** new editor stage 6, cards in timelines and showcases (`frames-core/src/deck_cards.rs`, `editor/slides/cards.rs`):
+  select, type in place, picture, marker, filters, "+" and drag, duplicate, delete, "Create a linked slide?", open Strips and
+  Folders, wheel to move along a track. Core, render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
+  Next: stage 7 (media slider, maps, touchpoints, media library panel). A new linked slide has no pictures until then.

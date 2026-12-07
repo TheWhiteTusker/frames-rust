@@ -886,7 +886,9 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
             .filter(|p| !p.is_empty())
             .map(|p| view! { <li>{crate::edit::styled_text(css.clone(), p.to_string())}</li> })
             .collect();
-        (!rows.is_empty()).then(|| view! { <ul class="folder-points">{rows}</ul> }.into_any())
+        let part = crate::edit::part_of(NodePath::ItemField(item.id, Field::Points));
+        (!rows.is_empty())
+            .then(|| view! { <ul class="folder-points" data-part=part>{rows}</ul> }.into_any())
     };
     let words = if editing {
         let path = NodePath::ItemField(item.id, Field::More);
@@ -894,11 +896,12 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
             .into_any()
     } else {
         let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::More));
+        let part = crate::edit::part_of(NodePath::ItemField(item.id, Field::More));
         right
             .split("\n\n")
             .map(str::trim)
             .filter(|p| !p.is_empty())
-            .map(|p| view! { <p>{crate::edit::styled_text(css.clone(), p.to_string())}</p> })
+            .map(|p| view! { <p data-part=part.clone()>{crate::edit::styled_text(css.clone(), p.to_string())}</p> })
             .collect_view()
             .into_any()
     };
@@ -908,7 +911,8 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
             .into_any()
     } else {
         let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::Text));
-        view! { <p class="folder-line">{crate::edit::styled_text(css, short_line(&item))}</p> }
+        let part = crate::edit::part_of(NodePath::ItemField(item.id, Field::Text));
+        view! { <p class="folder-line" data-part=part>{crate::edit::styled_text(css, short_line(&item))}</p> }
             .into_any()
     };
     let id = item.id;
@@ -941,7 +945,9 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
                     }
                     .into_any()),
                 }}
-                <h2>{name_of(&item)}</h2>
+                <h2 data-part=crate::edit::part_of(NodePath::ItemField(item.id, Field::Title))>
+                    {name_of(&item)}
+                </h2>
                 {line}
                 {words}
             </div>

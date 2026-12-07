@@ -1,0 +1,666 @@
+//! The cards of a timeline or showcase on the canvas: selecting them, typing in their words,
+//! adding, moving and removing them, and their toolbar.
+
+use super::{
+    tools::{choice, link_tool, toggle},
+    Pick, State,
+};
+use crate::{dialogs::Modal, ui};
+use frames_core::{
+    BlockView, Card, CardField, Marker, PictureFocus, ShowcaseStyle, SmartBlock, ICON_IDS,
+};
+use leptos::{html, prelude::*, web_sys};
+use uuid::Uuid;
+
+impl State {
+    pub(super) fn block_now(self) -> Option<SmartBlock> {
+        self.slide_now().and_then(|s| s.block().cloned())
+    }
+
+    fn change_card(self, id: Uuid, f: impl FnOnce(&mut Card)) {
+        self.change(|d, at| {
+            d.change_card(at, id, f);
+            at
+        });
+    }
+
+    /// A card at `index`, or at the end; then asks about a slide for it.
+    pub(super) fn add_card(self, index: usize) {
+        self.finish_typing();
+        let mut made = None;
+        self.change(|d, at| {
+            made = d.add_card(at, index);
+            at
+        });
+        let Some(id) = made else {
+            return;
+        };
+        self.sel.set(Vec::new());
+        self.card.set(Some(id));
+        if self.block_now().is_some_and(|b| !b.opens_in_place()) {
+            self.ask.set(Some(id));
+        }
+    }
+
+    pub(super) fn add_card_after(self) {
+        let card = self.card.get_untracked();
+        let index = self.block_now().map_or(0, |b| {
+            b.cards
+                .iter()
+                .position(|c| Some(c.id) == card)
+                .map_or(b.cards.len(), |i| i + 1)
+        });
+        self.add_card(index);
+    }
+
+    pub(super) fn duplicate_card(self) {
+        let Some(id) = self.card.get_untracked() else {
+            return;
+        };
+        let mut made = None;
+        self.change(|d, at| {
+            let here = d.slides.get(at).map(|s| s.id);
+            made = d.duplicate_card(at, id);
+            // A copied slide may have moved the one shown.
+            d.slides
+                .iter()
+                .position(|s| Some(s.id) == here)
+                .unwrap_or(at)
+        });
+        self.card.set(made);
+    }
+
+    pub(super) fn remove_card(self) {
+        let Some(id) = self.card.get_untracked() else {
+            return;
+        };
+        self.change(|d, at| {
+            d.remove_card(at, id);
+            at
+        });
+        self.card.set(None);
+    }
+
+    /// Strips and Folders: shows the selected card open, or closes it.
+    pub(super) fn toggle_open(self, id: Uuid) {
+        self.finish_typing();
+        let open = self.opened.get_untracked() == Some(id);
+        self.card.set(Some(id));
+        self.opened.set((!open).then_some(id));
+    }
+
+    /// Types in a card's words, in a box over `at` (percent of the slide).
+    fn type_in_card(self, id: Uuid, field: CardField, at: [f32; 4]) {
+        self.finish_typing();
+        let Some(words) = self
+            .block_now()
+            .and_then(|b| b.card(id).map(|c| c.words(field)))
+        else {
+            return;
+        };
+        self.draft.set(words);
+        self.part.set(Some((id, field, at)));
+    }
+
+    /// Where a field is drawn, or else a strip across the bottom of its card.
+    fn part_place(self, id: Uuid, field: CardField) -> [f32; 4] {
+        let drawn = self
+            .parts
+            .with_untracked(|p| p.iter().find(|x| x.0 == id && x.1 == field).map(|x| x.2));
+        drawn.unwrap_or_else(|| {
+            self.cards
+                .with_untracked(|c| c.iter().find(|x| x.0 == id).map(|x| x.1))
+                .map_or([30.0, 45.0, 40.0, 8.0], |[x, y, w, h]| {
+                    [x, y + h * 0.7, w, h * 0.3]
+                })
+        })
+    }
+
+    /// Keeps what was typed in a card. Safe to call when nothing is being typed.
+    pub(super) fn finish_card_typing(self) {
+        let Some((id, field, _)) = self.part.try_get_untracked().flatten() else {
+            return;
+        };
+        self.part.set(None);
+        let words = self.draft.get_untracked();
+        let same = self
+            .block_now()
+            .and_then(|b| b.card(id).map(|c| c.words(field) == words))
+            .unwrap_or(true);
+        if !same {
+            self.change(|d, at| {
+                d.set_card_words(at, id, field, words);
+                at
+            });
+        }
+    }
+
+    /// Moves along a long track with the mouse wheel.
+    pub(super) fn pan_by(self, by: f64) {
+        let Some(block) = self.block_now() else {
+            return;
+        };
+        // Stops once the last card is wholly in view.
+        let last = block.cards.last().and_then(|c| {
+            self.cards
+                .with_untracked(|r| r.iter().find(|x| x.0 == c.id).map(|x| x.1))
+        });
+        if by > 0.0 && last.is_some_and(|[x, y, w, h]| x + w <= 96.0 && y + h <= 96.0) {
+            return;
+        }
+        self.pan.update(|p| *p = (*p + by * 2.0).max(0.0));
+    }
+}
+
+pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
+    let Some((id, x, y, false)) = state.grab.try_get_value().flatten() else {
+        return;
+    };
+    if (e.client_x() - x).abs() > 6 || (e.client_y() - y).abs() > 6 {
+        state.grab.set_value(Some((id, x, y, true)));
+        state.moving.set(true);
+    }
+}
+
+pub(super) fn pointer_up(state: State) {
+    let Some((id, .., moved)) = state.grab.try_update_value(Option::take).flatten() else {
+        return;
+    };
+    let onto = state.onto.get_untracked();
+    state.moving.set(false);
+    state.onto.set(None);
+    if let (true, Some(onto)) = (moved, onto.filter(|o| *o != id)) {
+        state.change(|d, at| {
+            d.move_card(at, id, onto);
+            at
+        });
+    }
+}
+
+fn boxed([x, y, w, h]: [f32; 4]) -> String {
+    format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
+}
+
+/// The cards' own boxes, under the other elements'.
+pub(super) fn boxes(
+    state: State,
+    goes_to: impl Fn(Uuid) -> String + Send + Sync + 'static,
+) -> impl IntoView {
+    move || {
+        state
+            .cards
+            .get()
+            .into_iter()
+            .map(|(id, at)| {
+                let goes = goes_to(id);
+                let pick = move || {
+                    state.finish_typing();
+                    state.sel.set(Vec::new());
+                    state.card.set(Some(id));
+                };
+                view! {
+                    <div
+                        class="sd-box sd-card"
+                        class:on=move || state.card.get() == Some(id)
+                        class:onto=move || state.moving.get() && state.onto.get() == Some(id)
+                        style=boxed(at)
+                        title=goes
+                        on:pointerdown=move |e| {
+                            e.stop_propagation();
+                            if e.button() == 0 {
+                                e.prevent_default();
+                                pick();
+                                state.grab.set_value(Some((id, e.client_x(), e.client_y(), false)));
+                            }
+                        }
+                        on:pointerenter=move |_| {
+                            if state.moving.get_untracked() {
+                                state.onto.set(Some(id));
+                            }
+                        }
+                        on:dblclick=move |_| {
+                            if state.block_now().is_some_and(|b| b.opens_in_place()) {
+                                state.toggle_open(id);
+                            }
+                        }
+                        on:contextmenu=move |e| {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            pick();
+                            let (x, y) = (e.client_x().into(), e.client_y().into());
+                            state.context.set(Some([x, y, y]));
+                        }
+                    ></div>
+                }
+            })
+            .collect_view()
+    }
+}
+
+/// Where the "+" between two cards, and the one after the last, go.
+fn gaps(cards: &[[f32; 4]]) -> Vec<(usize, f32, f32)> {
+    let middle = |r: &[f32; 4]| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    let mut gaps: Vec<(usize, f32, f32)> = cards
+        .windows(2)
+        .enumerate()
+        .map(|(i, pair)| {
+            let (a, b) = (pair[0], pair[1]);
+            let (ax, ay) = middle(&a);
+            let (bx, by) = middle(&b);
+            let (x, y) = if bx > a[0] + a[2] * 0.75 {
+                ((a[0] + a[2] + b[0]) / 2.0, (ay + by) / 2.0)
+            } else if by > a[1] + a[3] * 0.75 && (bx - ax).abs() < a[2] {
+                ((ax + bx) / 2.0, (a[1] + a[3] + b[1]) / 2.0)
+            } else {
+                // A new row: beside the card it follows.
+                (a[0] + a[2] + 1.0, ay)
+            };
+            (i + 1, x, y)
+        })
+        .collect();
+    if let Some(last) = cards.last() {
+        let down = cards.len() > 1 && cards[cards.len() - 2][0] == last[0];
+        let (x, y) = middle(last);
+        gaps.push(if down {
+            (cards.len(), x, last[1] + last[3] + 2.0)
+        } else {
+            (cards.len(), last[0] + last[2] + 1.5, y)
+        });
+    }
+    gaps
+}
+
+/// The words of the selected card, the "+" buttons, and the box being typed in.
+pub(super) fn over(state: State) -> impl IntoView {
+    let words = move || {
+        let card = state.card.get();
+        state
+            .parts
+            .get()
+            .into_iter()
+            .filter(|p| Some(p.0) == card)
+            .map(|(id, field, at)| {
+                view! {
+                    <div
+                        class="sd-box sd-part"
+                        title="Type here"
+                        style=boxed(at)
+                        on:pointerdown=move |e| {
+                            e.stop_propagation();
+                            if e.button() == 0 {
+                                e.prevent_default();
+                                state.type_in_card(id, field, at);
+                            }
+                        }
+                    ></div>
+                }
+            })
+            .collect_view()
+    };
+    let pluses = move || {
+        if state.moving.get() || state.opened.get().is_some() || state.part.get().is_some() {
+            return Vec::new();
+        }
+        let Some(block) = state.slide().and_then(|s| s.block().cloned()) else {
+            return Vec::new();
+        };
+        // In the block's order, as far as they are on the slide.
+        let drawn = state.cards.get();
+        let rects: Vec<[f32; 4]> = block
+            .cards
+            .iter()
+            .map_while(|c| drawn.iter().find(|d| d.0 == c.id).map(|d| d.1))
+            .collect();
+        gaps(&rects)
+            .into_iter()
+            .filter(|(_, x, y)| (0.0..=99.0).contains(x) && (0.0..=99.0).contains(y))
+            .map(|(index, x, y)| {
+                view! {
+                    <button
+                        type="button"
+                        class="sd-plus"
+                        title="Add a card here"
+                        aria-label="Add a card here"
+                        style=format!("left:{x}%;top:{y}%")
+                        on:pointerdown=|e| e.stop_propagation()
+                        on:click=move |_| state.add_card(index)
+                    >
+                        "+"
+                    </button>
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let typing = move || {
+        state.part.get().map(|(id, field, [x, y, w, h])| {
+            typing_box(state, id, field, [x, y, w.max(18.0), h.max(5.0)])
+        })
+    };
+    view! {
+        {words}
+        {pluses}
+        {typing}
+    }
+}
+
+fn typing_box(state: State, id: Uuid, field: CardField, at: [f32; 4]) -> impl IntoView {
+    let limit = field.limit();
+    let area = NodeRef::<html::Textarea>::new();
+    Effect::new(move |_| {
+        if let Some(a) = area.get() {
+            request_animation_frame(move || {
+                let _ = a.focus();
+            });
+        }
+    });
+    let look = state.deck.with_untracked(|d| {
+        format!(
+            "font-size:2.4cqmin;font-family:'{}';background:{};color:{}",
+            frames_core::nearest_font(&d.theme.body_font),
+            d.theme.background,
+            frames_core::contrast_text(&d.theme.background),
+        )
+    });
+    view! {
+        <div class="sd-box on" style=boxed(at) on:pointerdown=|e| e.stop_propagation()>
+            <textarea
+                class="sd-typing"
+                style=look
+                maxlength=limit.to_string()
+                node_ref=area
+                prop:value=state.draft.get_untracked()
+                on:input=move |e| state.draft.set(event_target_value(&e))
+                on:blur=move |_| {
+                    // A box replaced by another must not end that one's typing.
+                    let mine = state
+                        .part
+                        .try_get_untracked()
+                        .flatten()
+                        .is_some_and(|p| p.0 == id && p.1 == field);
+                    if mine {
+                        state.finish_card_typing();
+                    }
+                }
+                on:keydown=move |e| {
+                    let done = e.key() == "Escape" || (e.key() == "Enter" && !field.multiline());
+                    if done {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        state.finish_card_typing();
+                    }
+                }
+            ></textarea>
+            <span class="sd-count">{move || format!("{}/{limit}", state.draft.with(|d| d.chars().count()))}</span>
+        </div>
+    }
+}
+
+fn button(words: &'static str, run: impl Fn() + 'static) -> impl IntoView {
+    view! {
+        <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| run()>
+            {words}
+        </button>
+    }
+}
+
+/// The toolbar of the selected card.
+pub(super) fn card_tools(state: State) -> impl IntoView {
+    let block = state.block_now();
+    let id = state.card.get_untracked();
+    let Some((block, card)) = block.and_then(|b| {
+        let card = b.card(id?)?.clone();
+        Some((b, card))
+    }) else {
+        return ().into_any();
+    };
+    let id = card.id;
+    let timeline = matches!(block.view, BlockView::Timeline { .. });
+    let style = match block.view {
+        BlockView::Showcase { style } => Some(style),
+        BlockView::Timeline { .. } => None,
+    };
+    let open = state.opened.get() == Some(id);
+
+    let opening = block.opens_in_place().then(|| {
+        button(if open { "Close card" } else { "Open card" }, move || {
+            state.toggle_open(id)
+        })
+    });
+    // The words are also typed by clicking them; these reach the empty ones.
+    let mut fields: Vec<(&'static str, CardField)> = Vec::new();
+    if timeline {
+        fields.push(("Label", CardField::Label));
+    }
+    fields.push(("Title", CardField::Title));
+    if open && style == Some(ShowcaseStyle::Folders) {
+        fields.push(("Points", CardField::Points));
+        fields.push(("Description", CardField::More));
+    } else if open {
+        fields.push(("Subtitle", CardField::Subtitle));
+        fields.push(("Text", CardField::Body));
+    }
+    if !open || style == Some(ShowcaseStyle::Folders) {
+        fields.push(("Short text", CardField::Text));
+    }
+    let typed = fields
+        .into_iter()
+        .map(|(words, field)| {
+            button(words, move || {
+                let at = state.part_place(id, field);
+                // After this click is done with, so the box keeps the focus.
+                set_timeout(
+                    move || state.type_in_card(id, field, at),
+                    std::time::Duration::ZERO,
+                );
+            })
+        })
+        .collect_view();
+
+    let picture = button("Card picture", move || {
+        state.picking.set(Some(Pick::CardPicture(id)))
+    });
+    let with_picture = card.cover.map(|_| {
+        view! {
+            {button("Rotate ↻", move || state.change_card(id, |c| c.rotate = (c.rotate + 90) % 360))}
+            {button("Remove picture", move || state.change_card(id, |c| c.cover = None))}
+        }
+    });
+    let focus = (style == Some(ShowcaseStyle::Strips)).then(|| {
+        choice(
+            "Focus",
+            vec![
+                (PictureFocus::Left, "Left"),
+                (PictureFocus::Centre, "Centre"),
+                (PictureFocus::Right, "Right"),
+            ],
+            card.focus,
+            move |focus| state.change_card(id, |c| c.focus = focus),
+        )
+    });
+    let marker = timeline.then(|| {
+        // 0 is the label, 1 a picture, then the icons.
+        let now = match &card.marker {
+            Marker::Year => 0,
+            Marker::Image(_) => 1,
+            Marker::Icon(name) => ICON_IDS.iter().position(|i| i == name).map_or(0, |i| i + 2),
+        };
+        let mut options = vec![(0, "Label"), (1, "Picture…")];
+        options.extend(ICON_IDS.iter().enumerate().map(|(i, name)| (i + 2, *name)));
+        choice("Marker", options, now, move |n: usize| match n {
+            0 => state.change_card(id, |c| c.marker = Marker::Year),
+            1 => state.picking.set(Some(Pick::Marker(id))),
+            n => {
+                if let Some(name) = ICON_IDS.get(n - 2) {
+                    state.change_card(id, |c| c.marker = Marker::Icon((*name).to_string()));
+                }
+            }
+        })
+    });
+    let filters = block
+        .filters
+        .iter()
+        .map(|f| {
+            let (filter, on) = (f.id, card.filters.contains(&f.id));
+            let label = f.label.clone();
+            view! {
+                <button
+                    type="button"
+                    class="fx-btn fx-btn-sm"
+                    class:on=on
+                    aria-pressed=on.to_string()
+                    title="Filter"
+                    on:click=move |_| {
+                        state.change_card(id, |c| {
+                            if on {
+                                c.filters.retain(|x| *x != filter);
+                            } else {
+                                c.filters.push(filter);
+                            }
+                        })
+                    }
+                >
+                    {label}
+                </button>
+            }
+        })
+        .collect_view();
+    let link = match state.link_target() {
+        Some(now) => link_tool(state, now).into_any(),
+        None => "Opens in place".into_any(),
+    };
+    view! {
+        {opening}
+        {typed}
+        {picture}
+        {with_picture}
+        {focus}
+        {marker}
+        {filters}
+        {link}
+    }
+    .into_any()
+}
+
+/// With nothing selected on a slide with a timeline or showcase: adding cards, and the filters.
+pub(super) fn block_tools(state: State, block: &SmartBlock) -> impl IntoView {
+    let add = button("+ Add card", move || state.add_card(usize::MAX));
+    let filtered = match block.view {
+        BlockView::Timeline { .. } => true,
+        BlockView::Showcase { style } => style == ShowcaseStyle::Grid || !block.filters.is_empty(),
+    };
+    if !filtered {
+        return add.into_any();
+    }
+    let colours: Vec<String> = state
+        .deck
+        .with_untracked(|d| d.theme.inks().into_iter().map(|(_, hex)| hex).collect());
+    let rows = block
+        .filters
+        .iter()
+        .map(|f| {
+            let (id, now) = (f.id, f.color.clone());
+            let swatches = colours
+                .iter()
+                .map(|hex| {
+                    let (hex, set) = (hex.clone(), hex.clone());
+                    view! {
+                        <button
+                            type="button"
+                            class="sd-swatch"
+                            class:on=hex == now
+                            title="Filter colour"
+                            aria-label="Filter colour"
+                            style=format!("background:{hex}")
+                            on:click=move |_| {
+                                let set = set.clone();
+                                state.change(|d, at| {
+                                    d.change_filter(at, id, |f| f.color = set);
+                                    at
+                                });
+                            }
+                        ></button>
+                    }
+                })
+                .collect_view();
+            view! {
+                <span class="sd-tool sd-filter">
+                    <input
+                        class="fx-input"
+                        aria-label="Filter name"
+                        maxlength="24"
+                        prop:value=f.label.clone()
+                        on:change=move |e| {
+                            let label = event_target_value(&e);
+                            state.change(|d, at| {
+                                d.change_filter(at, id, |f| f.label = label);
+                                at
+                            });
+                        }
+                    />
+                    {swatches}
+                    {button("×", move || {
+                        state.change(|d, at| {
+                            d.remove_filter(at, id);
+                            at
+                        })
+                    })}
+                </span>
+            }
+        })
+        .collect_view();
+    view! {
+        {add}
+        {rows}
+        {toggle("+ Filter", false, move || {
+            state.change(|d, at| {
+                d.add_filter(at);
+                at
+            })
+        })}
+    }
+    .into_any()
+}
+
+/// "Create a linked slide?", after a card is added.
+pub(super) fn question(state: State) -> impl IntoView {
+    move || {
+        state.ask.get().map(|id| {
+            let close = Callback::new(move |()| state.ask.set(None));
+            view! {
+                <Modal title="Create a linked slide?" on_close=close>
+                    <p>"Tapping the new card will open it."</p>
+                    <div class="sd-ask">
+                        <ui::Button on:click=move |_| state.ask.set(None)>"Not now"</ui::Button>
+                        <ui::Button
+                            kind=ui::Kind::Primary
+                            on:click=move |_| {
+                                state.ask.set(None);
+                                state.change(|d, at| {
+                                    d.add_card_slide(at, id);
+                                    at
+                                });
+                            }
+                        >
+                            "Create slide"
+                        </ui::Button>
+                    </div>
+                </Modal>
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gaps;
+
+    #[test]
+    fn plus_buttons_sit_between_the_cards() {
+        let row = [[10.0, 40.0, 20.0, 20.0], [40.0, 40.0, 20.0, 20.0]];
+        let found = gaps(&row);
+        assert_eq!(found[0], (1, 35.0, 50.0));
+        assert_eq!(found[1].0, 2);
+        let column = [[10.0, 10.0, 20.0, 20.0], [10.0, 40.0, 20.0, 20.0]];
+        assert_eq!(gaps(&column)[0], (1, 20.0, 35.0));
+    }
+}

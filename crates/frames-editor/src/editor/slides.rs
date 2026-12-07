@@ -3,6 +3,7 @@
 //! text, shapes, lines and pictures.
 
 mod canvas;
+mod cards;
 mod measure;
 mod tools;
 
@@ -16,8 +17,8 @@ use crate::{
     ui,
 };
 use frames_core::{
-    AlignTo, Card, Deck, InteractiveFrame, LayerShape, Link, Order, Slide, SlideElement, SlideKind,
-    TextRole,
+    AlignTo, BlockView, Card, CardField, Deck, InteractiveFrame, LayerShape, Link, Marker, Order,
+    ShowcaseStyle, Slide, SlideElement, SlideKind, TextRole,
 };
 use frames_render::{MediaKinds, SlideStill};
 use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
@@ -108,6 +109,9 @@ enum Pick {
     Video,
     Replace(Uuid),
     Background,
+    CardPicture(Uuid),
+    /// The picture in a timeline card's marker.
+    Marker(Uuid),
 }
 
 #[derive(Clone, Copy)]
@@ -141,6 +145,21 @@ struct State {
     fits: RwSignal<Vec<(Uuid, [f32; 4])>>,
     cards: RwSignal<Vec<(Uuid, [f32; 4])>>,
     guides: RwSignal<(Option<f32>, Option<f32>)>,
+    /// Where each card's words are drawn.
+    parts: RwSignal<Vec<(Uuid, CardField, [f32; 4])>>,
+    /// The words of a card being typed in, and where.
+    part: RwSignal<Option<(Uuid, CardField, [f32; 4])>>,
+    /// The strip or folder shown open.
+    opened: RwSignal<Option<Uuid>>,
+    /// How far along a long track the canvas is.
+    pan: RwSignal<f64>,
+    /// A card pressed: it, where, and whether it has been dragged.
+    grab: StoredValue<Option<(Uuid, i32, i32, bool)>>,
+    moving: RwSignal<bool>,
+    /// The card a dragged card is over.
+    onto: RwSignal<Option<Uuid>>,
+    /// The new card asked about: should it have a slide?
+    ask: RwSignal<Option<Uuid>>,
 }
 
 impl State {
@@ -220,6 +239,7 @@ impl State {
 
     /// Keeps what was typed. Safe to call when nothing is being typed.
     fn finish_typing(self) {
+        self.finish_card_typing();
         let Some(id) = self.typing.try_get_untracked().flatten() else {
             return;
         };
@@ -303,6 +323,14 @@ impl State {
                 }
             }),
             Pick::Background => self.on_slide(|s| s.background = Some(media)),
+            Pick::CardPicture(card) => self.change(|d, at| {
+                d.change_card(at, card, |c| (c.cover, c.rotate) = (Some(media), 0));
+                at
+            }),
+            Pick::Marker(card) => self.change(|d, at| {
+                d.change_card(at, card, |c| c.marker = Marker::Image(media));
+                at
+            }),
         }
     }
 
@@ -382,6 +410,9 @@ impl State {
     }
 
     fn remove(self) {
+        if self.card.get_untracked().is_some() {
+            return self.remove_card();
+        }
         let sel = self.sel.get_untracked();
         self.on_slide(|s| s.remove(&sel));
         self.sel.set(Vec::new());
@@ -406,6 +437,9 @@ impl State {
     }
 
     fn copy_here(self) {
+        if self.card.get_untracked().is_some() {
+            return self.duplicate_card();
+        }
         let sel = self.sel.get_untracked();
         if let Some(copies) = self.slide_now().map(|s| s.copies(&sel)) {
             self.put(&copies);
@@ -554,12 +588,13 @@ fn act(
 fn clipboard_rows(state: State, open: RwSignal<Option<&'static str>>) -> impl IntoView {
     let has = state.selected();
     let held = !state.clipboard.with_untracked(Vec::is_empty);
+    let card = state.card.get_untracked().is_some();
     view! {
         {act(open, "Cut (Ctrl+X)", has, move || state.cut())}
         {act(open, "Copy (Ctrl+C)", has, move || state.copy())}
         {act(open, "Paste (Ctrl+V)", held, move || state.paste())}
-        {act(open, "Duplicate (Ctrl+D)", has, move || state.copy_here())}
-        {act(open, "Delete (Del)", has, move || state.remove())}
+        {act(open, "Duplicate (Ctrl+D)", has || card, move || state.copy_here())}
+        {act(open, "Delete (Del)", has || card, move || state.remove())}
     }
 }
 
@@ -687,6 +722,14 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         fits: RwSignal::new(Vec::new()),
         cards: RwSignal::new(Vec::new()),
         guides: RwSignal::new((None, None)),
+        parts: RwSignal::new(Vec::new()),
+        part: RwSignal::new(None),
+        opened: RwSignal::new(None),
+        pan: RwSignal::new(0.0),
+        grab: StoredValue::new(None),
+        moving: RwSignal::new(false),
+        onto: RwSignal::new(None),
+        ask: RwSignal::new(None),
     };
     state.keep();
     let kinds = RwSignal::new(kinds);
@@ -701,6 +744,20 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         state.typing.set(None);
         state.linking.set(false);
         state.card.set(None);
+        state.part.set(None);
+        state.opened.set(None);
+        state.pan.set(0.0);
+        state.ask.set(None);
+    });
+    Effect::new(move |_| {
+        let card = state.card.get();
+        if state
+            .opened
+            .get_untracked()
+            .is_some_and(|o| Some(o) != card)
+        {
+            state.opened.set(None);
+        }
     });
     // A card and elements are never selected together.
     Effect::new(move |_| {
@@ -715,8 +772,14 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
     ) {
         on_cleanup(move || timer.clear());
     }
-    let moves = window_event_listener(ev::pointermove, move |e| canvas::pointer_moved(state, &e));
-    let ups = window_event_listener(ev::pointerup, move |_| canvas::pointer_up(state));
+    let moves = window_event_listener(ev::pointermove, move |e| {
+        canvas::pointer_moved(state, &e);
+        cards::pointer_moved(state, &e);
+    });
+    let ups = window_event_listener(ev::pointerup, move |_| {
+        canvas::pointer_up(state);
+        cards::pointer_up(state);
+    });
     on_cleanup(move || {
         moves.remove();
         ups.remove();
@@ -743,6 +806,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             || menu.get_untracked().is_some()
             || state.picking.get_untracked().is_some()
             || state.linking.get_untracked()
+            || state.ask.get_untracked().is_some()
         {
             return;
         }
@@ -755,6 +819,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|t| t.closest(".sd-list").ok().flatten().is_some());
         let step = if e.shift_key() { 2.0 } else { 0.25 };
+        let card = state.card.get_untracked().is_some();
         match (ctrl, e.key().to_lowercase().as_str()) {
             (true, "z") if e.shift_key() => state.redo(),
             (true, "z") => state.undo(),
@@ -763,13 +828,14 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             (true, "x") if has => state.cut(),
             (true, "v") => state.paste(),
             (true, "a") => state.select_all(),
-            (true, "d") if has => state.copy_here(),
+            (true, "d") if has || card => state.copy_here(),
             (true, "d") if on_list => state.duplicate(),
             (true, "g") => state.group(!e.shift_key()),
             (true, "k") => state.open_links(),
-            (false, "delete" | "backspace") if has => state.remove(),
+            (false, "delete" | "backspace") if has || card => state.remove(),
             (false, "delete") if on_list => state.delete(),
             (false, "escape") if has => state.sel.set(Vec::new()),
+            (false, "escape") if state.opened.get_untracked().is_some() => state.opened.set(None),
             (false, "escape") => state.card.set(None),
             (false, "arrowleft") if has => state.nudge(-step, 0.0),
             (false, "arrowright") if has => state.nudge(step, 0.0),
@@ -919,6 +985,32 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             })
             .collect_view()
     };
+    // Where the open card and a carousel's selected card are in the block.
+    let place = move |id: Option<Uuid>| {
+        let at = state.at.get();
+        state.deck.with(|d| {
+            let block = d.slides.get(at)?.block()?;
+            block.cards.iter().position(|c| Some(c.id) == id)
+        })
+    };
+    let open_at = Memo::new(move |_| place(state.opened.get()));
+    let middle_at = Memo::new(move |last: Option<&Option<usize>>| {
+        let at = state.at.get();
+        let carousel = state.deck.with(|d| {
+            d.slides.get(at).and_then(Slide::block).is_some_and(|b| {
+                matches!(
+                    b.view,
+                    BlockView::Showcase {
+                        style: ShowcaseStyle::Carousel
+                    }
+                )
+            })
+        });
+        let selected = place(state.card.get());
+        carousel
+            .then(|| selected.or_else(|| last.copied().flatten()))
+            .flatten()
+    });
     let canvas = move || {
         let deck = state.deck.get();
         view! {
@@ -929,6 +1021,9 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 kinds=kinds.get()
                 zoom=zoom.get()
                 over=move || canvas::handles(state)
+                open=open_at.get()
+                middle=middle_at.get()
+                pan=state.pan
             />
         }
     };
@@ -954,6 +1049,21 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                                 {order_rows(state, shut)}
                             }
                         })}
+                    {state
+                        .card
+                        .get_untracked()
+                        .map(|id| {
+                            let opens = state.block_now().is_some_and(|b| b.opens_in_place());
+                            view! {
+                                {opens
+                                    .then(|| {
+                                        act(shut, "Open or close", true, move || state.toggle_open(id))
+                                    })}
+                                {act(shut, "Add card after", true, move || state.add_card_after())}
+                                {act(shut, "Duplicate (Ctrl+D)", true, move || state.duplicate_card())}
+                                {act(shut, "Delete (Del)", true, move || state.remove_card())}
+                            }
+                        })}
                     {act(shut, "Link (Ctrl+K)", state.link_target().is_some(), move || {
                         state.open_links()
                     })}
@@ -966,6 +1076,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             let accept = match pick {
                 Pick::Video => Accept::Video,
                 Pick::Picture => Accept::Image,
+                Pick::CardPicture(_) | Pick::Marker(_) => Accept::Image,
                 Pick::Replace(_) | Pick::Background => Accept::Any,
             };
             view! {
@@ -1083,6 +1194,10 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                             state.sel.set(Vec::new());
                             state.card.set(None);
                         }
+                        on:wheel=move |e| {
+                            let (x, y) = (e.delta_x(), e.delta_y());
+                            state.pan_by(if x.abs() > y.abs() { x } else { y });
+                        }
                     >
                         {canvas}
                     </div>
@@ -1092,6 +1207,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             {context_menu}
             {selection_menu}
             {picker}
+            {cards::question(state)}
             {move || {
                 previewing
                     .get()

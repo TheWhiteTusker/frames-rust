@@ -456,6 +456,8 @@ pub fn Browse(
 fn CardBody(item: Item) -> impl IntoView {
     let turn = item.cover_turn();
     let (title, line) = (item.detail.title.clone(), short_line(&item));
+    let part = |field| crate::edit::part_of(NodePath::ItemField(item.id, field));
+    let (title_part, line_part) = (part(Field::Title), part(Field::Text));
     // In the editor the words are typed on the card itself.
     let (title, line) = if edit_ctx().is_some() {
         let field = |field, value: String, placeholder| {
@@ -477,8 +479,8 @@ fn CardBody(item: Item) -> impl IntoView {
                                         view! { <Turned id rotate=turn class="cover" /> }
                 })}
             <div class="card-body">
-                <h3>{title}</h3>
-                <p>{line}</p>
+                <h3 data-part=title_part>{title}</h3>
+                <p data-part=line_part>{line}</p>
             </div>
         </div>
     }
@@ -784,7 +786,12 @@ pub fn ItemDetail(
         .into_any(),
     };
     let words = |path: NodePath, value: &str, placeholder: &'static str| match edit {
-        None => styled_text(style_of(path), value.to_string()),
+        None => view! {
+            <span data-part=crate::edit::part_of(path)>
+                {styled_text(style_of(path), value.to_string())}
+            </span>
+        }
+        .into_any(),
         Some(_) => view! {
             <EditText path value=value.to_string() placeholder class="detail-words" />
         }

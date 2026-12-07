@@ -369,6 +369,14 @@ pub fn edit_ctx() -> Option<EditCtx> {
     use_context::<EditCtx>()
 }
 
+/// The mark on a card's words, by which the editor finds where each is drawn.
+pub(crate) fn part_of(path: NodePath) -> Option<String> {
+    match path {
+        NodePath::ItemField(id, field) => Some(format!("{id}:{field:?}")),
+        _ => None,
+    }
+}
+
 /// Text on a card or in the heading. In the player it is plain text, and omitted when empty. In
 /// the editor it is a click-to-type field: select the card first, then click the text.
 #[component]
@@ -382,7 +390,8 @@ pub fn EditText(
         if value.trim().is_empty() {
             return ().into_any();
         }
-        return view! { <div class=class>{styled_text(style_of(path), value)}</div> }.into_any();
+        return view! { <div class=class data-part=part_of(path)>{styled_text(style_of(path), value)}</div> }
+            .into_any();
     };
 
     let el = NodeRef::<html::Div>::new();

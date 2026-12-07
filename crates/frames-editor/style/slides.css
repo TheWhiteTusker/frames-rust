@@ -55,3 +55,10 @@
 .sd-guide.h{left:0;right:0;height:1px}
 .sd .fx-menu>button.on{background:var(--surface-hover);font-weight:600}
 .sd-card{cursor:pointer}
+.sd-card.onto{border:2px dashed var(--accent)}
+.sd-part{cursor:text}
+.sd-part:hover{border-color:var(--accent)}
+.sd-plus{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;border:1px solid var(--accent);background:var(--surface-raised);color:var(--text);cursor:pointer;line-height:1;padding:0;opacity:.75;z-index:5}
+.sd-plus:hover{opacity:1;background:var(--surface-hover)}
+.sd-filter .fx-input{width:9rem}
+.sd-ask{display:flex;justify-content:flex-end;gap:var(--space-2)}

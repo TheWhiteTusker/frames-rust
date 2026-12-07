@@ -111,6 +111,8 @@ fn styles_of(deck: &Deck) -> BTreeMap<String, TextStyle> {
 fn item_of(card: &Card, ix: usize) -> Item {
     let detail = card.open.as_deref().cloned().unwrap_or_else(|| Detail {
         title: card.title.clone(),
+        // One timeline style shows this on its cards.
+        subtitle: card.text.clone(),
         ..Detail::default()
     });
     Item {
@@ -440,9 +442,31 @@ pub fn SlideStill(
     /// Drawn exactly over the slide, at its size on the page: the editor's handles.
     #[prop(optional, into)]
     over: Option<ViewFn>,
+    /// The strip or folder shown open.
+    #[prop(optional_no_strip)]
+    open: Option<usize>,
+    /// The card a carousel shows in the middle.
+    #[prop(optional_no_strip)]
+    middle: Option<usize>,
+    /// How far along a long track the view is.
+    #[prop(optional)]
+    pan: Option<RwSignal<f64>>,
 ) -> impl IntoView {
     provide_views(&deck, kinds);
-    provide_context(ShowState::new());
+    let shows = ShowState::new();
+    shows.open.set(open);
+    shows.at.set(middle.unwrap_or(0) as f64);
+    provide_context(shows);
+    if let Some(pos) = pan {
+        provide_context(Playing {
+            pos,
+            dragged: RwSignal::new(true),
+            auto: Signal::derive(|| false),
+            remote: false,
+            target: Signal::derive(|| None),
+            done: Callback::new(|()| {}),
+        });
+    }
     let look = look_of(&deck, title, false);
     let (width, height) = (deck.width, deck.height);
     let slide = deck.slides.get(index).cloned();

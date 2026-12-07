@@ -1,6 +1,7 @@
 //! Where things are drawn on the canvas, so the selection boxes fit them.
 
 use super::State;
+use frames_core::CardField;
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
 use uuid::Uuid;
 
@@ -61,6 +62,13 @@ fn join(found: &mut Vec<(Uuid, Sides)>, id: Uuid, s: Sides) {
     }
 }
 
+/// The part of a box that is on the slide.
+fn clipped([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    let (right, bottom) = ((x + w).min(100.0), (y + h).min(100.0));
+    let (x, y) = (x.max(0.0), y.max(0.0));
+    [x, y, right - x, bottom - y]
+}
+
 /// In percent of the slide; what is not on it, or has no size yet, is left out.
 fn percent(found: Vec<(Uuid, Sides)>, slide: &web_sys::DomRect) -> Vec<(Uuid, [f32; 4])> {
     let across = |v: f64| ((v - slide.left()) / slide.width() * 100.0) as f32;
@@ -70,7 +78,8 @@ fn percent(found: Vec<(Uuid, Sides)>, slide: &web_sys::DomRect) -> Vec<(Uuid, [f
         .filter_map(|(id, [l, t, r, b])| {
             let (x, y) = (across(l), down(t));
             let (w, h) = (across(r) - x, down(b) - y);
-            (w >= 1.0 && h >= 0.5 && x < 100.0 && y < 100.0).then_some((id, [x, y, w, h]))
+            let on = x < 100.0 && y < 100.0 && x + w > 0.0 && y + h > 0.0;
+            (w >= 1.0 && h >= 0.5 && on).then_some((id, [x, y, w, h]))
         })
         .collect()
 }
@@ -101,7 +110,37 @@ pub(super) fn take(state: State) {
             join(&mut cards, id, sides(&el.get_bounding_client_rect()));
         }
     }
-    let (fits, cards) = (percent(fits, &slide), percent(cards, &slide));
+    // A field drawn in several pieces (a folder's paragraphs) is one box.
+    let mut parts: Vec<(Uuid, CardField, [f32; 4])> = Vec::new();
+    let mut found: Vec<(CardField, Vec<(Uuid, Sides)>)> = Vec::new();
+    for el in all(".sd-stage .dk-block [data-part]") {
+        let Some((id, field)) = el.get_attribute("data-part").and_then(|v| {
+            let (id, field) = v.split_once(':')?;
+            Some((id.parse().ok()?, CardField::named(field)?))
+        }) else {
+            continue;
+        };
+        let sides = sides(&el.get_bounding_client_rect());
+        match found.iter_mut().find(|f| f.0 == field) {
+            Some((_, boxes)) => join(boxes, id, sides),
+            None => found.push((field, vec![(id, sides)])),
+        }
+    }
+    for (field, boxes) in found {
+        parts.extend(
+            percent(boxes, &slide)
+                .into_iter()
+                .map(|(id, at)| (id, field, clipped(at))),
+        );
+    }
+    if state.parts.try_with_untracked(|p| *p != parts) == Some(true) {
+        state.parts.set(parts);
+    }
+    let fits = percent(fits, &slide);
+    let cards: Vec<(Uuid, [f32; 4])> = percent(cards, &slide)
+        .into_iter()
+        .map(|(id, at)| (id, clipped(at)))
+        .collect();
     // Only a change redraws the boxes.
     if state.fits.try_with_untracked(|f| *f != fits) == Some(true) {
         state.fits.set(fits);
