@@ -201,7 +201,7 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
     let previous = RwSignal::new(None::<(Uuid, frames_core::Theme)>);
     let problem = RwSignal::new(None::<String>);
     let groups = RwSignal::new(Vec::<crate::api::BrandGroup>::new());
-    if !ed.template {
+    {
         leptos::task::spawn_local(async move {
             if let Ok(list) = crate::api::brand_groups().await {
                 groups.try_set(list);
@@ -385,6 +385,8 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
                     }
                 })
         }}
+        <BrandLogos ed groups />
+        <SectionColours ed />
         <details class="fx-details">
         <summary>"Fine-tune colours and fonts"</summary>
         <div class="fx-props-group">
@@ -427,6 +429,125 @@ pub fn BrandPanel(ed: Editor) -> impl IntoView {
         </div>
         </details>
     }
+}
+
+/// Every version of the brand's logo. A click puts one on the screen being shown; it can also be
+/// dragged to its place.
+#[component]
+fn BrandLogos(ed: Editor, groups: RwSignal<Vec<crate::api::BrandGroup>>) -> impl IntoView {
+    let note = use_context::<super::state::BrandNote>();
+    let add = use_context::<super::AddLogo>();
+    let logos = move || {
+        let brand = note.and_then(|n| n.brand.get());
+        let mut list: Vec<(String, Uuid)> = groups.with(|g| {
+            g.iter()
+                .flat_map(|g| &g.brands)
+                .find(|b| Some(b.id) == brand)
+                .map(|b| b.logos.iter().map(|l| (l.name.clone(), l.media)).collect())
+                .unwrap_or_default()
+        });
+        if list.is_empty() {
+            let own = ed.frame.with(|f| f.theme.logo);
+            list.extend(own.map(|media| ("Logo".to_string(), media)));
+        }
+        list
+    };
+    view! {
+        <div class="fx-props-group">
+            <span class="fx-label-text">"Logos"</span>
+            {move || {
+                let list = logos();
+                if list.is_empty() {
+                    return view! { <p class="fx-hint">"This brand has no logo."</p> }.into_any();
+                }
+                list.into_iter()
+                    .map(|(name, media)| {
+                        let label = format!("Add the {name} logo");
+                        view! {
+                            <button
+                                type="button"
+                                class="fx-logo-pick"
+                                title=label.clone()
+                                aria-label=label
+                                draggable="true"
+                                on:dragstart=move |e: leptos::ev::DragEvent| {
+                                    if let Some(data) = e.data_transfer() {
+                                        let _ = data.set_data(super::DRAGGED_LOGO, &media.to_string());
+                                    }
+                                }
+                                on:click=move |_| {
+                                    if let Some(add) = add {
+                                        add.0.run((media, None));
+                                    }
+                                }
+                            >
+                                <img src=frames_render::media_url(media) alt="" draggable="false" />
+                                <span>{name}</span>
+                            </button>
+                        }
+                    })
+                    .collect_view()
+                    .into_any()
+            }}
+        </div>
+    }
+}
+
+/// Where the sections' colours come from.
+#[component]
+fn SectionColours(ed: Editor) -> impl IntoView {
+    use frames_core::{ItemColors, ShowcaseStyle};
+    let (kind, grid) = ed.frame.with_untracked(|f| {
+        let showcase = matches!(f.main, MainView::Showcase { .. });
+        (
+            f.showcase.kind,
+            showcase && f.showcase.style == ShowcaseStyle::Grid,
+        )
+    });
+    // A feedback wall and a welcome screen have no sections to colour.
+    if matches!(kind, ShowKind::Feedback | ShowKind::Welcome) {
+        return ().into_any();
+    }
+    // A grid has one fill or the brand's surface; the other styles can colour each section.
+    let choices: &'static [(ItemColors, &str)] = if grid && kind == ShowKind::Products {
+        &[
+            (ItemColors::Single, "Single colour"),
+            (ItemColors::Palette, "Brand surface"),
+        ]
+    } else {
+        &[
+            (ItemColors::Single, "Single colour"),
+            (ItemColors::Palette, "Brand palette"),
+            (ItemColors::Accent, "Single accent"),
+            (ItemColors::Tints, "Tints of accent"),
+        ]
+    };
+    view! {
+        <crate::ui::Field label="Section colours">
+            <crate::ui::Select on:change=move |e| {
+                let picked = event_target_value(&e).parse::<usize>().ok();
+                if let Some((to, _)) = picked.and_then(|i| choices.get(i)) {
+                    ed.edit("", |f| f.item_colors = *to);
+                }
+            }>
+                {choices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(to, words))| {
+                        view! {
+                            <option
+                                value=i.to_string()
+                                selected=move || ed.frame.with(|f| f.item_colors) == to
+                            >
+                                {words}
+                            </option>
+                        }
+                    })
+                    .collect_view()}
+            </crate::ui::Select>
+        </crate::ui::Field>
+    }
+    .into_any()
 }
 
 // -------------------------------------------------------------- Settings
@@ -595,53 +716,6 @@ fn WelcomeProps(ed: Editor) -> impl IntoView {
 }
 
 // ------------------------------------------------------------------ Main
-
-/// The timeline's style, chosen from live thumbnails of every style on the frame's own size and
-/// look. Switching is an ordinary edit (undoable) and never changes the items.
-#[component]
-pub fn StylePicker(ed: Editor) -> impl IntoView {
-    let current = move || {
-        ed.frame.with(|f| match &f.main {
-            MainView::Timeline { layout, .. } => *layout,
-            MainView::Showcase { .. } => frames_core::TimelineLayout::Cards,
-        })
-    };
-    // The thumbnails are drawn like the built-in templates, in the template brand.
-    let look = RwSignal::new(None::<frames_core::Theme>);
-    leptos::task::spawn_local(async move {
-        let theme = crate::api::template_look().await.ok().flatten();
-        look.try_set(Some(theme.map(|t| t.theme).unwrap_or_default()));
-    });
-    let options = move || {
-        let theme = look.get()?;
-        Some(
-            frames_core::TimelineLayout::ALL
-                .into_iter()
-                .map(|layout| {
-                    let mut thumb = ed
-                        .frame
-                        .with_untracked(|f| crate::wizard::preview::style_sample(f, layout));
-                    thumb.theme = theme.clone();
-                    view! {
-                        <button
-                            type="button"
-                            class="fx-style-opt"
-                            class:on=move || current() == layout
-                            aria-pressed=move || (current() == layout).to_string()
-                            on:click=move |_| ed.edit("", |f| model::set_layout(f, layout))
-                        >
-                            <crate::wizard::preview::PlainStill frame=thumb />
-                            <span>{layout.label()}</span>
-                        </button>
-                    }
-                })
-                .collect_view(),
-        )
-    };
-    view! {
-        <div class="fx-style-grid">{options}</div>
-    }
-}
 
 #[component]
 fn MainProps(ed: Editor) -> impl IntoView {
@@ -1082,55 +1156,29 @@ fn set_item_filter(f: &mut frames_core::InteractiveFrame, id: Uuid, value: Optio
     }
 }
 
-/// The label beside an item: its step number or year, or words of the author's own.
+/// The label beside an item.
 fn label_field(ed: Editor, id: Uuid) -> impl IntoView {
     let value = move || {
         ed.frame.with(|f| match &f.main {
             MainView::Timeline { events, .. } => events
                 .iter()
                 .find(|e| e.id == id)
-                .map(|e| {
-                    if e.date_label.is_empty() {
-                        e.year.to_string()
-                    } else {
-                        e.date_label.clone()
-                    }
-                })
+                .map(|e| e.label())
                 .unwrap_or_default(),
             _ => String::new(),
         })
     };
-    let state = Memo::new(move |_| ed.frame.with(|f| model::label_state(f, id)));
-    let note = move || match state.get() {
-        (true, _) => view! {
-            <span class="fx-help">
-                "Custom label · "
-                <button
-                    type="button"
-                    class="fx-text-btn"
-                    on:click=move |_| ed.edit("", |f| model::use_automatic_label(f, id))
-                >
-                    "Use automatic"
-                </button>
-            </span>
-        }
-        .into_any(),
-        (false, true) => view! { <span class="fx-help">"Numbered automatically"</span> }.into_any(),
-        _ => ().into_any(),
-    };
     view! {
-        <div class="fx-field">
-            <label class="fx-label">
-                <span class="fx-label-text">"Label"</span>
-                <crate::ui::Input
-                    prop:value=value
-                    on:change=move |e| {
-                        let text = event_target_value(&e);
-                        ed.edit("label", |f| model::set_year_text(f, id, &text));
-                    } {..} type="text" />
-            </label>
-            {note}
-        </div>
+        <label class="fx-field">
+            <span class="fx-label-text">"Label"</span>
+            <crate::ui::Input
+                attr:placeholder="Add a label"
+                prop:value=value
+                on:change=move |e| {
+                    let text = event_target_value(&e);
+                    ed.edit("label", |f| model::set_label_text(f, id, &text));
+                } {..} type="text" />
+        </label>
     }
 }
 

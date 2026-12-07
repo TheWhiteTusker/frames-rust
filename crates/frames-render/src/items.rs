@@ -59,11 +59,7 @@ pub fn items_of(main: &MainView) -> (bool, Vec<Filter>, Vec<Item>) {
                 .map(|(ix, e)| Item {
                     colour: e.colour.unwrap_or(ix as u32),
                     id: e.id,
-                    tag: if e.date_label.is_empty() {
-                        e.year.to_string()
-                    } else {
-                        e.date_label.clone()
-                    },
+                    tag: e.label(),
                     cover: e.detail.media.first().map(|m| m.id),
                     filter: e.filter,
                     more_filters: Vec::new(),

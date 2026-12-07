@@ -424,12 +424,14 @@ impl Detail {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(remote = "Self")]
 pub struct TimelineEvent {
     pub id: ItemId,
     pub year: i32,
     #[serde(default)]
     pub date_label: String,
-    /// The author typed the label, so it is never numbered over.
+    /// The label is exactly what `date_label` says, even when that is nothing. Content saved
+    /// before this showed the year for an empty one, and is converted on load.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub custom_label: bool,
     #[serde(default)]
@@ -448,26 +450,29 @@ pub struct TimelineEvent {
     pub detail: Detail,
 }
 
-/// The number in an automatic "Step 3" label.
-pub fn step_number(label: &str) -> Option<u32> {
-    label.strip_prefix("Step ")?.trim().parse().ok()
-}
-
-impl TimelineEvent {
-    /// A label of the author's own. One typed before the flag existed counts too, unless it
-    /// reads like a step number.
-    pub fn has_custom_label(&self) -> bool {
-        self.custom_label
-            || (!self.date_label.is_empty() && step_number(&self.date_label).is_none())
+impl Serialize for TimelineEvent {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        TimelineEvent::serialize(self, s)
     }
 }
 
-/// Number the items that don't have a label of their own 1, 2, 3 in the order they stand.
-pub fn number_steps(events: &mut [TimelineEvent]) {
-    let mut n = 0;
-    for e in events.iter_mut().filter(|e| !e.has_custom_label()) {
-        n += 1;
-        e.date_label = format!("Step {n}");
+impl<'de> Deserialize<'de> for TimelineEvent {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut event = TimelineEvent::deserialize(d)?;
+        event.date_label = event.label();
+        event.custom_label = true;
+        Ok(event)
+    }
+}
+
+impl TimelineEvent {
+    /// The label as it is shown.
+    pub fn label(&self) -> String {
+        if self.date_label.is_empty() && !self.custom_label {
+            self.year.to_string()
+        } else {
+            self.date_label.clone()
+        }
     }
 }
 
@@ -788,14 +793,6 @@ impl InteractiveFrame {
                         i.detail.title.truncate(end);
                     }
                 }
-            }
-        }
-        // A timeline of steps is always in order when it is saved.
-        if let MainView::Timeline { events, .. } = &mut self.main {
-            let auto =
-                |e: &TimelineEvent| !e.has_custom_label() && step_number(&e.date_label).is_some();
-            if events.iter().any(auto) {
-                number_steps(events);
             }
         }
         let details: Vec<&mut Detail> = match &mut self.main {

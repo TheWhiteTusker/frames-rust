@@ -3,7 +3,7 @@
 
 use super::{presets::shape_name, state::Wizard};
 use frames_core::{Detail, FrameKind, InteractiveFrame, MainType, MainView, ShowcaseItem};
-use frames_render::{media_url, theme_vars, EditOff, MediaKinds, Still};
+use frames_render::{media_url, theme_vars, MediaKinds, Still};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -141,32 +141,4 @@ pub fn Preview(w: Wizard) -> impl IntoView {
             <p class="fx-preview-caption">{caption}</p>
         </aside>
     }
-}
-
-/// The frame's size and look with one timeline style and placeholder items, for a style thumbnail.
-pub fn style_sample(
-    frame: &InteractiveFrame,
-    layout: frames_core::TimelineLayout,
-) -> InteractiveFrame {
-    let mut sample = InteractiveFrame::new(
-        MainType::Timeline,
-        frame.width,
-        frame.height,
-        frame.theme.clone(),
-    );
-    if let MainView::Timeline {
-        layout: l, events, ..
-    } = &mut sample.main
-    {
-        *l = layout;
-        *events = frames_core::placeholder_timeline(layout, 6);
-    }
-    sample
-}
-
-/// A still that is never editable, even when drawn inside the editor.
-#[component]
-pub fn PlainStill(frame: InteractiveFrame) -> impl IntoView {
-    provide_context(EditOff);
-    view! { <Still frame title="Timeline" kinds=MediaKinds::default() /> }
 }

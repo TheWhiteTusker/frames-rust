@@ -53,6 +53,12 @@ struct CanvasUi {
 
 /// The data type of a picture dragged from the Media panel.
 pub const DRAGGED_MEDIA: &str = "application/x-frames-media";
+/// A logo dragged from the Brand panel onto the screen.
+pub const DRAGGED_LOGO: &str = "application/x-frames-logo";
+
+/// Puts a version of the logo on the screen, at a place in percent or in the middle.
+#[derive(Clone, Copy)]
+pub struct AddLogo(pub Callback<(uuid::Uuid, Option<(f32, f32)>)>);
 
 /// The element at or above an event's target that matches, with the id in its `attribute`.
 fn under(e: &web_sys::Event, attribute: &str) -> Option<(web_sys::Element, uuid::Uuid)> {
@@ -105,6 +111,23 @@ fn show_track() {
 fn carries_media(e: &ev::DragEvent) -> bool {
     e.data_transfer()
         .is_some_and(|d| d.types().includes(&DRAGGED_MEDIA.into(), 0))
+}
+
+fn carries_logo(e: &web_sys::DragEvent) -> bool {
+    e.data_transfer()
+        .is_some_and(|d| d.types().includes(&DRAGGED_LOGO.into(), 0))
+}
+
+/// Where on the slide something was dropped, in percent.
+fn place_on_stage(e: &web_sys::DragEvent) -> Option<(f32, f32)> {
+    let stage = document()
+        .query_selector(".fx-preview-stage .stage")
+        .ok()
+        .flatten()?
+        .get_bounding_client_rect();
+    let x = (f64::from(e.client_x()) - stage.left()) / stage.width() * 100.0;
+    let y = (f64::from(e.client_y()) - stage.top()) / stage.height() * 100.0;
+    Some((x as f32, y as f32))
 }
 
 /// The section whose card picture is under the pointer.
@@ -638,6 +661,30 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
             put_layer(item);
         }
     };
+    let add_logo = Callback::new(move |(media, to): (uuid::Uuid, Option<(f32, f32)>)| {
+        // The brand's own logo follows the brand; another version is that picture.
+        let main = ed.frame.with_untracked(|f| f.theme.logo) == Some(media);
+        let mut item = LayerItem::new(if main {
+            LayerKind::Logo
+        } else {
+            LayerKind::Image { media: Some(media) }
+        });
+        let size = LayerItem::new(LayerKind::Logo);
+        (item.w, item.h, item.x, item.y) = (size.w, size.h, size.x, size.y);
+        if let Some((x, y)) = to {
+            item.x = (x - item.w / 2.0).clamp(0.0, 100.0 - item.w);
+            item.y = (y - item.h / 2.0).clamp(0.0, 100.0 - item.h);
+        }
+        let at = screen_key.get_untracked();
+        let id = item.id;
+        ed.edit("", |f| {
+            if let Some(list) = model::layer_mut(f, at) {
+                list.push(item);
+            }
+        });
+        ed.layer.set(Some(id));
+    });
+    provide_context(AddLogo(add_logo));
     let ui = CanvasUi {
         picking,
         layer_picking,
@@ -986,10 +1033,6 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let brand_id = doc.brand_id;
     let size_text = move || ed.frame.with(|f| format!("{} × {}", f.width, f.height));
 
-    let switch = move || {
-        view! { <overlays::ViewSwitch previewing want_preview on_preview=Callback::new(open_preview) /> }
-    };
-
     view! {
         <div class="fx-editor">
             <overlays::EditorHeader
@@ -1005,6 +1048,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                 on_retry=Callback::new(move |()| ed.save_now())
                 on_save_template=Callback::new(move |()| templating.set(true))
                 on_push=Callback::new(move |()| pushing.set(true))
+                on_preview=Callback::new(open_preview)
             />
             {ed.template.then(|| view! { <overlays::TemplateBanner /> })}
             {move || {
@@ -1019,9 +1063,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                     <rail::Rail open=panel guests=ed.frame.with_untracked(model::is_welcome) />
                     {move || panel.get().map(|p| view! { <rail::RailPanel ed panel=p /> })}
                     <section class="fx-pane fx-pane-preview" aria-label="Canvas">
-                        <toolbar::Toolbar ed ui screen=screen_key>
-                            {switch()}
-                        </toolbar::Toolbar>
+                        <toolbar::Toolbar ed ui screen=screen_key />
                         <div
                             class="fx-preview-stage"
                             // Looked at before the card selects itself: only the picture of a
@@ -1089,11 +1131,24 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                 context.set(Some(([x, y, y], pointed)));
                             }
                             on:dragover=move |e| {
-                                if carries_media(&e) && under(&e, "data-item").is_some() {
+                                if carries_logo(&e)
+                                    || carries_media(&e) && under(&e, "data-item").is_some()
+                                {
                                     e.prevent_default();
                                 }
                             }
                             on:drop=move |e| {
+                                if carries_logo(&e) {
+                                    e.prevent_default();
+                                    let media = e
+                                        .data_transfer()
+                                        .and_then(|d| d.get_data(DRAGGED_LOGO).ok())
+                                        .and_then(|v| v.parse::<uuid::Uuid>().ok());
+                                    if let Some(media) = media {
+                                        add_logo.run((media, place_on_stage(&e)));
+                                    }
+                                    return;
+                                }
                                 if !carries_media(&e) {
                                     return;
                                 }
@@ -1174,7 +1229,17 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                         .then(|| {
                             view! {
                                 <div class="fx-preview-over">
-                                    <div class="fx-preview-top">{switch()}</div>
+                                    <div class="fx-preview-top fx-preview-close">
+                                        <button
+                                            type="button"
+                                            class="fx-icon-btn"
+                                            title="Close preview (Esc)"
+                                            aria-label="Close preview"
+                                            on:click=move |_| previewing.set(false)
+                                        >
+                                            "×"
+                                        </button>
+                                    </div>
                                     <overlays::PreviewFrame
                                         slug=play_slug.clone()
                                         on_close=Callback::new(move |()| previewing.set(false))

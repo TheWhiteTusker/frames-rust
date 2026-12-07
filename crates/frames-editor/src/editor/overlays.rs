@@ -165,6 +165,9 @@ pub fn EditorHeader(
     on_retry: Callback<()>,
     on_save_template: Callback<()>,
     on_push: Callback<()>,
+    /// Shows the "Preview" button. The DIY editor has its own switch instead.
+    #[prop(optional)]
+    on_preview: Option<Callback<()>>,
 ) -> impl IntoView {
     let back = if template {
         ("/frames", "Back to templates")
@@ -231,15 +234,29 @@ pub fn EditorHeader(
                 }}
             </div>
             <div class="fx-bar-end">
-                {(!template).then(|| view! { <FrameActions on_save_template on_push /> })}
+                {if template {
+                    on_preview.map(|run| view! { <PreviewButton run /> }).into_any()
+                } else {
+                    view! { <FrameActions on_save_template on_push on_preview /> }.into_any()
+                }}
             </div>
         </header>
     }
 }
 
-/// A frame's actions: a menu (Save as template) and push to screen. A template has neither.
 #[component]
-fn FrameActions(on_save_template: Callback<()>, on_push: Callback<()>) -> impl IntoView {
+fn PreviewButton(run: Callback<()>) -> impl IntoView {
+    view! { <crate::ui::Button on:click=move |_| run.run(())>"Preview"</crate::ui::Button> }
+}
+
+/// A frame's actions: a menu (Save as template), preview and push to screen. A template has only
+/// the preview.
+#[component]
+fn FrameActions(
+    on_save_template: Callback<()>,
+    on_push: Callback<()>,
+    on_preview: Option<Callback<()>>,
+) -> impl IntoView {
     let open = RwSignal::new(false);
     view! {
         <div class="fx-menu-wrap">
@@ -268,6 +285,7 @@ fn FrameActions(on_save_template: Callback<()>, on_push: Callback<()>) -> impl I
                 </crate::ui::Menu>
             </Show>
         </div>
+        {on_preview.map(|run| view! { <PreviewButton run /> })}
         <crate::ui::Button kind=crate::ui::Kind::Primary on:click=move |_| on_push.run(())>
             "Push to screen"
         </crate::ui::Button>

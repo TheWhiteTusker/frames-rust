@@ -172,7 +172,7 @@ fn Card(
         <EditText
             path=NodePath::ItemField(id, Field::Year)
             value=item.tag.clone()
-            placeholder="Year"
+            placeholder="Add a label"
             class="tl2-year"
         />
     };
@@ -184,7 +184,7 @@ fn Card(
                 <EditText
                     path=NodePath::ItemField(id, Field::Year)
                     value=item.tag.clone()
-                    placeholder="Year"
+                    placeholder="Add a label"
                     class="tl2-yearline"
                 />
             }),

@@ -87,7 +87,7 @@ fn marker_face(item: &Item, shape: Shape, m: &Rect) -> AnyView {
             <EditText
                 path=NodePath::ItemField(id, Field::Year)
                 value=item.tag.clone()
-                placeholder="Year"
+                placeholder="Add a label"
                 class="tlx-year"
             />
         }
@@ -246,7 +246,7 @@ pub fn StyledTimeline(
                     <EditText
                         path=NodePath::ItemField(id, Field::Year)
                         value=item.tag.clone()
-                        placeholder="Year"
+                        placeholder="Add a label"
                         class="tlx-yearline"
                     />
                 }

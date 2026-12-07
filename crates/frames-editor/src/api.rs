@@ -510,24 +510,6 @@ pub async fn themes(brand: Uuid) -> Result<Vec<ThemeItem>, String> {
     .await
 }
 
-/// The brand and theme built-in templates belong to.
-#[derive(Clone, Deserialize, PartialEq)]
-pub struct TemplateLook {
-    pub brand_id: Uuid,
-    pub theme_id: Uuid,
-    pub theme: frames_core::Theme,
-}
-
-pub async fn template_look() -> Result<Option<TemplateLook>, String> {
-    read(
-        Request::get("/api/templates/look")
-            .send()
-            .await
-            .map_err(network)?,
-    )
-    .await
-}
-
 /// Every theme of every brand (the Brands tab draws a preview of each brand's default).
 pub async fn all_themes() -> Result<Vec<ThemeItem>, String> {
     read(Request::get("/api/themes").send().await.map_err(network)?).await

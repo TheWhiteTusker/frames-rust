@@ -94,14 +94,16 @@ architecture doc for the design.
 
 - Plain words on screen. No "app", "module", "NEEDS_INPUT", or technical notes in labels.
 - Every setting has one home. Don't add the same control in two places.
-- In the Interactive editor every control exists in exactly one place. Top toolbar: text formatting
-  (S/M/L, Bold, Italic, Align, Colour) when text is selected or being typed, and the style's own
-  controls when nothing is selected. Right panel: settings of the selected picture, logo, shape or
-  section.
+- Interactive editor: it is always in edit mode; the header has ⋯, "Preview" and "Push to screen".
+  A style comes with its template. "+ Add" sits at the top-left of the canvas area.
+  - Top toolbar = how the selected thing looks, limited to the brand.
+  - Floating bar above the selection = actions.
+  - Right panel = only content that can't be seen or edited on the canvas.
+  - No control is in two of these places.
 - Nothing covers the selected item: toolbars and popovers sit beside it.
 - Choices are preselected to the sensible default (default brand, default theme, Single colour).
-- Follow the Canva-style editor layout: header with Edit | Preview, left icon rail with panels,
-  contextual toolbar, right panel for the selection only, screen tabs under the canvas.
+- Follow the Canva-style editor layout: header, left icon rail with panels, contextual toolbar,
+  right panel only when needed, screen tabs under the canvas. (The DIY editor keeps Edit | Preview.)
 
 ### Reporting
 

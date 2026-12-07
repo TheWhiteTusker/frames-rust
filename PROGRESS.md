@@ -604,3 +604,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   clippy (native, wasm) pass; editor built. Not checked on screen.
 - **2026-12-07:** Brands button on the home page styled like "+ New"; the icon before "Frames" in the breadcrumb removed. 31
   editor tests, fmt, clippy (native, wasm) pass; editor built. Not checked on screen.
+- **2026-12-07:** Interactive editor rework, stage A of A-D (rules now in CLAUDE.md): no Edit | Preview (Preview button in header),
+  no Style or Numbering; labels are typed text (old ones converted on load); Section colours and logos in the Brand panel; "+ Add"
+  alone at top-left. Core, render, editor tests, fmt, clippy pass; both apps built. API tests not run (no local database).
+  Not checked on screen. Next: B (all text on canvas), C (toolbar, floating bar), D (right panel); wait for the user's test.

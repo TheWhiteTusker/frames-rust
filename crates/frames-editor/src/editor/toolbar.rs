@@ -2,14 +2,13 @@
 //! nothing is picked, the item's own when one is, a free-hand item's, or the text style while typing.
 
 use super::{
-    model::{self, Numbering, ScreenKey},
-    props::StylePicker,
+    model::{self, ScreenKey},
     state::Editor,
     CanvasUi,
 };
 use frames_core::{
-    Align, Ink, ItemColors, LayerItem, LayerKind, LayerShape, MainView, ShowKind, ShowcaseStyle,
-    TextSize, TextStyle, WallSpeed,
+    Align, Ink, LayerItem, LayerKind, LayerShape, MainView, ShowKind, ShowcaseStyle, TextSize,
+    TextStyle, WallSpeed,
 };
 use frames_render::{Field, NodePath};
 use leptos::prelude::*;
@@ -474,191 +473,64 @@ fn shape_tools(ed: Editor, id: Uuid, shape: LayerShape) -> AnyView {
     .into_any()
 }
 
+/// The controls of the screen itself: what its style can be told. Which style it is comes with
+/// its template, and its colours are in the Brand panel.
 fn main_tools(ed: Editor) -> AnyView {
     match ed.frame.with_untracked(|f| f.showcase.kind) {
         ShowKind::Feedback => return wall_tools(ed),
-        ShowKind::CaseStudies => return case_tools(ed),
-        // A welcome screen's design is its template's.
-        ShowKind::Welcome => return ().into_any(),
+        // A welcome screen's and a case study's design are their templates'.
+        ShowKind::CaseStudies | ShowKind::Welcome => return ().into_any(),
         ShowKind::Products => {}
     }
-    let timeline = ed
+    if ed
         .frame
-        .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }));
-    let styles = RwSignal::new(false);
-    let style = timeline.then(|| {
-        view! {
-            <span class="fx-menu-wrap">
-                <button
-                    type="button"
-                    class="fx-tool"
-                    aria-haspopup="dialog"
-                    on:click=move |_| styles.update(|o| *o = !*o)
-                >
-                    "Style ▾"
-                </button>
-                {move || {
-                    styles
-                        .get()
-                        .then(|| {
-                            view! {
-                                <crate::ui::Popover
-                                    label="Style"
-                                    on_close=Callback::new(move |()| styles.set(false))
-                                >
-                                    <div class="fx-style-pop">
-                                        <StylePicker ed />
-                                    </div>
-                                </crate::ui::Popover>
-                            }
-                        })
-                }}
-            </span>
-        }
-    });
-    let numbering = timeline.then(|| {
-        let label = Signal::derive(move || {
-            format!("Numbering: {}", ed.frame.with(model::numbering).label())
-        });
-        let choices = Callback::new(move |()| {
-            let now = ed.frame.with_untracked(model::numbering);
-            [Numbering::Steps, Numbering::Years, Numbering::Custom]
-                .into_iter()
-                .map(|to| {
-                    let run = Callback::new(move |()| {
-                        let year = js_sys::Date::new_0().get_full_year() as i32;
-                        ed.edit("", |f| model::set_numbering(f, to, year));
-                    });
-                    (to.label().to_string(), to == now, run)
-                })
-                .collect()
-        });
-        view! { <Drop label choices /> }
-    });
+        .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }))
+    {
+        return ().into_any();
+    }
     let shows = move || ed.frame.with(|f| f.showcase);
-    let showcase = (!timeline).then(|| {
-        let label = Signal::derive(move || format!("Style: {}", shows().style.label()));
-        let choices = Callback::new(move |()| {
-            let now = ed.frame.with_untracked(|f| f.showcase.style);
-            ShowcaseStyle::ALL
-                .into_iter()
-                .map(|to| {
-                    let run = Callback::new(move |()| ed.edit("", |f| f.showcase.style = to));
-                    (to.label().to_string(), to == now, run)
-                })
-                .collect()
-        });
-        let wheel = Memo::new(move |_| shows().style == ShowcaseStyle::Wheel);
-        let wheel_tools = move || {
-            wheel.get().then(|| {
-                let side = Signal::derive(move || {
-                    let side = if shows().wheel_right { "Right" } else { "Left" };
-                    format!("Wheel from: {side}")
-                });
-                let sides = Callback::new(move |()| {
-                    let now = ed.frame.with_untracked(|f| f.showcase.wheel_right);
-                    [(false, "Left"), (true, "Right")]
-                        .into_iter()
-                        .map(|(to, words)| {
-                            let run = Callback::new(move |()| {
-                                ed.edit("", |f| f.showcase.wheel_right = to)
-                            });
-                            (words.to_string(), to == now, run)
-                        })
-                        .collect()
-                });
-                let depth = Signal::derive(move || {
-                    let depth = if shows().flat_wheel { "Flat" } else { "3D" };
-                    format!("Depth: {depth}")
-                });
-                let depths = Callback::new(move |()| {
-                    let now = ed.frame.with_untracked(|f| f.showcase.flat_wheel);
-                    [(false, "3D"), (true, "Flat")]
-                        .into_iter()
-                        .map(|(to, words)| {
-                            let run = Callback::new(move |()| {
-                                ed.edit("", |f| f.showcase.flat_wheel = to)
-                            });
-                            (words.to_string(), to == now, run)
-                        })
-                        .collect()
-                });
-                view! {
-                    <Drop label=side title="On a portrait screen the wheel comes from the bottom" choices=sides />
-                    <Drop label=depth choices=depths />
-                }
-            })
-        };
-        view! {
-            <Drop label choices />
-            {wheel_tools}
-        }
-    });
-    // A grid has one fill or the brand's surface; the other styles can colour each section.
-    let grid = ed
-        .frame
-        .with_untracked(|f| f.showcase.style == ShowcaseStyle::Grid);
-    let colours: &'static [(ItemColors, &str)] = if timeline || !grid {
-        &[
-            (ItemColors::Single, "Single colour"),
-            (ItemColors::Palette, "Brand palette"),
-            (ItemColors::Accent, "Single accent"),
-            (ItemColors::Tints, "Tints of accent"),
-        ]
-    } else {
-        &[
-            (ItemColors::Single, "Single colour"),
-            (ItemColors::Palette, "Brand surface"),
-        ]
-    };
-    let choices = Callback::new(move |()| {
-        let now = ed.frame.with_untracked(|f| f.item_colors);
-        colours
-            .iter()
-            .map(|&(to, words)| {
-                let run = Callback::new(move |()| ed.edit("", |f| f.item_colors = to));
-                (words.to_string(), to == now, run)
-            })
-            .collect()
-    });
-    view! {
-        {style}
-        {showcase}
-        {numbering}
-        <Drop label="Section colours".to_string() choices />
-    }
-    .into_any()
-}
-
-/// The one style a kind of frame has, shown where the other kinds choose theirs.
-fn only_style(name: &'static str) -> impl IntoView {
-    let label = Signal::derive(move || format!("Style: {name}"));
-    let choices =
-        Callback::new(move |()| vec![(name.to_string(), true, Callback::new(move |()| {}))]);
-    view! { <Drop label choices /> }
-}
-
-fn case_tools(ed: Editor) -> AnyView {
-    let choices = Callback::new(move |()| {
-        let now = ed.frame.with_untracked(|f| f.item_colors);
-        [
-            (ItemColors::Single, "Single colour"),
-            (ItemColors::Palette, "Brand palette"),
-            (ItemColors::Accent, "Single accent"),
-            (ItemColors::Tints, "Tints of accent"),
-        ]
-        .into_iter()
-        .map(|(to, words)| {
-            let run = Callback::new(move |()| ed.edit("", |f| f.item_colors = to));
-            (words.to_string(), to == now, run)
+    let wheel = Memo::new(move |_| shows().style == ShowcaseStyle::Wheel);
+    let wheel_tools = move || {
+        wheel.get().then(|| {
+            let side = Signal::derive(move || {
+                let side = if shows().wheel_right { "Right" } else { "Left" };
+                format!("Wheel from: {side}")
+            });
+            let sides = Callback::new(move |()| {
+                let now = ed.frame.with_untracked(|f| f.showcase.wheel_right);
+                [(false, "Left"), (true, "Right")]
+                    .into_iter()
+                    .map(|(to, words)| {
+                        let run = Callback::new(move |()| {
+                            ed.edit("", |f| f.showcase.wheel_right = to)
+                        });
+                        (words.to_string(), to == now, run)
+                    })
+                    .collect()
+            });
+            let depth = Signal::derive(move || {
+                let depth = if shows().flat_wheel { "Flat" } else { "3D" };
+                format!("Depth: {depth}")
+            });
+            let depths = Callback::new(move |()| {
+                let now = ed.frame.with_untracked(|f| f.showcase.flat_wheel);
+                [(false, "3D"), (true, "Flat")]
+                    .into_iter()
+                    .map(|(to, words)| {
+                        let run = Callback::new(move |()| {
+                            ed.edit("", |f| f.showcase.flat_wheel = to)
+                        });
+                        (words.to_string(), to == now, run)
+                    })
+                    .collect()
+            });
+            view! {
+                <Drop label=side title="On a portrait screen the wheel comes from the bottom" choices=sides />
+                <Drop label=depth choices=depths />
+            }
         })
-        .collect()
-    });
-    view! {
-        {only_style("Wheel")}
-        <Drop label="Section colours".to_string() choices />
-    }
-    .into_any()
+    };
+    view! { {wheel_tools} }.into_any()
 }
 
 fn wall_tools(ed: Editor) -> AnyView {
@@ -678,11 +550,7 @@ fn wall_tools(ed: Editor) -> AnyView {
             })
             .collect()
     });
-    view! {
-        {only_style("Wall")}
-        <Drop label choices />
-    }
-    .into_any()
+    view! { <Drop label choices /> }.into_any()
 }
 
 /// "+ Add": a free-hand item on the screen being shown.
@@ -708,10 +576,9 @@ fn Add(ui: CanvasUi) -> impl IntoView {
                     ink: Ink::Auto,
                 },
             ),
-            add("Image", LayerKind::Image { media: None }),
-            add("Logo", LayerKind::Logo),
-            add("Rectangle", shape(LayerShape::Rect)),
-            add("Circle", shape(LayerShape::Circle)),
+            add("Picture", LayerKind::Image { media: None }),
+            add("Shape: rectangle", shape(LayerShape::Rect)),
+            add("Shape: circle", shape(LayerShape::Circle)),
             add("Line", shape(LayerShape::Line)),
         ];
         list
@@ -720,13 +587,7 @@ fn Add(ui: CanvasUi) -> impl IntoView {
 }
 
 #[component]
-pub fn Toolbar(
-    ed: Editor,
-    ui: CanvasUi,
-    #[prop(into)] screen: Signal<ScreenKey>,
-    /// What sits in the middle of the row.
-    children: Children,
-) -> impl IntoView {
+pub fn Toolbar(ed: Editor, ui: CanvasUi, #[prop(into)] screen: Signal<ScreenKey>) -> impl IntoView {
     let showing = Memo::new(move |_| {
         // Typing counts only while what is typed in is still the selection.
         if let Some(path) = ui.editing.get() {
@@ -754,7 +615,6 @@ pub fn Toolbar(
             (None, at) => Showing::Screen(at),
         }
     });
-    let grid = Memo::new(move |_| ed.frame.with(|f| f.showcase.style == ShowcaseStyle::Grid));
     let controls = move || match showing.get() {
         Showing::Typing(path) => {
             let set = Callback::new(move |to| ui.typing_style.set(to));
@@ -774,16 +634,12 @@ pub fn Toolbar(
             }
         }
         Showing::Item(_) => ().into_any(),
-        Showing::Screen(ScreenKey::Main) => {
-            // Which colour choices there are depends on the style.
-            grid.track();
-            main_tools(ed)
-        }
+        Showing::Screen(ScreenKey::Main) => main_tools(ed),
         Showing::Screen(_) => ().into_any(),
     };
     view! {
         <div
-            class="fx-context-bar"
+            class="fx-context-bar fx-own-bar"
             role="toolbar"
             aria-label="Canvas"
             // While typing, a click here must not take the cursor out of the text.
@@ -793,11 +649,10 @@ pub fn Toolbar(
                 }
             }
         >
-            <div class="fx-tool-side">{controls}</div>
-            <div class="fx-tool-middle">{children()}</div>
-            <div class="fx-tool-side fx-tool-end">
+            <div class="fx-tool-side">
                 <Add ui />
             </div>
+            <div class="fx-tool-middle">{controls}</div>
         </div>
     }
 }

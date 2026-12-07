@@ -746,7 +746,7 @@ pub fn ItemDetail(
         .into_any(),
     };
     // Only a timeline item has a label.
-    let tag = (!item.tag.is_empty()).then(|| words(field(Field::Year), &item.tag, "Label"));
+    let tag = (!item.tag.is_empty()).then(|| words(field(Field::Year), &item.tag, "Add a label"));
     let title = words(field(Field::Title), &item.detail.title, "Add a title");
     let subtitle = words(
         field(Field::Subtitle),

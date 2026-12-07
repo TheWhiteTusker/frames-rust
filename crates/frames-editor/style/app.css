@@ -929,3 +929,10 @@
 .fx-seg.fx-zoom.fx-media-chips button{flex:1 1 auto;min-width:0;padding:0 var(--space-1);white-space:nowrap}
 /* A confirmation's own button shows that Enter will press it. */
 .fx-modal [data-confirm]:focus{outline:3px solid var(--text);outline-offset:3px}
+
+/* The Interactive editor's bar: "+ Add" alone at the left, the selection's controls in the middle. */
+.fx-context-bar.fx-own-bar{grid-template-columns:auto minmax(0,1fr)}
+.fx-own-bar .fx-tool-middle{flex-wrap:wrap;gap:var(--space-2)}
+.fx-preview-close{justify-content:flex-end}
+.fx-logo-pick{display:flex;align-items:center;gap:var(--space-3);width:100%;padding:var(--space-2);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text);cursor:grab}
+.fx-logo-pick img{width:5rem;height:2.5rem;object-fit:contain}
