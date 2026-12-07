@@ -5,12 +5,10 @@
 mod canvas;
 mod cards;
 mod measure;
+mod slider;
 mod tools;
 
-use super::{
-    fields::{Accept, MediaPicker},
-    overlays::PreviewFrame,
-};
+use super::overlays::PreviewFrame;
 use crate::{
     api::{self, FrameDoc},
     icons::Icon,
@@ -112,6 +110,12 @@ enum Pick {
     CardPicture(Uuid),
     /// The picture in a timeline card's marker.
     Marker(Uuid),
+    /// A new item at the end of a slider.
+    SliderPicture(Uuid),
+    SliderVideo(Uuid),
+    SliderReplace(Uuid, usize),
+    /// A slider video's voice-over.
+    Voice(Uuid, usize),
 }
 
 #[derive(Clone, Copy)]
@@ -160,6 +164,16 @@ struct State {
     onto: RwSignal<Option<Uuid>>,
     /// The new card asked about: should it have a slide?
     ask: RwSignal<Option<Uuid>>,
+    /// The item of the selected slider that is shown.
+    item: RwSignal<usize>,
+    touch: RwSignal<Option<Uuid>>,
+    /// The next click on the picture places a touchpoint.
+    placing: RwSignal<bool>,
+    /// Where each slider's picture is drawn.
+    pics: RwSignal<Vec<(Uuid, [f32; 4])>>,
+    touch_drag: StoredValue<Option<slider::TouchDrag>>,
+    /// The map dialog: the slider, and which item (none adds one).
+    mapping: RwSignal<Option<(Uuid, Option<usize>)>>,
 }
 
 impl State {
@@ -331,6 +345,10 @@ impl State {
                 d.change_card(at, card, |c| c.marker = Marker::Image(media));
                 at
             }),
+            Pick::SliderPicture(_)
+            | Pick::SliderVideo(_)
+            | Pick::SliderReplace(..)
+            | Pick::Voice(..) => self.picked_for_slider(pick, media),
         }
     }
 
@@ -644,7 +662,8 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                 {act(open, "Circle", true, move || state.insert_shape(LayerShape::Circle))}
                 {act(open, "Line", true, move || state.insert_shape(LayerShape::Line))}
                 {act(open, "Logo", logo, move || state.insert(SlideKind::Logo, 14.0, 9.0))}
-                {later(&["Table", "Icon", "QR", "Media slider"])}
+                {later(&["Table", "Icon", "QR"])}
+                {row(open, "Media slider", on(slider::insert))}
                 {act(open, "Link (Ctrl+K)", state.link_target().is_some(), move || state.open_links())}
             }
             .into_any()
@@ -730,6 +749,12 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         moving: RwSignal::new(false),
         onto: RwSignal::new(None),
         ask: RwSignal::new(None),
+        item: RwSignal::new(0),
+        touch: RwSignal::new(None),
+        placing: RwSignal::new(false),
+        pics: RwSignal::new(Vec::new()),
+        touch_drag: StoredValue::new(None),
+        mapping: RwSignal::new(None),
     };
     state.keep();
     let kinds = RwSignal::new(kinds);
@@ -759,6 +784,14 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             state.opened.set(None);
         }
     });
+    let selection = Memo::new(move |_| state.sel.get());
+    Effect::new(move |_| {
+        selection.track();
+        state.item.set(0);
+        state.touch.set(None);
+        state.placing.set(false);
+        state.picking.set(None);
+    });
     // A card and elements are never selected together.
     Effect::new(move |_| {
         if state.sel.with(|s| !s.is_empty()) {
@@ -776,7 +809,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         canvas::pointer_moved(state, &e);
         cards::pointer_moved(state, &e);
     });
-    let ups = window_event_listener(ev::pointerup, move |_| {
+    let ups = window_event_listener(ev::pointerup, move |e| {
+        slider::pointer_up(state, &e);
         canvas::pointer_up(state);
         cards::pointer_up(state);
     });
@@ -801,7 +835,12 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             previewing.set(false);
             return;
         }
+        if e.key() == "Escape" && state.picking.get_untracked().is_some() {
+            state.picking.set(None);
+            return;
+        }
         if typing
+            || state.mapping.get_untracked().is_some()
             || previewing.get_untracked()
             || menu.get_untracked().is_some()
             || state.picking.get_untracked().is_some()
@@ -820,7 +859,11 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             .is_some_and(|t| t.closest(".sd-list").ok().flatten().is_some());
         let step = if e.shift_key() { 2.0 } else { 0.25 };
         let card = state.card.get_untracked().is_some();
+        let touch = state.touch.get_untracked().is_some();
         match (ctrl, e.key().to_lowercase().as_str()) {
+            (false, "delete" | "backspace") if touch => state.remove_touch(),
+            (false, "escape") if state.placing.get_untracked() => state.placing.set(false),
+            (false, "escape") if touch => state.touch.set(None),
             (true, "z") if e.shift_key() => state.redo(),
             (true, "z") => state.undo(),
             (true, "y") => state.redo(),
@@ -1011,6 +1054,11 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             .then(|| selected.or_else(|| last.copied().flatten()))
             .flatten()
     });
+    let shown_item = Memo::new(move |_| {
+        let sel = state.sel.get();
+        let [id] = sel.as_slice() else { return None };
+        Some((*id, state.item.get()))
+    });
     let canvas = move || {
         let deck = state.deck.get();
         view! {
@@ -1024,6 +1072,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 open=open_at.get()
                 middle=middle_at.get()
                 pan=state.pan
+                shown=shown_item.get()
             />
         }
     };
@@ -1068,24 +1117,6 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                         state.open_links()
                     })}
                 </ui::Menu>
-            }
-        })
-    };
-    let picker = move || {
-        state.picking.get().map(|pick| {
-            let accept = match pick {
-                Pick::Video => Accept::Video,
-                Pick::Picture => Accept::Image,
-                Pick::CardPicture(_) | Pick::Marker(_) => Accept::Image,
-                Pick::Replace(_) | Pick::Background => Accept::Any,
-            };
-            view! {
-                <MediaPicker
-                    kinds
-                    accept
-                    on_close=Callback::new(move |()| state.picking.set(None))
-                    on_pick=Callback::new(move |media| state.picked(pick, media))
-                />
             }
         })
     };
@@ -1166,7 +1197,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 </div>
             </header>
             <nav class="sd-menubar" aria-label="Menus">{bar}</nav>
-            <div class="sd-tools" role="toolbar" aria-label="Looks">{tools::toolbar(state)}</div>
+            <div class="sd-tools" role="toolbar" aria-label="Looks">{tools::toolbar(state, kinds)}</div>
             <div class="sd-body">
                 <aside class="sd-list" class:narrow=move || narrow.get() aria-label="Slides">
                     <button
@@ -1193,6 +1224,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                             state.finish_typing();
                             state.sel.set(Vec::new());
                             state.card.set(None);
+                            state.picking.set(None);
                         }
                         on:wheel=move |e| {
                             let (x, y) = (e.delta_x(), e.delta_y());
@@ -1203,10 +1235,11 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     </div>
                     <div class="sd-zoom" role="group" aria-label="Zoom">{zooms}</div>
                 </main>
+                {slider::panel(state, kinds)}
             </div>
             {context_menu}
             {selection_menu}
-            {picker}
+            {slider::map_dialog(state, kinds)}
             {cards::question(state)}
             {move || {
                 previewing

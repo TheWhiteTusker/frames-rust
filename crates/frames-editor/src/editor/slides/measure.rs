@@ -110,6 +110,18 @@ pub(super) fn take(state: State) {
             join(&mut cards, id, sides(&el.get_bounding_client_rect()));
         }
     }
+    let mut pics = Vec::new();
+    for el in all(".sd-stage [data-slider]") {
+        let id = el.get_attribute("data-slider").and_then(|v| v.parse().ok());
+        let picture = el.query_selector("[data-pin^=\"pic:\"]").ok().flatten();
+        if let (Some(id), Some(picture)) = (id, picture) {
+            pics.push((id, drawn(&picture)));
+        }
+    }
+    let pics = percent(pics, &slide);
+    if state.pics.try_with_untracked(|p| *p != pics) == Some(true) {
+        state.pics.set(pics);
+    }
     // A field drawn in several pieces (a folder's paragraphs) is one box.
     let mut parts: Vec<(Uuid, CardField, [f32; 4])> = Vec::new();
     let mut found: Vec<(CardField, Vec<(Uuid, Sides)>)> = Vec::new();

@@ -1,11 +1,12 @@
 //! The toolbar under the menus: how the selected thing looks, limited to the brand.
 
-use super::{cards, Pick, State};
+use super::{cards, slider, Pick, State};
 use crate::ui;
 use frames_core::{
     contrast_ratio, Align, FontRole, Ink, LayerShape, Link, SlideElement, SlideKind, Spacing,
     TextSize, TextStyle,
 };
+use frames_render::MediaKinds;
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -64,7 +65,7 @@ pub(super) fn toggle(words: &'static str, on: bool, run: impl Fn() + 'static) ->
 }
 
 /// The brand's colours. For words, one that cannot be read on `behind` is greyed out.
-fn swatches(
+pub(super) fn swatches(
     label: &'static str,
     inks: Vec<(Ink, String)>,
     now: Ink,
@@ -287,7 +288,7 @@ pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
     }
 }
 
-pub(super) fn toolbar(state: State) -> impl IntoView {
+pub(super) fn toolbar(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView {
     move || {
         let Some(slide) = state.slide() else {
             return ().into_any();
@@ -338,6 +339,9 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
                 .into_any();
             }
         };
+        if matches!(e.kind, SlideKind::Slider { .. }) {
+            return slider::tools(state, e.id, kinds);
+        }
         let looks = match &e.kind {
             SlideKind::Text { style, .. } => text_tools(state, e, *style).into_any(),
             SlideKind::Image { .. } | SlideKind::Logo => picture_tools(state, e).into_any(),

@@ -11,14 +11,14 @@ use crate::{
     showcase::ShowState,
     stage::{theme_vars, Stage},
     still::measured_area,
-    views::{Browse, ItemDetail},
+    views::{Browse, ItemDetail, ShownPicture},
 };
 use frames_core::{
     Align, BlockView, Card, Deck, Detail, FeedbackWall, FilterId, FontRole, ItemColors, LayerItem,
     LayerKind, Link, MediaRef, ShowKind, ShowcaseLook, Slide, SlideElement, SlideKind, SliderItem,
     SmartBlock, TextRole, TextStyle, Theme, TimelineLayout, Welcome,
 };
-use leptos::prelude::*;
+use leptos::{context::Provider, prelude::*};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 #[derive(Clone, Copy)]
@@ -263,9 +263,17 @@ fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView 
     };
     let screen = look.theme.background.clone();
     let (width, height) = (look.width, look.height);
+    // The editor says which of this slider's items it shows.
+    let shown = use_context::<ShownItem>()
+        .and_then(|s| s.0)
+        .filter(|s| s.0 == id)
+        .map(|s| s.1);
+    let shown = ShownPicture(Signal::derive(move || shown));
     view! {
         <div class="dk-media">
-            <ItemDetail item attach=RwSignal::new(None) on_close=Callback::new(|()| {}) />
+            <Provider value=shown>
+                <ItemDetail item attach=RwSignal::new(None) on_close=Callback::new(|()| {}) />
+            </Provider>
         </div>
         {(!touches.is_empty())
             .then(|| view! { <div class="dk-over"><Layer items=touches screen width height /></div> })}
@@ -298,7 +306,11 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
     // A slider's touchpoints are placed against the whole screen, so it has no box of its own.
     if let SlideKind::Slider { media } = e.kind {
         let at = format!("--x:{}%;--y:{}%;--w:{}%;--h:{}%", e.x, e.y, e.w, e.h);
-        return view! { <div style=at>{slider(e.id, media, look)}</div> }.into_any();
+        if media.is_empty() {
+            return ().into_any();
+        }
+        let id = e.id.to_string();
+        return view! { <div style=at data-slider=id>{slider(e.id, media, look)}</div> }.into_any();
     }
     let inside = match e.kind {
         SlideKind::Text { text, style, role } => {
@@ -429,6 +441,10 @@ fn look_of(deck: &Deck, name: String, animate: bool) -> Look {
     }
 }
 
+/// The slider and the item of it that the editor has selected.
+#[derive(Clone, Copy)]
+struct ShownItem(Option<(uuid::Uuid, usize)>);
+
 /// One slide as a picture, for the editor's canvas and slide list: nothing in it can be pressed.
 #[component]
 pub fn SlideStill(
@@ -451,7 +467,11 @@ pub fn SlideStill(
     /// How far along a long track the view is.
     #[prop(optional)]
     pan: Option<RwSignal<f64>>,
+    /// A slider and the item of it to show.
+    #[prop(optional_no_strip)]
+    shown: Option<(uuid::Uuid, usize)>,
 ) -> impl IntoView {
+    provide_context(ShownItem(shown));
     provide_views(&deck, kinds);
     let shows = ShowState::new();
     shows.open.set(open);

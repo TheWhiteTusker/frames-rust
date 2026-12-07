@@ -62,3 +62,12 @@
 .sd-plus:hover{opacity:1;background:var(--surface-hover)}
 .sd-filter .fx-input{width:9rem}
 .sd-ask{display:flex;justify-content:flex-end;gap:var(--space-2)}
+.sd-panel{width:300px;flex:none;overflow-y:auto;padding:var(--space-3);border-left:1px solid var(--border);box-sizing:border-box}
+.sd-panel-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.sd-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
+.sd-item{padding:2px;border:2px solid transparent;border-radius:var(--radius-sm);background:var(--surface-raised);cursor:pointer;min-width:0}
+.sd-item.on{border-color:var(--accent)}
+.sd-item>*{width:100%}
+.sd-touch{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;border:2px solid var(--accent);background:var(--surface-raised);color:var(--text);font-size:11px;padding:0;cursor:grab;z-index:6}
+.sd-touch.on{outline:3px solid var(--accent)}
+.sd-place{position:absolute;cursor:crosshair;border:2px dashed var(--accent);z-index:5}

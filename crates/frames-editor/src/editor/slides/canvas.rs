@@ -1,7 +1,7 @@
 //! The handles drawn over the slide: selecting, moving and resizing (with guides), and typing in
 //! text where it is.
 
-use super::{cards, measure, State};
+use super::{cards, measure, slider, State};
 use frames_core::{snap, Align, FontRole, Link, SlideElement, SlideKind, TextRole, TextStyle};
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use uuid::Uuid;
@@ -325,7 +325,9 @@ pub(super) fn handles(state: State) -> impl IntoView {
                         }
                         SlideKind::Button { label } => label.is_empty().then_some("Button"),
                         SlideKind::Image { media: None } => Some("No picture"),
-                        SlideKind::Slider { .. } => None,
+                        SlideKind::Slider { media } => media
+                            .is_empty()
+                            .then_some("Media slider: add pictures in the panel"),
                         _ => None,
                     };
                     let grips =
@@ -401,6 +403,7 @@ pub(super) fn handles(state: State) -> impl IntoView {
             {cards::boxes(state, card_goes)}
             {boxes}
             {cards::over(state)}
+            {slider::over(state)}
             {guides}
         </div>
     }

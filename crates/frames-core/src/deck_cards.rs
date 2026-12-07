@@ -278,6 +278,7 @@ impl Deck {
                     match &mut e.kind {
                         SlideKind::Logo => {}
                         SlideKind::Button { .. } => {}
+                        SlideKind::Slider { media } => media.clear(),
                         SlideKind::Text { text, role, .. } => match role {
                             TextRole::Title => *text = title.clone(),
                             TextRole::Label => *text = card.label.clone(),
@@ -327,7 +328,11 @@ impl Deck {
         let mut elements = vec![
             back,
             new([3.75, 19.5, 60.0, 11.0], words(title, TextRole::Title)),
-            new([3.75, 38.0, 60.0, 40.0], words("", TextRole::Body)),
+            new([3.75, 38.0, 40.5, 40.0], words("", TextRole::Body)),
+            new(
+                [47.6, 15.0, 48.65, 80.0],
+                SlideKind::Slider { media: Vec::new() },
+            ),
         ];
         if self.theme.logo.is_some() {
             elements.push(new([82.25, 4.0, 14.0, 7.0], SlideKind::Logo));

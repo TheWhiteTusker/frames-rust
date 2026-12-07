@@ -290,7 +290,22 @@ pub fn MediaLibrary(
     /// Videos can be dragged out as well as pictures.
     #[prop(optional)]
     drag_videos: bool,
+    /// A box that narrows the list by file name.
+    #[prop(optional)]
+    search: bool,
 ) -> impl IntoView {
+    let wanted = RwSignal::new(String::new());
+    let finding = search.then(|| {
+        view! {
+            <input
+                class="fx-input"
+                type="search"
+                placeholder="Search by name"
+                aria-label="Search by name"
+                on:input=move |e| wanted.set(event_target_value(&e).to_lowercase())
+            />
+        }
+    });
     let files = RwSignal::new(None::<Result<Vec<api::MediaFile>, String>>);
     let reload = move || spawn_local(async move { files.set(Some(api::media_files().await)) });
     reload();
@@ -347,9 +362,10 @@ pub fn MediaLibrary(
                 // A picture picker offers pictures only: maps are added with Map.
                 .filter(|m| !matches!(accept, Accept::Image) || !is_map(&m.filename, &m.mime))
                 .filter(|m| chip_allows(chip.get(), &m.filename, &m.mime))
+                .filter(|m| wanted.with(|w| m.filename.to_lowercase().contains(w.as_str())))
                 .collect();
             if list.is_empty() {
-                let words = if chip.get() == "all" {
+                let words = if chip.get() == "all" && wanted.with(String::is_empty) {
                     "Nothing in the library yet. Upload a file."
                 } else {
                     "None of these in the library."
@@ -396,6 +412,7 @@ pub fn MediaLibrary(
 
     view! {
         <div class="fx-library">
+            {finding}
             {chips}
             <label class="fx-btn fx-upload-btn">
                 <Icon name="plus" />

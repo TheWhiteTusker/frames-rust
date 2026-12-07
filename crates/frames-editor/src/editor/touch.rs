@@ -27,7 +27,7 @@ fn counter(words: impl Fn() -> String + Send + 'static, max: usize) -> impl Into
 
 /// A slide's picture: a video's first frame, a map's saved picture, and an icon (never a broken
 /// image) where the file cannot be shown.
-fn slide_thumb(id: MediaId, map: bool, kinds: RwSignal<MediaKinds>) -> impl IntoView {
+pub(super) fn slide_thumb(id: MediaId, map: bool, kinds: RwSignal<MediaKinds>) -> impl IntoView {
     // A file not known to be a video is tried as a picture first, then as a video.
     let failed = RwSignal::new(0u8);
     move || {
@@ -67,6 +67,9 @@ pub fn TouchSettings(
     /// Style, size, colour and "Show label" too; an editor with them on its toolbar leaves them out.
     #[prop(default = true)]
     look: bool,
+    /// It can also sit on the screen itself, pinned to nothing.
+    #[prop(default = true)]
+    screen: bool,
 ) -> impl IntoView {
     let change = move |key: &'static str, f: &dyn Fn(&mut Touch)| {
         if let Some(mut t) = value.get_untracked() {
@@ -284,7 +287,10 @@ pub fn TouchSettings(
 
     let pinned = Signal::derive(move || now().pin.map(|p| p.to).unwrap_or_default());
     let pin = move || {
-        let mut options = vec![(String::new(), "Screen".to_string())];
+        let mut options = Vec::new();
+        if screen {
+            options.push((String::new(), "Screen".to_string()));
+        }
         options.extend(places.get());
         view! {
             <Pick

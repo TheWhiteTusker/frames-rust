@@ -650,3 +650,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   select, type in place, picture, marker, filters, "+" and drag, duplicate, delete, "Create a linked slide?", open Strips and
   Folders, wheel to move along a track. Core, render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
   Next: stage 7 (media slider, maps, touchpoints, media library panel). A new linked slide has no pictures until then.
+- **2026-12-07:** new editor stage 7, media slider (`frames-core/src/deck_slider.rs`, `editor/slides/slider.rs`): Insert →
+  Media slider; right panel for items (reorder, title, description, voice-over, maps), touchpoints on pictures, media library
+  with search. The map editor is still the old window, not in the panel. No data or schema change. Core, render, editor tests,
+  fmt, clippy (wasm) pass; both apps built. Not seen on screen. Next: stage 8 (case studies, feedback wall, guest list).
