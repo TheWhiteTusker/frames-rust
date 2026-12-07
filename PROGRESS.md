@@ -600,3 +600,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Not checked on screen.
 - **2026-12-07:** home cards are only as tall as their content (no fixed height, no stretching to the row). CSS only; editor
   built. Not checked on screen.
+- **2026-12-07:** Back buttons (Brands and type pages) styled like "+ New"; "Brands" title beside Back. 31 editor tests, fmt,
+  clippy (native, wasm) pass; editor built. Not checked on screen.

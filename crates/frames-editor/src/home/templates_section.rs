@@ -385,7 +385,7 @@ pub fn TemplatesSection(
         <div class="fx-home-head">
         <div class="fx-home-heading">
             {only.map(|_| view! {
-                <a class="fx-btn" href=move || with_choices("/frames".to_string())>
+                <a class="fx-btn fx-btn-primary" href=move || with_choices("/frames".to_string())>
                     <crate::icons::Icon name="back" />
                     "Back"
                 </a>

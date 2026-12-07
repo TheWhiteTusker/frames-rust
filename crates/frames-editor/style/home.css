@@ -1,6 +1,6 @@
 /* The home page. Colours, radius, spacing and fonts come from theme.css only. */
 
-.fx-page-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); }
+.fx-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); }
 
 .fx-page-back { margin-right: auto; }
 .fx-home-heading { display: flex; align-items: center; gap: var(--space-3); }

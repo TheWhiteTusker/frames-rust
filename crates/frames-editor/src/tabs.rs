@@ -17,10 +17,13 @@ pub fn PageActions(
             {match (new_company, new_href) {
                 (Some(add), _) => {
                     view! {
-                        <a class="fx-btn fx-page-back" href="/frames">
-                            <Icon name="back" />
-                            "Back"
-                        </a>
+                        <div class="fx-home-heading fx-page-back">
+                            <a class="fx-btn fx-btn-primary" href="/frames">
+                                <Icon name="back" />
+                                "Back"
+                            </a>
+                            <h2 class="fx-home-title">"Brands"</h2>
+                        </div>
                         <crate::ui::Button kind=crate::ui::Kind::Primary on:click=move |_| add.run(())>
                             <Icon name="plus" />
                             "New company"
