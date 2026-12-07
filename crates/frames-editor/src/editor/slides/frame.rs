@@ -35,6 +35,8 @@ pub(super) enum Side {
 pub(super) enum Dialog {
     Template,
     Push,
+    /// Choosing an icon: for a new one, or for the element named.
+    Icon(Option<Uuid>),
 }
 
 fn url(state: State) -> String {
@@ -113,7 +115,7 @@ pub(super) fn delete(state: State) {
     });
 }
 
-/// The template and push dialogs.
+/// The template, push and icon dialogs.
 pub(super) fn dialogs(state: State) -> impl IntoView {
     move || {
         let close = Callback::new(move |()| state.showing.set(None));
@@ -128,6 +130,7 @@ pub(super) fn dialogs(state: State) -> impl IntoView {
                 />
             }
             .into_any(),
+            Dialog::Icon(target) => super::tools::icon_picker(state, target, close).into_any(),
             Dialog::Push => {
                 let item = api::FrameItem {
                     brand_id: None,

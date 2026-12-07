@@ -1,11 +1,12 @@
 //! The toolbar under the menus: how the selected thing looks, limited to the brand.
 
-use super::{cards, slider, Pick, State};
-use crate::ui;
+use super::{cards, frame::Dialog, slider, Pick, State};
+use crate::{dialogs::Modal, ui};
 use frames_core::{
     contrast_ratio, Align, ButtonLook, ButtonShape, FontRole, Ink, LayerShape, Link, SlideElement,
     SlideKind, Spacing, Table, TextSize, TextStyle, ICON_IDS,
 };
+use frames_render::MarkerIcon;
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -251,15 +252,7 @@ fn table_tools(state: State, id: Uuid, table: Table) -> impl IntoView {
 
 fn icon_tools(state: State, id: Uuid, icon: &str, ink: Ink) -> impl IntoView {
     let inks = state.deck.with_untracked(|d| d.theme.inks());
-    let now = ICON_IDS.iter().position(|i| *i == icon).unwrap_or(0);
-    let options = ICON_IDS.iter().copied().enumerate().collect();
-    let set_icon = move |n: usize| {
-        change(state, id, |e| {
-            if let SlideKind::Icon { icon, .. } = &mut e.kind {
-                *icon = ICON_IDS[n].to_string();
-            }
-        })
-    };
+    let now = icon.to_string();
     let set_ink = move |v: Ink| {
         change(state, id, |e| {
             if let SlideKind::Icon { ink, .. } = &mut e.kind {
@@ -268,8 +261,67 @@ fn icon_tools(state: State, id: Uuid, icon: &str, ink: Ink) -> impl IntoView {
         })
     };
     view! {
-        {choice("Icon", options, now, set_icon)}
+        <button type="button" class="fx-btn fx-btn-sm sd-icon-now" title="Change icon"
+            on:click=move |_| state.showing.set(Some(Dialog::Icon(Some(id))))>
+            <MarkerIcon id=now />
+            "Change icon"
+        </button>
         {swatches("Colour", inks, ink, None, set_ink)}
+    }
+}
+
+/// A box of every icon, drawn. Picking one changes `target`, or puts a new icon on the slide.
+pub(super) fn icon_picker(
+    state: State,
+    target: Option<Uuid>,
+    close: Callback<()>,
+) -> impl IntoView {
+    let current = target.and_then(|id| {
+        state.slide().and_then(|s| {
+            s.elements
+                .iter()
+                .find(|e| e.id == id)
+                .and_then(|e| match &e.kind {
+                    SlideKind::Icon { icon, .. } => Some(icon.clone()),
+                    _ => None,
+                })
+        })
+    });
+    let tiles = ICON_IDS
+        .iter()
+        .map(|&name| {
+            let on = current.as_deref() == Some(name);
+            let pick = move |_| {
+                let icon = name.to_string();
+                match target {
+                    Some(id) => change(state, id, |e| {
+                        if let SlideKind::Icon { icon: now, .. } = &mut e.kind {
+                            *now = icon;
+                        }
+                    }),
+                    None => state.insert(
+                        SlideKind::Icon {
+                            icon,
+                            ink: Default::default(),
+                        },
+                        8.0,
+                        14.0,
+                    ),
+                }
+                close.run(());
+            };
+            view! {
+                <button type="button" class="sd-icon-tile" class:on=on title=name on:click=pick>
+                    <MarkerIcon id=name />
+                    <span>{name}</span>
+                </button>
+            }
+        })
+        .collect_view();
+    view! {
+        <Modal title="Choose an icon" on_close=close>
+            <div class="sd-icons">{tiles}</div>
+        </Modal>
     }
 }
 

@@ -18,7 +18,7 @@ use crate::{
 use frames_core::{
     AlignTo, BlockView, Card, CardField, Deck, InteractiveFrame, LayerShape, Link, Marker, Order,
     ShowKind, ShowcaseStyle, Slide, SlideElement, SlideKind, SliderItem, Table, TextRole,
-    Transition, ICON_IDS,
+    Transition,
 };
 use frames_render::{MediaKinds, SlideStill};
 use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
@@ -769,10 +769,7 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                         .with_untracked(|d| 28 * d.width.min(d.height) / 1080);
                     state.insert(SlideKind::Table(Box::new(Table::new(3, 3, size))), 50.0, 30.0);
                 })}
-                {act(open, "Icon", true, move || {
-                    let icon = ICON_IDS[0].to_string();
-                    state.insert(SlideKind::Icon { icon, ink: Default::default() }, 8.0, 14.0);
-                })}
+                {act(open, "Icon…", true, move || state.showing.set(Some(frame::Dialog::Icon(None))))}
                 {row(open, "Media slider", on(slider::insert))}
                 {act(open, "Link (Ctrl+K)", state.link_target().is_some(), move || state.open_links())}
             }
@@ -995,6 +992,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             || menu.get_untracked().is_some()
             || state.picking.get_untracked().is_some()
             || state.linking.get_untracked()
+            || state.showing.get_untracked().is_some()
             || state.ask.get_untracked().is_some()
         {
             return;

@@ -681,3 +681,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** Enter in "Use template" creates the frame; slides have the logo bottom left and Back bottom right (saved slides move
   too unless arranged by hand, `settle` in `frames-core/src/deck.rs`); "Any screen" choice in the wizard (1920 x 1080). Core, render,
   editor tests, fmt, clippy (wasm) pass; both web apps built. Not seen on screen.
+- **2026-12-07:** new editor: Insert -> Icon and "Change icon" open a box showing every icon; shortcuts are off while a dialog is
+  open. Editor tests, fmt, clippy (wasm) pass; editor built. Not seen on screen. Case study editing: asked what to change.
