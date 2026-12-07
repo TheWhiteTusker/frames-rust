@@ -697,6 +697,9 @@ pub struct InteractiveFrame {
     pub deck: Option<Box<Deck>>,
 }
 
+/// Filters on timelines and showcases are hidden for now; what frames hold is kept.
+pub const SHOW_FILTERS: bool = false;
+
 fn yes() -> bool {
     true
 }

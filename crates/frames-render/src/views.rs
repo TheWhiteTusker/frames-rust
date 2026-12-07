@@ -211,11 +211,12 @@ pub fn Browse(
             ShowcaseStyle::Strips | ShowcaseStyle::Wheel | ShowcaseStyle::Folders
         );
     // Strips have no filters at all.
-    let menu = (menu_only && look.style != ShowcaseStyle::Strips && !filters.is_empty()).then(|| {
+    let any = frames_core::SHOW_FILTERS && !filters.is_empty();
+    let menu = (menu_only && look.style != ShowcaseStyle::Strips && any).then(|| {
         view! { <div class:edit-chips=edit.is_some()><FilterMenu filters=filters.clone() filter /></div> }.into_any()
     });
     // "All" and the filters only mean something when there are filters.
-    let chips = (!menu_only && !filters.is_empty()).then(|| {
+    let chips = (!menu_only && any).then(|| {
         let chips = filters
             .iter()
             .map(|f| {

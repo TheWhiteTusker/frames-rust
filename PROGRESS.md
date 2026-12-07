@@ -672,3 +672,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   old one) and save slides as `content.deck` beside the old content; no migration. Not done: Layout, gallery thumbnails of
   slides, Maps chip, removing the old editor. Core, render, editor, media_refs tests, fmt, clippy pass; both apps built.
   Other API tests could not run (no local database). Not seen on screen; restart needed.
+- **2026-12-07:** filters on timelines and showcases hidden for now (`frames_core::SHOW_FILTERS`): no chips on screens, no
+  filter settings in the new editor; saved filters kept. Old editor settings unchanged. Tests, fmt, clippy pass; both apps built.

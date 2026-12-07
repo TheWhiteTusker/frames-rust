@@ -601,6 +601,7 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
     let filters = block
         .filters
         .iter()
+        .filter(|_| frames_core::SHOW_FILTERS)
         .map(|f| {
             let (filter, on) = (f.id, card.filters.contains(&f.id));
             let label = f.label.clone();
@@ -745,7 +746,7 @@ pub(super) fn block_tools(state: State, block: &SmartBlock) -> impl IntoView {
         }
     };
     let own = own_tools(state, block);
-    if !filtered {
+    if !filtered || !frames_core::SHOW_FILTERS {
         return view! {
             {add}
             {own}
