@@ -602,3 +602,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   built. Not checked on screen.
 - **2026-12-07:** Back buttons (Brands and type pages) styled like "+ New"; "Brands" title beside Back. 31 editor tests, fmt,
   clippy (native, wasm) pass; editor built. Not checked on screen.
+- **2026-12-07:** Brands button on the home page styled like "+ New"; the icon before "Frames" in the breadcrumb removed. 31
+  editor tests, fmt, clippy (native, wasm) pass; editor built. Not checked on screen.

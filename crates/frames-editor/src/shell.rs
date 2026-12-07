@@ -159,7 +159,6 @@ pub fn Shell(children: Children) -> impl IntoView {
                     </button>
                     <span class="fx-divider"></span>
                     <nav class="fx-crumbs" aria-label="Breadcrumb">
-                        <Icon name="frames" />
                         {crumbs}
                     </nav>
                 </header>

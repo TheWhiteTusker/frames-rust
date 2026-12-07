@@ -33,7 +33,7 @@ pub fn PageActions(
                 }
                 (None, href) => {
                     view! {
-                        <a class="fx-btn" href="/frames/brands">"Brands"</a>
+                        <a class="fx-btn fx-btn-primary" href="/frames/brands">"Brands"</a>
                         <a class="fx-btn fx-btn-primary" href=move || href.map(|h| h.get()).unwrap_or_default()>
                             <Icon name="plus" />
                             "New"
