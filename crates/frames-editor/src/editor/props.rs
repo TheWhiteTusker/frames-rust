@@ -8,11 +8,8 @@ use super::{
 };
 use crate::icons::Icon;
 use frames_core::{
-    join_body, split_body, Attachment, Detail, Fact, Filter, Interaction, LayerKind, MainView,
-    MapMode, MediaRef, PictureFocus, Pin, Point, Region, ShowKind, ShowcaseStyle, WelcomeDesign,
-    CASE_BLOCK_MAX, CASE_TITLE_MAX, CLIENT_MAX, DESCRIPTION_MAX, FEEDBACK_MAX, GUEST_MAX,
-    HEADLINE_MAX, LOCATION_MAX, PERSON_MAX, QR_WORDS_MAX, QUOTE_BY_MAX, QUOTE_MAX, RESULTS_MAX,
-    RESULT_LABEL_MAX, RESULT_VALUE_MAX, TITLE_MAX, WELCOME_LINE_MAX,
+    Attachment, Fact, Filter, Interaction, MainView, MapMode, MediaRef, Pin, Point, Region,
+    ShowKind, WelcomeDesign, DESCRIPTION_MAX, TITLE_MAX,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -21,21 +18,8 @@ use uuid::Uuid;
 pub fn Props(ed: Editor) -> impl IntoView {
     // Rebuilt only when the selection changes; the fields inside read the frame reactively.
     let sel = Memo::new(move |_| ed.valid_sel());
-    let free = Memo::new(move |_| {
-        let id = ed.layer.get()?;
-        ed.frame.with(|f| {
-            super::model::find_layer(f, id).map(|l| {
-                let kind = match l.kind {
-                    LayerKind::Text { .. } => "Text",
-                    LayerKind::Image { .. } => "Picture",
-                    LayerKind::Logo => "Logo",
-                    LayerKind::Shape { .. } => "Shape",
-                    LayerKind::Touch(_) => "Touchpoint",
-                };
-                (id, kind)
-            })
-        })
-    });
+    // A free-hand item: only a touchpoint has anything to say here.
+    let free = Memo::new(move |_| ed.layer.get());
     // The large look at one attachment, kept here so it stays while the selection moves along.
     let viewing = RwSignal::new(None::<Uuid>);
     provide_context(Preview(viewing));
@@ -52,28 +36,17 @@ pub fn Props(ed: Editor) -> impl IntoView {
             }
         })
     };
-    let panel = move || match sel.get() {
-        _ if free.get().is_some() => free
-            .get()
-            .map(|(id, kind)| {
-                view! {
-                    <h2 class="fx-props-title">{kind}</h2>
-                    <div class="fx-layer-settings">
-                        {super::toolbar::layer_settings(ed, id)}
-                    </div>
-                }
-            })
-            .into_any(),
-        Sel::Welcome => view! { <WelcomeProps ed /> }.into_any(),
-        Sel::Main => view! { <MainProps ed /> }.into_any(),
-        Sel::Item(id) => match ed.frame.with_untracked(|f| f.showcase.kind) {
-            ShowKind::Products => view! { <ItemProps ed id /> }.into_any(),
-            ShowKind::CaseStudies => view! { <CaseProps ed id /> }.into_any(),
-            ShowKind::Feedback => view! { <CardProps ed id /> }.into_any(),
-            ShowKind::Welcome => view! { <GuestProps ed id /> }.into_any(),
-        },
-        Sel::Attach(id, n) => view! { <AttachProps ed id n /> }.into_any(),
-        Sel::Media(id, i) => view! { <MediaProps ed id i /> }.into_any(),
+    let panel = move || match (free.get(), sel.get()) {
+        (Some(id), _) => view! {
+            <h2 class="fx-props-title">"Touchpoint"</h2>
+            <div class="fx-layer-settings">{super::toolbar::touch_settings(ed, id)}</div>
+        }
+        .into_any(),
+        (None, Sel::Media(id, i)) => view! { <MediaProps ed id i /> }.into_any(),
+        (None, Sel::Attach(id, n)) => view! { <AttachProps ed id n /> }.into_any(),
+        (None, Sel::Item(id)) => view! { <SectionProps ed id /> }.into_any(),
+        (None, Sel::Main) => view! { <QrProps ed /> }.into_any(),
+        (None, Sel::Welcome) => ().into_any(),
     };
     view! { {panel} {viewer} }
 }
@@ -112,36 +85,101 @@ pub(super) fn move_picture(ed: Editor, id: Uuid, from: usize, to: usize) {
     }
 }
 
-/// The settings of the selected photo, video or map, below the section's attachments row.
+/// The selected photo, video or map: its title, description, voice-over and map.
 #[component]
 fn MediaProps(ed: Editor, id: Uuid, i: usize) -> impl IntoView {
-    let kind = ed
-        .read_detail(id, |d| d.media.get(i).map(|m| (m.id, m.map.is_some())))
-        .flatten()
-        .map_or("Picture", |(media, map)| {
-            if map {
-                "Map"
-            } else if is_video(ed, media) {
-                "Video"
-            } else {
-                "Picture"
-            }
-        });
+    let kind = thumb(ed, id, i);
+    let (video, map) = match kind {
+        Some(Thumb::Media { video, map, .. }) => (video, map),
+        _ => (false, false),
+    };
+    let name = if map {
+        "Map"
+    } else if video {
+        "Video"
+    } else {
+        "Picture"
+    };
+    let voice = video.then(|| {
+        view! {
+            <MediaField
+                kinds=ed.kinds
+                label="Voice-over (optional)"
+                accept=Accept::Audio
+                remove_label="Remove voice-over"
+                value=Signal::derive(move || {
+                    ed.read_detail(id, |d| d.media.get(i).and_then(|m| m.voice_over)).flatten()
+                })
+                on_set=Callback::new(move |v: Option<Uuid>| {
+                    ed.edit_detail("", id, |d| {
+                        if let Some(m) = d.media.get_mut(i) {
+                            m.voice_over = v;
+                        }
+                    })
+                })
+            />
+        }
+    });
+    let mapping = RwSignal::new(false);
+    let edit_map = map.then(|| {
+        view! {
+            <crate::ui::Button on:click=move |_| mapping.set(true)>"Edit map"</crate::ui::Button>
+        }
+    });
     view! {
-        <h2 class="fx-props-title">{kind}</h2>
-        <crate::ui::Button on:click=move |_| ed.select(Sel::Item(id))>
-            "Back to the section"
-        </crate::ui::Button>
+        <h2 class="fx-props-title">{name}</h2>
+        <div class="fx-list-row">
+            {words_fields(ed, id, i)}
+            {voice}
+            {edit_map}
+        </div>
+        {move || {
+            mapping
+                .get()
+                .then(|| {
+                    view! {
+                        <SectionMap ed item=id at=Some(i) on_close=Callback::new(move |()| mapping.set(false)) />
+                    }
+                })
+        }}
+    }
+}
+
+/// A section's own screen with nothing picked: what it has attached, and its key facts.
+#[component]
+fn SectionProps(ed: Editor, id: Uuid) -> impl IntoView {
+    let facts = ed.frame.with_untracked(|f| {
+        f.showcase.kind == ShowKind::Products && !matches!(f.main, MainView::Timeline { .. })
+    });
+    view! {
+        <h3 class="fx-props-sub">"Attachments"</h3>
         <Pictures ed id />
+        {facts.then(|| view! { <SectionExtras ed id /> })}
+    }
+}
+
+/// Where the feedback wall's QR code leads.
+#[component]
+fn QrProps(ed: Editor) -> impl IntoView {
+    let link = Signal::derive(move || ed.frame.with(|f| f.wall.link.clone()));
+    view! {
+        <h2 class="fx-props-title">"QR code"</h2>
+        <div class="fx-props-group">
+            <Text
+                label="Form link"
+                value=link
+                on_set=Callback::new(move |v: String| ed.edit("qr_link", |f| f.wall.link = v))
+            />
+            {move || {
+                link.with(|l| l.trim().is_empty())
+                    .then(|| view! { <p class="fx-hint">"Placeholder: add your form link"</p> })
+            }}
+        </div>
     }
 }
 
 fn parse_point(text: &str) -> Option<f32> {
     text.trim().parse::<f32>().ok().map(|v| v.clamp(0.0, 100.0))
-}
-
-fn heading(text: &'static str) -> impl IntoView {
-    view! { <h2 class="fx-props-title">{text}</h2> }
 }
 
 // ------------------------------------------------------------------ Look
@@ -565,6 +603,7 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
         .to_string()
     });
     view! {
+        {guests.then(|| view! { <WelcomePictures ed /> })}
         <div class="fx-props-group">
             {speed}
             <Pick
@@ -606,6 +645,7 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
                     }
                 })
             />
+            {(!guests).then(|| view! { <LoopSlides ed /> })}
             <span class="fx-label-text">"Extras sections can have"</span>
             <Check
                 label="Video"
@@ -616,190 +656,12 @@ pub fn SettingsPanel(ed: Editor) -> impl IntoView {
     }
 }
 
-// --------------------------------------------------------------- Welcome
-
+/// A welcome screen's client logo and background picture.
 #[component]
-fn WelcomeProps(ed: Editor) -> impl IntoView {
-    let count = Memo::new(move |_| ed.frame.with(|f| f.idle.slides.len()));
-    let slides = move || {
-        (0..count.get())
-            .map(|i| {
-                view! {
-                    <div class="fx-list-row">
-                        <MediaField
-                            kinds=ed.kinds
-                            label="Slide"
-                            accept=Accept::Any
-                            value=Signal::derive(move || ed.frame.with(|f| f.idle.slides.get(i).map(|s| s.id)))
-                            on_set=Callback::new(move |id: Option<Uuid>| {
-                                ed.edit("", |f| {
-                                    if let (Some(s), Some(id)) = (f.idle.slides.get_mut(i), id) {
-                                        s.id = id;
-                                    }
-                                })
-                            })
-                        />
-                        <Text
-                            label="Headline"
-                            value=Signal::derive(move || {
-                                ed.frame.with(|f| f.idle.slides.get(i).map(|s| s.headline.clone()).unwrap_or_default())
-                            })
-                            on_set=Callback::new(move |v: String| {
-                                ed.edit("slide_headline", |f| {
-                                    if let Some(s) = f.idle.slides.get_mut(i) {
-                                        s.headline = v;
-                                    }
-                                })
-                            })
-                        />
-                        <Text
-                            label="Caption"
-                            value=Signal::derive(move || {
-                                ed.frame.with(|f| f.idle.slides.get(i).map(|s| s.caption.clone()).unwrap_or_default())
-                            })
-                            on_set=Callback::new(move |v: String| {
-                                ed.edit("slide_caption", |f| {
-                                    if let Some(s) = f.idle.slides.get_mut(i) {
-                                        s.caption = v;
-                                    }
-                                })
-                            })
-                        />
-                        <crate::ui::Button
-                            on:click=move |_| {
-                                ed.edit("", |f| {
-                                    if i < f.idle.slides.len() {
-                                        f.idle.slides.remove(i);
-                                    }
-                                })
-                            }
-                        >
-                            "Remove slide"
-                        </crate::ui::Button>
-                    </div>
-                }
-            })
-            .collect_view()
-    };
-    let new_slide = RwSignal::new(None::<Uuid>);
-    view! {
-        {heading("Welcome loop")}
-        <p class="fx-hint">"What the screen shows while nobody is using it."</p>
-        {move || {
-            ed.frame
-                .with(|f| f.idle.off)
-                .then(|| view! { <p class="fx-banner">"The welcome loop is off. Switch it on in Settings."</p> })
-        }}
-        <Text
-            label="Prompt"
-            value=Signal::derive(move || ed.frame.with(|f| f.idle.prompt.clone()))
-            on_set=Callback::new(move |v: String| ed.edit("prompt", |f| f.idle.prompt = v))
-        />
-        <div class="fx-props-group">{slides}</div>
-        <MediaField
-            kinds=ed.kinds
-            label="Add a slide"
-            accept=Accept::Any
-            value=new_slide
-            on_set=Callback::new(move |id: Option<Uuid>| {
-                if let Some(id) = id {
-                    ed.edit("", |f| f.idle.slides.push(MediaRef { id, headline: String::new(), caption: String::new(), voice_over: None, title: String::new(), rotate: 0, map: None }));
-                }
-                new_slide.set(None);
-            })
-        />
-    }
-}
-
-// ------------------------------------------------------------------ Main
-
-#[component]
-fn MainProps(ed: Editor) -> impl IntoView {
-    let kind = ed.frame.with_untracked(|f| f.showcase.kind);
-    if kind == ShowKind::Welcome {
-        return view! { <WelcomeScreenProps ed /> }.into_any();
-    }
-    let title = if kind == ShowKind::CaseStudies {
-        "Case studies"
-    } else if kind == ShowKind::Feedback {
-        "Feedback wall"
-    } else if ed
-        .frame
-        .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }))
-    {
-        "Timeline"
-    } else {
-        "Showcase"
-    };
-    view! {
-        <h2 class="fx-props-title">{title}</h2>
-        <div class="fx-props-group">
-            <Text
-                label="Heading"
-                value=Signal::derive(move || ed.frame.with(|f| f.heading.clone()))
-                on_set=Callback::new(move |v: String| ed.edit("heading", |f| f.heading = v))
-            />
-            <Text
-                label="Subtitle"
-                value=Signal::derive(move || ed.frame.with(|f| f.subtitle.clone()))
-                on_set=Callback::new(move |v: String| ed.edit("subtitle", |f| f.subtitle = v))
-            />
-        </div>
-        {(kind == ShowKind::Feedback).then(|| view! { <QrFields ed /> })}
-    }
-    .into_any()
-}
-
-/// A guest's name, designation and company.
-#[component]
-fn GuestProps(ed: Editor, id: Uuid) -> impl IntoView {
-    let field = move |label: &'static str,
-                      key: &'static str,
-                      get: fn(&frames_core::Detail) -> String,
-                      set: fn(&mut frames_core::Detail, String)| {
-        limited(
-            label,
-            GUEST_MAX,
-            Signal::derive(move || ed.read_detail(id, get).unwrap_or_default()),
-            Callback::new(move |v: String| ed.edit_detail(key, id, |d| set(d, v))),
-        )
-    };
-    view! {
-        <h2 class="fx-props-title">"Guest"</h2>
-        <div class="fx-props-group">
-            {field("Name", "guest_name", |d| d.title.clone(), |d, v| d.title = v)}
-            {field(
-                "Designation",
-                "guest_designation",
-                |d| d.said.designation.clone(),
-                |d, v| d.said.designation = v,
-            )}
-            {field("Company", "guest_company", |d| d.said.company.clone(), |d, v| d.said.company = v)}
-        </div>
-    }
-}
-
-/// What a welcome screen says besides its guests.
-#[component]
-fn WelcomeScreenProps(ed: Editor) -> impl IntoView {
+fn WelcomePictures(ed: Editor) -> impl IntoView {
     let design = ed.frame.with_untracked(|f| f.welcome.design);
     view! {
-        <h2 class="fx-props-title">"Welcome screen"</h2>
         <div class="fx-props-group">
-            {limited(
-                "Headline",
-                HEADLINE_MAX,
-                Signal::derive(move || {
-                    ed.frame.with(|f| f.welcome.headline_for(&f.theme.brand_name))
-                }),
-                Callback::new(move |v: String| ed.edit("headline", |f| f.welcome.headline = Some(v))),
-            )}
-            {limited(
-                "Line",
-                WELCOME_LINE_MAX,
-                Signal::derive(move || ed.frame.with(|f| f.welcome.line_shown())),
-                Callback::new(move |v: String| ed.edit("line", |f| f.welcome.line = Some(v))),
-            )}
             <MediaField
                 kinds=ed.kinds
                 label="Client logo"
@@ -830,189 +692,66 @@ fn WelcomeScreenProps(ed: Editor) -> impl IntoView {
     }
 }
 
-/// What stands beside the feedback wall's QR code, and where the code leads.
+/// The pictures the welcome loop turns through. Their words are typed on the screen itself.
 #[component]
-fn QrFields(ed: Editor) -> impl IntoView {
-    let link = Signal::derive(move || ed.frame.with(|f| f.wall.link.clone()));
-    view! {
-        <h3 class="fx-props-sub">"QR code"</h3>
-        <div class="fx-props-group">
-            {limited(
-                "QR text",
-                QR_WORDS_MAX,
-                Signal::derive(move || ed.frame.with(|f| f.wall.qr_title.clone())),
-                Callback::new(move |v: String| ed.edit("qr_title", |f| f.wall.qr_title = v)),
-            )}
-            {limited(
-                "QR small line",
-                QR_WORDS_MAX,
-                Signal::derive(move || ed.frame.with(|f| f.wall.qr_line.clone())),
-                Callback::new(move |v: String| ed.edit("qr_line", |f| f.wall.qr_line = v)),
-            )}
-            <Text
-                label="Form link"
-                value=link
-                on_set=Callback::new(move |v: String| ed.edit("qr_link", |f| f.wall.link = v))
-            />
-            {move || {
-                link.with(|l| l.trim().is_empty())
-                    .then(|| view! { <p class="fx-hint">"Placeholder: add your form link"</p> })
-            }}
-        </div>
-    }
-}
-
-/// A box for a longer text with a limit, and how much of it is used.
-fn long(
-    label: &'static str,
-    max: usize,
-    value: Signal<String>,
-    on_set: Callback<String>,
-) -> impl IntoView {
-    view! {
-        <div class="fx-field">
-            <label class="fx-label">
-                <span class="fx-label-text">{label}</span>
-                <crate::ui::TextArea
-                    attr:rows="4"
-                    attr:maxlength=max.to_string()
-                    prop:value=move || value.get()
-                    on:input=move |e| on_set.run(event_target_value(&e))
-                ></crate::ui::TextArea>
-            </label>
-            <span class="fx-help">{move || format!("{}/{max}", value.with(|v| v.chars().count()))}</span>
-        </div>
-    }
-}
-
-/// One of a section's own texts, as the value a field shows and the way it is changed.
-fn detail_text(
-    ed: Editor,
-    id: Uuid,
-    key: &'static str,
-    at: fn(&mut Detail) -> &mut String,
-) -> (Signal<String>, Callback<String>) {
-    let value = Signal::derive(move || {
-        ed.read_detail(id, |d| at(&mut d.clone()).clone())
-            .unwrap_or_default()
-    });
-    let set = Callback::new(move |v: String| ed.edit_detail(key, id, |d| *at(d) = v));
-    (value, set)
-}
-
-/// Everything a case study says, with its attachments.
-#[component]
-fn CaseProps(ed: Editor, id: Uuid) -> impl IntoView {
-    let short = |label, max, key, at: fn(&mut Detail) -> &mut String| {
-        let (value, set) = detail_text(ed, id, key, at);
-        limited(label, max, value, set)
-    };
-    let block = |label, max, key, at: fn(&mut Detail) -> &mut String| {
-        let (value, set) = detail_text(ed, id, key, at);
-        long(label, max, value, set)
-    };
-    let count = Memo::new(move |_| ed.read_detail(id, |d| d.case.results.len()).unwrap_or(0));
-    let result = move |i: usize, label: bool| {
-        let value = Signal::derive(move || {
-            ed.read_detail(id, |d| {
-                d.case.results.get(i).map(|r| {
-                    if label {
-                        r.label.clone()
-                    } else {
-                        r.value.clone()
-                    }
-                })
-            })
-            .flatten()
-            .unwrap_or_default()
-        });
-        let set = Callback::new(move |v: String| {
-            let key = if label {
-                "result_label"
-            } else {
-                "result_value"
-            };
-            ed.edit_detail(key, id, |d| {
-                if let Some(r) = d.case.results.get_mut(i) {
-                    *(if label { &mut r.label } else { &mut r.value }) = v;
-                }
-            })
-        });
-        let (words, max) = if label {
-            ("Label", RESULT_LABEL_MAX)
-        } else {
-            ("Value", RESULT_VALUE_MAX)
-        };
-        limited(words, max, value, set)
-    };
-    let results = move || {
+fn LoopSlides(ed: Editor) -> impl IntoView {
+    let count = Memo::new(move |_| ed.frame.with(|f| f.idle.slides.len()));
+    let slides = move || {
         (0..count.get())
             .map(|i| {
                 view! {
                     <div class="fx-list-row">
-                        {result(i, false)}
-                        {result(i, true)}
-                        <crate::ui::Button small=true on:click=move |_| {
-                            ed.edit_detail("", id, |d| {
-                                if i < d.case.results.len() {
-                                    d.case.results.remove(i);
-                                }
+                        <MediaField
+                            kinds=ed.kinds
+                            label="Slide"
+                            accept=Accept::Any
+                            value=Signal::derive(move || ed.frame.with(|f| f.idle.slides.get(i).map(|s| s.id)))
+                            on_set=Callback::new(move |id: Option<Uuid>| {
+                                ed.edit("", |f| {
+                                    if let (Some(s), Some(id)) = (f.idle.slides.get_mut(i), id) {
+                                        s.id = id;
+                                    }
+                                })
                             })
-                        }>"Remove"</crate::ui::Button>
+                        />
+                        <crate::ui::Button
+                            on:click=move |_| {
+                                ed.edit("", |f| {
+                                    if i < f.idle.slides.len() {
+                                        f.idle.slides.remove(i);
+                                    }
+                                })
+                            }
+                        >
+                            "Remove slide"
+                        </crate::ui::Button>
                     </div>
                 }
             })
             .collect_view()
     };
-    let add = move || {
-        (count.get() < RESULTS_MAX).then(|| {
-            view! {
-                <crate::ui::Button on:click=move |_| {
-                    ed.edit_detail("", id, |d| d.case.results.push(Fact::default()))
-                }>"Add a result"</crate::ui::Button>
-            }
-        })
-    };
+    let new_slide = RwSignal::new(None::<Uuid>);
     view! {
-        <h2 class="fx-props-title">"Case study"</h2>
-        <div class="fx-props-group">
-            {short("Title", CASE_TITLE_MAX, "title", |d| &mut d.title)}
-            {short("Client", CLIENT_MAX, "case_client", |d| &mut d.case.client)}
-            {short("Location (optional)", LOCATION_MAX, "case_location", |d| &mut d.case.location)}
-            {block("Challenge", CASE_BLOCK_MAX, "case_challenge", |d| &mut d.case.challenge)}
-            {block("Approach", CASE_BLOCK_MAX, "case_approach", |d| &mut d.case.approach)}
-            {block("Solution", CASE_BLOCK_MAX, "case_solution", |d| &mut d.case.solution)}
-        </div>
-        <h3 class="fx-props-sub">"Results"</h3>
-        <div class="fx-props-group">{results} {add}</div>
-        <h3 class="fx-props-sub">"Quote (optional)"</h3>
-        <div class="fx-props-group">
-            {block("Quote", QUOTE_MAX, "case_quote", |d| &mut d.case.quote)}
-            {short("Who said it", QUOTE_BY_MAX, "case_quote_by", |d| &mut d.case.quote_by)}
-        </div>
-        <h3 class="fx-props-sub">"Attachments"</h3>
-        <Pictures ed id />
+        <span class="fx-label-text">"Welcome loop pictures"</span>
+        <div class="fx-props-group">{slides}</div>
+        <MediaField
+            kinds=ed.kinds
+            label="Add a slide"
+            accept=Accept::Any
+            value=new_slide
+            on_set=Callback::new(move |id: Option<Uuid>| {
+                if let Some(id) = id {
+                    ed.edit("", |f| f.idle.slides.push(MediaRef { id, headline: String::new(), caption: String::new(), voice_over: None, title: String::new(), rotate: 0, map: None }));
+                }
+                new_slide.set(None);
+            })
+        />
     }
 }
 
-/// A feedback card: who said it and what they said.
-#[component]
-fn CardProps(ed: Editor, id: Uuid) -> impl IntoView {
-    let short = |label, key, at: fn(&mut Detail) -> &mut String| {
-        let (value, set) = detail_text(ed, id, key, at);
-        limited(label, PERSON_MAX, value, set)
-    };
-    let (words, set_words) = detail_text(ed, id, "said_words", |d| &mut d.said.words);
-    view! {
-        <h2 class="fx-props-title">"Feedback card"</h2>
-        <div class="fx-props-group">
-            {short("Name", "title", |d| &mut d.title)}
-            {short("Company", "said_company", |d| &mut d.said.company)}
-            {short("Designation", "said_designation", |d| &mut d.said.designation)}
-            {long("Feedback", FEEDBACK_MAX, words, set_words)}
-        </div>
-    }
-}
+// --------------------------------------------------------------- Welcome
+
+// ------------------------------------------------------------------ Main
 
 #[component]
 pub fn Filters(ed: Editor) -> impl IntoView {
@@ -1137,7 +876,11 @@ fn clear_filter(f: &mut frames_core::InteractiveFrame, gone: Uuid) {
 
 // ------------------------------------------------------------------ Item
 
-fn set_item_filter(f: &mut frames_core::InteractiveFrame, id: Uuid, value: Option<Uuid>) {
+pub(super) fn set_item_filter(
+    f: &mut frames_core::InteractiveFrame,
+    id: Uuid,
+    value: Option<Uuid>,
+) {
     match &mut f.main {
         MainView::Timeline { events, .. } => {
             if let Some(e) = events.iter_mut().find(|e| e.id == id) {
@@ -1149,32 +892,6 @@ fn set_item_filter(f: &mut frames_core::InteractiveFrame, id: Uuid, value: Optio
                 i.filter = value;
             }
         }
-    }
-}
-
-/// The label beside an item.
-fn label_field(ed: Editor, id: Uuid) -> impl IntoView {
-    let value = move || {
-        ed.frame.with(|f| match &f.main {
-            MainView::Timeline { events, .. } => events
-                .iter()
-                .find(|e| e.id == id)
-                .map(|e| e.label())
-                .unwrap_or_default(),
-            _ => String::new(),
-        })
-    };
-    view! {
-        <label class="fx-field">
-            <span class="fx-label-text">"Label"</span>
-            <crate::ui::Input
-                attr:placeholder="Add a label"
-                prop:value=value
-                on:change=move |e| {
-                    let text = event_target_value(&e);
-                    ed.edit("label", |f| model::set_label_text(f, id, &text));
-                } {..} type="text" />
-        </label>
     }
 }
 
@@ -1537,46 +1254,6 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
             })
             .collect_view()
     };
-    // Rebuilt only when another thumbnail is picked, so typing keeps its place.
-    let picked = Memo::new(move |_| open.get().and_then(|i| Some((i, thumb(ed, id, i)?))));
-    let editor = move || {
-        let (i, kind) = picked.get()?;
-        let voice = matches!(kind, Thumb::Media { video: true, .. }).then(|| {
-            view! {
-                <MediaField
-                    kinds=ed.kinds
-                    label="Voice-over (optional)"
-                    accept=Accept::Audio
-                    remove_label="Remove voice-over"
-                    value=Signal::derive(move || {
-                        ed.read_detail(id, |d| d.media.get(i).and_then(|m| m.voice_over)).flatten()
-                    })
-                    on_set=Callback::new(move |v: Option<Uuid>| {
-                        ed.edit_detail("", id, |d| {
-                            if let Some(m) = d.media.get_mut(i) {
-                                m.voice_over = v;
-                            }
-                        })
-                    })
-                />
-            }
-        });
-        let map = matches!(kind, Thumb::Media { map: true, .. });
-        let edit_map = map.then(|| {
-            view! {
-                <crate::ui::Button on:click=move |_| mapping.set(Some(Some(i)))>
-                    "Edit map"
-                </crate::ui::Button>
-            }
-        });
-        Some(view! {
-            <div class="fx-list-row">
-                {words_fields(ed, id, i)}
-                {voice}
-                {edit_map}
-            </div>
-        })
-    };
     let choice = move |label: &'static str, then: Callback<()>| {
         view! {
             <button
@@ -1625,7 +1302,6 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
                 }}
             </div>
         </div>
-        {editor}
         {move || {
             adding
                 .get()
@@ -1649,111 +1325,6 @@ fn Pictures(ed: Editor, id: Uuid) -> impl IntoView {
                 .map(|at| {
                     view! {
                         <SectionMap ed item=id at on_close=Callback::new(move |()| mapping.set(None)) />
-                    }
-                })
-        }}
-    }
-}
-
-/// What only a showcase section has above its words: its short line, filters and picture focus.
-#[component]
-fn ShowcaseFields(ed: Editor, id: Uuid) -> impl IntoView {
-    let line = Signal::derive(move || {
-        ed.frame
-            .with(|f| model::showcase_item(f, id).map(|i| i.text.clone()))
-            .unwrap_or_default()
-    });
-    let filters = Memo::new(move |_| {
-        ed.frame.with(|f| {
-            model::filters(f)
-                .iter()
-                .map(|x| (x.id, x.label.clone()))
-                .collect::<Vec<_>>()
-        })
-    });
-    let grid = Memo::new(move |_| ed.frame.with(|f| f.showcase.style == ShowcaseStyle::Grid));
-    let boxes = move || {
-        if grid.get() {
-            return None;
-        }
-        let all = filters.get();
-        (!all.is_empty()).then(|| {
-            let rows = all
-                .into_iter()
-                .map(|(filter, label)| {
-                    let checked = Signal::derive(move || {
-                        ed.frame.with(|f| {
-                            model::showcase_item(f, id).is_some_and(|i| {
-                                i.filter == Some(filter) || i.more_filters.contains(&filter)
-                            })
-                        })
-                    });
-                    view! {
-                        <label class="fx-check">
-                            <input
-                                type="checkbox"
-                                prop:checked=move || checked.get()
-                                on:change=move |_| {
-                                    ed.edit("", |f| {
-                                        if let Some(i) = model::showcase_item_mut(f, id) {
-                                            model::toggle_filter(i, filter);
-                                        }
-                                    })
-                                }
-                            />
-                            <span>{label}</span>
-                        </label>
-                    }
-                })
-                .collect_view();
-            view! { <div class="fx-field"><span class="fx-label-text">"Filters"</span>{rows}</div> }
-        })
-    };
-    // Only strips fill their space with the picture.
-    let strips = Memo::new(move |_| ed.frame.with(|f| f.showcase.style == ShowcaseStyle::Strips));
-    let focus = Signal::derive(move || {
-        match ed
-            .frame
-            .with(|f| model::showcase_item(f, id).map(|i| i.picture_focus))
-        {
-            Some(PictureFocus::Left) => "left",
-            Some(PictureFocus::Right) => "right",
-            _ => "centre",
-        }
-        .to_string()
-    });
-    view! {
-        <Text
-            label="Short line"
-            value=line
-            on_set=Callback::new(move |v: String| ed.edit("text", |f| model::set_text(f, id, &v)))
-        />
-        {boxes}
-        {move || {
-            strips
-                .get()
-                .then(|| {
-                    view! {
-                        <Pick
-                            label="Picture focus"
-                            value=focus
-                            options=vec![
-                                ("left".into(), "Left".into()),
-                                ("centre".into(), "Centre".into()),
-                                ("right".into(), "Right".into()),
-                            ]
-                            on_set=Callback::new(move |v: String| {
-                                ed.edit("", |f| {
-                                    if let Some(i) = model::showcase_item_mut(f, id) {
-                                        i.picture_focus = match v.as_str() {
-                                            "left" => PictureFocus::Left,
-                                            "right" => PictureFocus::Right,
-                                            _ => PictureFocus::Centre,
-                                        };
-                                    }
-                                })
-                            })
-                        />
                     }
                 })
         }}
@@ -1886,156 +1457,6 @@ fn SectionExtras(ed: Editor, id: Uuid) -> impl IntoView {
     }
 }
 
-/// The body of a section. A folder shows it in two places, so it is typed in two boxes.
-#[component]
-fn BodyFields(ed: Editor, id: Uuid) -> impl IntoView {
-    let folders = Memo::new(move |_| {
-        ed.frame.with(|f| {
-            matches!(f.main, MainView::Showcase { .. })
-                && f.showcase.style == ShowcaseStyle::Folders
-        })
-    });
-    let body = move || ed.read_detail(id, |d| d.body.clone()).unwrap_or_default();
-    let halves = Memo::new(move |_| split_body(&body()));
-    move || {
-        if folders.get() {
-            view! {
-                <Text
-                    label="Body – left (points)"
-                    multiline=true
-                    value=Signal::derive(move || halves.get().0)
-                    on_set=Callback::new(move |v: String| {
-                        ed.edit_detail("points", id, |d| d.body = join_body(&v, &split_body(&d.body).1))
-                    })
-                />
-                <Text
-                    label="Body – right"
-                    multiline=true
-                    value=Signal::derive(move || halves.get().1)
-                    on_set=Callback::new(move |v: String| {
-                        ed.edit_detail("body", id, |d| d.body = join_body(&split_body(&d.body).0, &v))
-                    })
-                />
-            }
-            .into_any()
-        } else {
-            view! {
-                <Text
-                    label="Body"
-                    multiline=true
-                    value=Signal::derive(body)
-                    on_set=Callback::new(move |v: String| ed.edit_detail("body", id, |d| d.body = v))
-                />
-            }
-            .into_any()
-        }
-    }
-}
-
-#[component]
-fn ItemProps(ed: Editor, id: Uuid) -> impl IntoView {
-    let timeline = ed
-        .frame
-        .with_untracked(|f| matches!(f.main, MainView::Timeline { .. }));
-
-    let filter_options = move || {
-        let mut opts = vec![(String::new(), "No filter".to_string())];
-        ed.frame.with(|f| {
-            opts.extend(
-                model::filters(f)
-                    .iter()
-                    .map(|x| (x.id.to_string(), x.label.clone())),
-            );
-        });
-        opts
-    };
-    let filter_value = Signal::derive(move || {
-        ed.frame.with(|f| {
-            match &f.main {
-                MainView::Timeline { events, .. } => {
-                    events.iter().find(|e| e.id == id).and_then(|e| e.filter)
-                }
-                MainView::Showcase { items, .. } => {
-                    items.iter().find(|i| i.id == id).and_then(|i| i.filter)
-                }
-            }
-            .map(|x| x.to_string())
-            .unwrap_or_default()
-        })
-    });
-
-    let title = move || {
-        view! {
-            <Text
-                label="Title"
-                value=Signal::derive(move || ed.read_detail(id, |d| d.title.clone()).unwrap_or_default())
-                on_set=Callback::new(move |v: String| ed.edit_detail("title", id, |d| d.title = v))
-            />
-        }
-    };
-    view! {
-        <h2 class="fx-props-title">"Section"</h2>
-        <h3 class="fx-props-sub">{if timeline { "On the timeline" } else { "On the grid" }}</h3>
-        <div class="fx-props-group">
-            {if timeline {
-                view! {
-                    {label_field(ed, id)}
-                    {title()}
-                    <Text
-                        label="Short line"
-                        value=Signal::derive(move || {
-                            ed.frame.with(|f| match &f.main {
-                                MainView::Timeline { events, .. } => {
-                                    events.iter().find(|e| e.id == id).map(|e| e.text.clone()).unwrap_or_default()
-                                }
-                                _ => String::new(),
-                            })
-                        })
-                        on_set=Callback::new(move |v: String| ed.edit("text", |f| model::set_text(f, id, &v)))
-                    />
-                }
-                    .into_any()
-            } else {
-                title().into_any()
-            }}
-            {if timeline {
-                view! {
-            {move || {
-                ed.frame
-                    .with(|f| !model::filters(f).is_empty())
-                    .then(|| {
-                        view! {
-                            <Pick
-                                label="Filter"
-                                value=filter_value
-                                options=filter_options()
-                                on_set=Callback::new(move |v: String| {
-                                    ed.edit("", |f| set_item_filter(f, id, v.parse().ok()))
-                                })
-                            />
-                        }
-                    })
-            }}
-                }
-                    .into_any()
-            } else {
-                view! { <ShowcaseFields ed id /> }.into_any()
-            }}
-        </div>
-        <div class="fx-props-group">
-            <Text
-                label="Subtitle"
-                value=Signal::derive(move || ed.read_detail(id, |d| d.subtitle.clone()).unwrap_or_default())
-                on_set=Callback::new(move |v: String| ed.edit_detail("subtitle", id, |d| d.subtitle = v))
-            />
-            <BodyFields ed id />
-        </div>
-        <h3 class="fx-props-sub">"Attachments"</h3>
-        <Pictures ed id />
-        {(!timeline).then(|| view! { <SectionExtras ed id /> })}
-    }
-}
-
 // ------------------------------------------------------------ Attachment
 
 #[component]
@@ -2053,9 +1474,6 @@ fn AttachProps(ed: Editor, id: Uuid, n: usize) -> impl IntoView {
     let words = (kind != "map").then(|| words_fields(ed, id, place));
     view! {
         <h2 class="fx-props-title">{title}</h2>
-        <crate::ui::Button on:click=move |_| ed.select(Sel::Item(id))>
-            "Back to the section"
-        </crate::ui::Button>
         {words}
         {body}
     }

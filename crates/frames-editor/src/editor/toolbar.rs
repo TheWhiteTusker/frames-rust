@@ -7,8 +7,8 @@ use super::{
     CanvasUi,
 };
 use frames_core::{
-    Align, FontRole, Ink, LayerItem, LayerKind, LayerShape, MainView, ShowKind, ShowcaseStyle,
-    Spacing, TextSize, TextStyle, Touch, TouchSize, TouchStyle, ICON_IDS,
+    Align, FontRole, Ink, LayerItem, LayerKind, LayerShape, MainView, PictureFocus, ShowKind,
+    ShowcaseStyle, Spacing, TextSize, TextStyle, Touch, TouchSize, TouchStyle, ICON_IDS,
 };
 use frames_render::{Field, NodePath, ScreenText};
 use leptos::prelude::*;
@@ -663,13 +663,17 @@ fn touch_tools(ed: Editor, id: Uuid) -> AnyView {
 
 /// A section's card on the main view.
 fn card_tools(ed: Editor, ui: CanvasUi, id: Uuid) -> AnyView {
-    let (timeline, grid, screens) = ed.frame.with_untracked(|f| {
+    let (timeline, filtered, strips, screens) = ed.frame.with_untracked(|f| {
         let timeline = matches!(f.main, MainView::Timeline { .. });
         let products = f.showcase.kind == ShowKind::Products;
+        let strips = !timeline && products && f.showcase.style == ShowcaseStyle::Strips;
         (
             timeline,
-            !timeline && products && f.showcase.style == ShowcaseStyle::Grid,
-            !matches!(f.showcase.kind, ShowKind::Welcome | ShowKind::Feedback),
+            // Strips have no filters.
+            !timeline && products && !strips,
+            strips,
+            // A case study is already on its own screen when its card is picked.
+            products,
         )
     });
     let has_picture = Memo::new(move |_| ed.frame.with(|f| model::cover(f, id).is_some()));
@@ -712,16 +716,85 @@ fn card_tools(ed: Editor, ui: CanvasUi, id: Uuid) -> AnyView {
             move || ui.open.run(id),
         )
     });
+    // Feedback cards and welcome guests have no picture to draw.
+    let pictured = ed
+        .frame
+        .with_untracked(|f| !matches!(f.showcase.kind, ShowKind::Feedback | ShowKind::Welcome));
     view! {
-        <Drop label="Card picture".to_string() choices=pictures />
+        {pictured.then(|| view! { <Drop label="Card picture".to_string() choices=pictures /> })}
         {marker}
-        {grid.then(|| view! { <CardFilters ed id /> })}
+        {filtered.then(|| view! { <CardFilters ed id /> })}
+        {timeline.then(|| timeline_filter(ed, id))}
+        {strips.then(|| picture_focus(ed, id))}
         {open}
     }
     .into_any()
 }
 
-/// The filters a grid card is in, as a checklist.
+/// A timeline section is in one filter, or none.
+fn timeline_filter(ed: Editor, id: Uuid) -> impl IntoView {
+    let now = move || {
+        ed.frame.with(|f| match &f.main {
+            MainView::Timeline { events, .. } => {
+                events.iter().find(|e| e.id == id).and_then(|e| e.filter)
+            }
+            MainView::Showcase { .. } => None,
+        })
+    };
+    let all = move || {
+        ed.frame.with(|f| {
+            model::filters(f)
+                .iter()
+                .map(|x| (x.id, x.label.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let label = Signal::derive(move || {
+        let at = now();
+        let name = all().into_iter().find(|f| Some(f.0) == at).map(|f| f.1);
+        format!("Filter: {}", name.unwrap_or_else(|| "None".into()))
+    });
+    let choices = Callback::new(move |()| {
+        let at = now();
+        std::iter::once((None, "No filter".to_string()))
+            .chain(all().into_iter().map(|(id, name)| (Some(id), name)))
+            .map(|(to, name)| {
+                let run = Callback::new(move |()| {
+                    ed.edit("", |f| super::props::set_item_filter(f, id, to))
+                });
+                (name, to == at, run)
+            })
+            .collect()
+    });
+    move || (!all().is_empty()).then(|| view! { <Drop label choices /> })
+}
+
+/// Which part of its picture a strip keeps in view.
+fn picture_focus(ed: Editor, id: Uuid) -> impl IntoView {
+    let now = Signal::derive(move || {
+        let mut f = ed.frame.get();
+        model::showcase_item_mut(&mut f, id).map_or(PictureFocus::Centre, |i| i.picture_focus)
+    });
+    let set = Callback::new(move |to| {
+        ed.edit("", |f| {
+            if let Some(i) = model::showcase_item_mut(f, id) {
+                i.picture_focus = to;
+            }
+        })
+    });
+    pick(
+        "Picture focus",
+        &[
+            (PictureFocus::Left, "Left"),
+            (PictureFocus::Centre, "Centre"),
+            (PictureFocus::Right, "Right"),
+        ],
+        now,
+        set,
+    )
+}
+
+/// The filters a section is in, as a checklist.
 #[component]
 fn CardFilters(ed: Editor, id: Uuid) -> impl IntoView {
     let open = RwSignal::new(false);
@@ -817,23 +890,8 @@ fn media_tools(ed: Editor, ui: CanvasUi, id: Uuid, i: usize) -> AnyView {
     .into_any()
 }
 
-/// The right panel for a free-hand item: only what cannot be seen or changed on the canvas.
-pub(super) fn layer_settings(ed: Editor, id: Uuid) -> AnyView {
-    let touch = ed.frame.with_untracked(|f| {
-        matches!(
-            model::find_layer(f, id).map(|l| &l.kind),
-            Some(LayerKind::Touch(_))
-        )
-    });
-    if touch {
-        touch_settings(ed, id)
-    } else {
-        view! { <p class="fx-hint">"Its options are above the canvas."</p> }.into_any()
-    }
-}
-
 /// A touchpoint's popup, label and pin.
-fn touch_settings(ed: Editor, id: Uuid) -> AnyView {
+pub(super) fn touch_settings(ed: Editor, id: Uuid) -> AnyView {
     let value = Signal::derive(move || {
         ed.frame
             .with(|f| match model::find_layer(f, id).map(|l| &l.kind) {
@@ -905,6 +963,10 @@ fn Add(ui: CanvasUi) -> impl IntoView {
 
 #[component]
 pub fn Toolbar(ed: Editor, ui: CanvasUi, #[prop(into)] screen: Signal<ScreenKey>) -> impl IntoView {
+    // A case study's card and its screen are shown together.
+    let cases = ed
+        .frame
+        .with_untracked(|f| f.showcase.kind == ShowKind::CaseStudies);
     let showing = Memo::new(move |_| {
         // Typing counts only while what is typed in is still the selection.
         if let Some(path) = ui.editing.get() {
@@ -928,7 +990,7 @@ pub fn Toolbar(ed: Editor, ui: CanvasUi, #[prop(into)] screen: Signal<ScreenKey>
             }
         }
         match (ed.valid_sel(), screen.get()) {
-            (Sel::Item(id), ScreenKey::Main) => Showing::Card(id),
+            (Sel::Item(id), at) if at == ScreenKey::Main || cases => Showing::Card(id),
             (Sel::Media(id, i), _) => Showing::Media(id, i),
             _ => Showing::Nothing,
         }

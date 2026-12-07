@@ -944,3 +944,4 @@
 .fx-float button.on{background:var(--accent);color:var(--bg)}
 .fx-float button:disabled{opacity:.35;cursor:default}
 .fx-menu-head{margin:var(--space-2) var(--space-2) 0;color:var(--text-muted);font-size:var(--text-caption)}
+.fx-qr-picked .fb-qr{outline:4px solid var(--accent);outline-offset:6px}

@@ -618,3 +618,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   and colours; one floating bar (Lock, Duplicate, Delete, menu); duplicates removed from the right panel; wall speed moved to
   Settings. New serde-default fields (TextStyle, line, lock). Core, editor, render tests, fmt, clippy pass; both apps built.
   API tests not run. Not checked on screen. Next: D after the user's test.
+- **2026-12-07:** stage D: right panel only for an attachment, a touchpoint, a section screen and the feedback QR; double-click
+  opens a card's section; filters and picture focus on the card toolbar; welcome loop pictures and welcome screen logo and
+  background moved to Settings. Case study cards got their toolbar and floating bar. Editor, render, core tests, fmt, clippy
+  pass; editor built. API tests not run. Not checked on screen. Stages A-D are all done.

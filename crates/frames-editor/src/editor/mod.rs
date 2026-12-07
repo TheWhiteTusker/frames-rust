@@ -1039,6 +1039,32 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
     let brand_id = doc.brand_id;
     let size_text = move || ed.frame.with(|f| format!("{} × {}", f.width, f.height));
 
+    // Whether the right panel has something that cannot be seen or edited on the canvas.
+    let aside = Memo::new(move |_| {
+        if let Some(id) = ed.layer.get() {
+            return ed.frame.with(|f| {
+                matches!(
+                    model::find_layer(f, id).map(|l| &l.kind),
+                    Some(LayerKind::Touch(_))
+                )
+            });
+        }
+        match ed.valid_sel() {
+            Sel::Media(..) | Sel::Attach(..) => true,
+            Sel::Item(_) => {
+                let own_screen = ed.frame.with(|f| {
+                    matches!(
+                        f.showcase.kind,
+                        frames_core::ShowKind::Products | frames_core::ShowKind::CaseStudies
+                    )
+                });
+                own_screen && matches!(screen.get(), StillScreen::Detail(_))
+            }
+            Sel::Main => ed.qr_picked.get(),
+            Sel::Welcome => false,
+        }
+    });
+
     view! {
         <div class="fx-editor">
             <overlays::EditorHeader
@@ -1064,6 +1090,7 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                 <div
                     class="fx-editor-panes fx-v2"
                     class:fx-no-panel=move || panel.get().is_none()
+                    class:dc-no-right=move || !aside.get()
                     style=move || widths.get().style()
                 >
                     <rail::Rail open=panel guests=ed.frame.with_untracked(model::is_welcome) />
@@ -1083,9 +1110,23 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                         />
                         <div
                             class="fx-preview-stage"
+                            class:fx-qr-picked=move || ed.qr_picked.get()
                             // Looked at before the card selects itself: only the picture of a
                             // section that already is selected gets selected.
                             on:click:capture=move |e| {
+                                let qr = e
+                                    .target()
+                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                    .is_some_and(|t| t.closest(".fb-qr").ok().flatten().is_some());
+                                if qr {
+                                    set_timeout(
+                                        move || {
+                                            ed.select(Sel::Main);
+                                            ed.qr_picked.set(true);
+                                        },
+                                        std::time::Duration::ZERO,
+                                    );
+                                }
                                 let Some(id) = card_picture(&e, ed).filter(|id| section_selected(ed, *id))
                                 else {
                                     return;
@@ -1121,6 +1162,22 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                                         ed.select(Sel::Item(id))
                                     }
                                     _ => {}
+                                }
+                            }
+                            // A double-click on a card opens its section. On words it types in
+                            // them instead, and they keep the event to themselves.
+                            on:dblclick=move |e| {
+                                let screens = ed.frame.with_untracked(|f| {
+                                    f.showcase.kind == frames_core::ShowKind::Products
+                                });
+                                if !screens
+                                    || screen.get_untracked() != StillScreen::Main
+                                    || under(&e, "data-layer").is_some()
+                                {
+                                    return;
+                                }
+                                if let Some((_, id)) = under(&e, "data-item") {
+                                    open_details(id);
                                 }
                             }
                             on:contextmenu=move |e| {
@@ -1231,13 +1288,21 @@ fn Workspace(doc: FrameDoc, frame: InteractiveFrame) -> impl IntoView {
                             })}
                         <overlays::ZoomBar zoom size=Signal::derive(size_text) />
                     </section>
-                    <aside class="fx-pane fx-pane-props" aria-label="Properties">
-                        <Props ed />
-                    </aside>
+                    {move || {
+                        aside
+                            .get()
+                            .then(|| {
+                                view! {
+                                    <aside class="fx-pane fx-pane-props" aria-label="Properties">
+                                        <Props ed />
+                                    </aside>
+                                }
+                            })
+                    }}
                     <edges::Edges
                         widths
                         left=Signal::derive(move || panel.get().is_some())
-                        right=Signal::derive(|| true)
+                        right=Signal::derive(move || aside.get())
                     />
                 </div>
                 {move || {

@@ -102,6 +102,10 @@ pub(super) fn FloatBar(
     on_delete: Callback<NodePath>,
     on_duplicate: Callback<NodePath>,
 ) -> impl IntoView {
+    // A case study's card and its screen are shown together.
+    let cases = ed
+        .frame
+        .with_untracked(|f| f.showcase.kind == frames_core::ShowKind::CaseStudies);
     let target = Memo::new(move |_| {
         if let Some(id) = ed.layer.get() {
             if ed.frame.with(|f| model::find_layer(f, id).is_some()) {
@@ -109,7 +113,7 @@ pub(super) fn FloatBar(
             }
         }
         match (ed.valid_sel(), screen.get()) {
-            (Sel::Item(id), ScreenKey::Main) => Some(Target::Card(id)),
+            (Sel::Item(id), at) if at == ScreenKey::Main || cases => Some(Target::Card(id)),
             (Sel::Media(id, i), _) => Some(Target::Media(id, i)),
             (Sel::Attach(id, n), _) => Some(Target::Attach(id, n)),
             _ => None,

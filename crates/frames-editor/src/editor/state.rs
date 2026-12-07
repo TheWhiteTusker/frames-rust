@@ -150,6 +150,8 @@ pub struct Editor {
     pub layer: RwSignal<Option<Uuid>>,
     /// The card picture of the selected showcase section is what is selected.
     pub cover_picked: RwSignal<bool>,
+    /// The feedback wall's QR code is what is selected.
+    pub qr_picked: RwSignal<bool>,
     /// The tree row the pointer is over; the preview outlines that part.
     pub hover: RwSignal<Option<Sel>>,
     /// The item being dragged in the tree.
@@ -175,6 +177,7 @@ impl Editor {
             sel: RwSignal::new(Sel::Main),
             layer: RwSignal::new(None),
             cover_picked: RwSignal::new(false),
+            qr_picked: RwSignal::new(false),
             hover: RwSignal::new(None),
             dragging: RwSignal::new(None),
             save: RwSignal::new(Save::Saved),
@@ -273,6 +276,7 @@ impl Editor {
     pub fn select(&self, sel: Sel) {
         self.layer.set(None);
         self.cover_picked.set(false);
+        self.qr_picked.set(false);
         self.sel.set(sel);
     }
 
