@@ -108,6 +108,11 @@ fn wanted(playing: Option<Playing>) -> Option<ItemId> {
     playing.and_then(|p| p.target.try_get_untracked().flatten())
 }
 
+/// Where a track reports how far it can move, its visible length, and whether it runs downwards,
+/// so the editor can draw a scroll bar for it.
+#[derive(Clone, Copy)]
+pub(crate) struct TrackReach(pub RwSignal<(f64, f64, bool)>);
+
 #[component]
 pub(crate) fn Panner(
     vertical: bool,
@@ -176,6 +181,10 @@ pub(crate) fn Panner(
                 pos.set((c - view_len / 2.0).clamp(0.0, limit()));
             }
         });
+    }
+
+    if let Some(TrackReach(report)) = use_context::<TrackReach>() {
+        Effect::new(move |_| report.set((shown_limit(), view_len, vertical)));
     }
 
     // The clock behind momentum, gliding to a focused item, and Auto-play.

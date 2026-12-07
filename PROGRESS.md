@@ -660,3 +660,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Not seen on screen. Next: stage 9 (Brand and Settings panels, table, icon, QR, video).
 - **2026-12-07:** new editor: touchpoints on any picture, video or map (slide or media slider), placed with a crosshair;
   Insert → Map; tapping one pauses its video. Core, render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.
+- **2026-12-07:** new editor: a draggable scroll bar under the canvas for cards that run past the slide's side.
+  Render, editor tests, fmt, clippy (wasm) pass; both apps built. Not seen on screen.

@@ -137,19 +137,36 @@ impl State {
 
     /// Moves along a long track with the mouse wheel.
     pub(super) fn pan_by(self, by: f64) {
-        let Some(block) = self.block_now() else {
-            return;
-        };
-        // Stops once the last card is wholly in view.
-        let last = block.cards.last().and_then(|c| {
-            self.cards
-                .with_untracked(|r| r.iter().find(|x| x.0 == c.id).map(|x| x.1))
-        });
-        if by > 0.0 && last.is_some_and(|[x, y, w, h]| x + w <= 96.0 && y + h <= 96.0) {
-            return;
-        }
-        self.pan.update(|p| *p = (*p + by * 2.0).max(0.0));
+        let (reach, ..) = self.track.get_untracked();
+        self.pan
+            .update(|p| *p = (*p + by * 2.0).clamp(0.0, reach.max(0.0)));
     }
+}
+
+/// A scroll bar under the slide, for cards that run past its side.
+pub(super) fn scroll_bar(state: State) -> Option<impl IntoView> {
+    let (reach, seen, downwards) = state.track.get();
+    if reach < 1.0 || downwards {
+        return None;
+    }
+    let thumb = (seen / (seen + reach) * 100.0).clamp(8.0, 100.0);
+    Some(view! {
+        <input
+            type="range"
+            min="0"
+            max=format!("{reach:.0}")
+            step="1"
+            style=format!("--thumb:{thumb:.1}%")
+            title="Scroll along the slide"
+            aria-label="Scroll along the slide"
+            prop:value=move || format!("{:.0}", state.pan.get())
+            on:input=move |e| {
+                if let Ok(to) = event_target_value(&e).parse() {
+                    state.pan.set(to);
+                }
+            }
+        />
+    })
 }
 
 pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {

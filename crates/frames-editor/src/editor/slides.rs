@@ -162,6 +162,8 @@ struct State {
     opened: RwSignal<Option<Uuid>>,
     /// How far along a long track the canvas is.
     pan: RwSignal<f64>,
+    /// The long track on the shown slide: how far it moves, its visible length, downwards or not.
+    track: RwSignal<(f64, f64, bool)>,
     /// A card pressed: it, where, and whether it has been dragged.
     grab: StoredValue<Option<(Uuid, i32, i32, bool)>>,
     moving: RwSignal<bool>,
@@ -769,6 +771,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         part: RwSignal::new(None),
         opened: RwSignal::new(None),
         pan: RwSignal::new(0.0),
+        track: RwSignal::new((0.0, 0.0, false)),
         grab: StoredValue::new(None),
         moving: RwSignal::new(false),
         onto: RwSignal::new(None),
@@ -1112,6 +1115,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 open=open_at.get()
                 middle=middle_at.get()
                 pan=state.pan
+                track=state.track
                 shown=shown_item.get()
             />
         }
@@ -1273,6 +1277,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     >
                         {canvas}
                     </div>
+                    <div class="sd-trackbar">{move || cards::scroll_bar(state)}</div>
                     <div class="sd-zoom" role="group" aria-label="Zoom">{zooms}</div>
                 </main>
                 {slider::panel(state, kinds)}

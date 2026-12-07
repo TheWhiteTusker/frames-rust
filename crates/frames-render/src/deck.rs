@@ -7,7 +7,7 @@ use crate::{
     layer::{FrameLook, Layer},
     mapview::MapPicture,
     media::{media_url, MediaKinds, MediaView, Turned},
-    pan::Playing,
+    pan::{Playing, TrackReach},
     remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
     showcase::ShowState,
     stage::{theme_vars, Stage},
@@ -512,6 +512,9 @@ pub fn SlideStill(
     /// How far along a long track the view is.
     #[prop(optional)]
     pan: Option<RwSignal<f64>>,
+    /// Filled in with the long track's reach, if the slide has one.
+    #[prop(optional)]
+    track: Option<RwSignal<(f64, f64, bool)>>,
     /// A slider and the item of it to show.
     #[prop(optional_no_strip)]
     shown: Option<(uuid::Uuid, usize)>,
@@ -524,6 +527,10 @@ pub fn SlideStill(
     shows.open.set(open);
     shows.at.set(middle.unwrap_or(0) as f64);
     provide_context(shows);
+    if let Some(track) = track {
+        track.set((0.0, 0.0, false));
+        provide_context(TrackReach(track));
+    }
     if let Some(pos) = pan {
         provide_context(Playing {
             pos,

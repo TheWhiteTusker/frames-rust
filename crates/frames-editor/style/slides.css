@@ -40,6 +40,14 @@
 .sd-stage{flex:1;min-height:0;position:relative}
 .sd-stage .still-area{position:absolute;inset:0}
 .sd-zoom{align-self:flex-end;display:flex;gap:4px}
+/* Always takes its room, so the slide does not change size when the bar comes and goes. */
+.sd-trackbar{height:14px;flex:none}
+.sd-trackbar input{display:block;width:100%;height:14px;margin:0;appearance:none;-webkit-appearance:none;cursor:pointer;
+  border-radius:7px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.sd-trackbar input::-webkit-slider-thumb{-webkit-appearance:none;width:var(--thumb);height:14px;border-radius:7px;
+  background:color-mix(in srgb,currentColor 45%,transparent)}
+.sd-trackbar input::-moz-range-thumb{width:var(--thumb);height:14px;border:0;border-radius:7px;
+  background:color-mix(in srgb,currentColor 45%,transparent)}
 .sd-preview{position:fixed;inset:0;z-index:60}
 .sd-over{position:absolute;inset:0;container-type:size}
 .sd-box{position:absolute;cursor:move;touch-action:none;border:1px solid transparent;box-sizing:border-box}
