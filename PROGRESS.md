@@ -611,3 +611,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** stage B: every text is typed on the canvas, with limits and a counter. Not typed there: case study wheel
   cards (use the open case), an open folder's large title (use its tab), filter names. Core, editor, render tests, fmt, clippy
   pass; both web apps built. API tests not run. Not checked on screen. Next: C after the user's test.
+- **2026-12-07:** fixed: headings could not be typed on the canvas (timelines: the card area lay over them; showcases, case
+  studies, feedback: never made typeable, though stage B said so). Empty subtitles show a placeholder. Render tests, fmt,
+  clippy pass; both web apps built. Not checked on screen.

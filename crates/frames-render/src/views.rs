@@ -180,9 +180,10 @@ pub fn Browse(
     }
 
     if !is_timeline && look.kind != ShowKind::Products {
-        let title = styled_text(style_of(NodePath::Heading), title);
-        let subtitle =
-            (!subtitle.is_empty()).then(|| styled_text(style_of(NodePath::Subtitle), subtitle));
+        // The editor keeps an empty subtitle's place, to be typed in.
+        let title = view! { <EditText path=NodePath::Heading value=title placeholder="Add a title" class="main-title-text" /> }.into_any();
+        let subtitle = (edit.is_some() || !subtitle.is_empty())
+            .then(|| view! { <EditText path=NodePath::Subtitle value=subtitle placeholder="Add a subtitle" class="head-sub-text" /> }.into_any());
         return match look.kind {
             ShowKind::Feedback => view! {
                 <Wall items title subtitle logo=theme.logo width height on_open marked animate />
@@ -284,7 +285,7 @@ pub fn Browse(
                                 class="tl2-heading-text"
                             />
                         </h1>
-                        {(!subtitle.is_empty())
+                        {(edit.is_some() || !subtitle.is_empty())
                             .then(|| {
                                 view! {
                                     <div class="head-sub tl2-head-sub">
@@ -339,7 +340,8 @@ pub fn Browse(
     let grid = showcase_grid(width, height, items.len());
     let count = items.len();
     // The room below the heading; the editor keeps some above for the selected section's bar.
-    let under_head = if subtitle.is_empty() { 220.0 } else { 270.0 };
+    let has_sub = edit.is_some() || !subtitle.is_empty();
+    let under_head = if has_sub { 270.0 } else { 220.0 };
     let top_room = if edit.is_some() { 110.0 } else { 0.0 };
     let room = (
         f64::from(width) - 144.0,
@@ -360,12 +362,14 @@ pub fn Browse(
         <div class="main" class:main-single=plain>
             <div class="main-head">
                 <div class="head-words">
-                    <h1 class="main-title">{styled_text(style_of(NodePath::Heading), title)}</h1>
-                    {(!subtitle.is_empty())
+                    <h1 class="main-title">
+                        <EditText path=NodePath::Heading value=title placeholder="Add a title" class="main-title-text" />
+                    </h1>
+                    {has_sub
                         .then(|| {
                             view! {
                                 <div class="head-sub main-sub">
-                                    {styled_text(style_of(NodePath::Subtitle), subtitle)}
+                                    <EditText path=NodePath::Subtitle value=subtitle placeholder="Add a subtitle" class="head-sub-text" />
                                 </div>
                             }
                         })}
