@@ -16,7 +16,7 @@ use crate::{
 };
 use frames_core::{
     AlignTo, BlockView, Card, CardField, Deck, InteractiveFrame, LayerShape, Link, Marker, Order,
-    ShowcaseStyle, Slide, SlideElement, SlideKind, TextRole,
+    ShowKind, ShowcaseStyle, Slide, SlideElement, SlideKind, SliderItem, TextRole,
 };
 use frames_render::{MediaKinds, SlideStill};
 use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
@@ -116,6 +116,11 @@ enum Pick {
     SliderReplace(Uuid, usize),
     /// A slider video's voice-over.
     Voice(Uuid, usize),
+    /// A picture or video inside an open card.
+    CasePicture(Uuid),
+    ClientLogo,
+    /// The picture behind a guest list.
+    GuestBackground,
 }
 
 #[derive(Clone, Copy)]
@@ -349,6 +354,23 @@ impl State {
             | Pick::SliderVideo(_)
             | Pick::SliderReplace(..)
             | Pick::Voice(..) => self.picked_for_slider(pick, media),
+            Pick::CasePicture(card) => self.change(|d, at| {
+                d.change_card(at, card, |c| {
+                    if let Some(open) = &mut c.open {
+                        open.media.push(SliderItem::new(media).media);
+                    }
+                });
+                at
+            }),
+            Pick::ClientLogo | Pick::GuestBackground => self.on_slide(|s| {
+                if let Some(welcome) = s.block_mut().and_then(|b| b.welcome.as_mut()) {
+                    if pick == Pick::ClientLogo {
+                        welcome.client_logo = Some(media);
+                    } else {
+                        welcome.background = Some(media);
+                    }
+                }
+            }),
         }
     }
 
@@ -1039,19 +1061,20 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
     let open_at = Memo::new(move |_| place(state.opened.get()));
     let middle_at = Memo::new(move |last: Option<&Option<usize>>| {
         let at = state.at.get();
-        let carousel = state.deck.with(|d| {
+        // Styles that show one card at a time bring the selected one up.
+        let one = state.deck.with(|d| {
             d.slides.get(at).and_then(Slide::block).is_some_and(|b| {
-                matches!(
-                    b.view,
-                    BlockView::Showcase {
-                        style: ShowcaseStyle::Carousel
-                    }
-                )
+                matches!(b.kind, ShowKind::CaseStudies | ShowKind::Welcome)
+                    || matches!(
+                        b.view,
+                        BlockView::Showcase {
+                            style: ShowcaseStyle::Carousel
+                        }
+                    )
             })
         });
         let selected = place(state.card.get());
-        carousel
-            .then(|| selected.or_else(|| last.copied().flatten()))
+        one.then(|| selected.or_else(|| last.copied().flatten()))
             .flatten()
     });
     let shown_item = Memo::new(move |_| {
@@ -1102,7 +1125,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                         .card
                         .get_untracked()
                         .map(|id| {
-                            let opens = state.block_now().is_some_and(|b| b.opens_in_place());
+                            let opens = state.block_now().is_some_and(|b| b.can_open());
                             view! {
                                 {opens
                                     .then(|| {

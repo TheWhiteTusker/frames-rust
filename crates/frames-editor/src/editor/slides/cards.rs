@@ -7,12 +7,18 @@ use super::{
 };
 use crate::{dialogs::Modal, ui};
 use frames_core::{
-    BlockView, Card, CardField, Marker, PictureFocus, ShowcaseStyle, SmartBlock, ICON_IDS,
+    BlockView, Card, CardField, FeedbackWall, Marker, PictureFocus, ShowKind, ShowcaseStyle,
+    SmartBlock, WallSpeed, WelcomeDesign, ICON_IDS,
 };
 use leptos::{html, prelude::*, web_sys};
 use uuid::Uuid;
 
 impl State {
+    fn words_now(self, id: Uuid, field: CardField) -> Option<String> {
+        let brand = self.deck.with_untracked(|d| d.theme.brand_name.clone());
+        self.block_now()?.words(id, field, &brand)
+    }
+
     pub(super) fn block_now(self) -> Option<SmartBlock> {
         self.slide_now().and_then(|s| s.block().cloned())
     }
@@ -92,10 +98,7 @@ impl State {
     /// Types in a card's words, in a box over `at` (percent of the slide).
     fn type_in_card(self, id: Uuid, field: CardField, at: [f32; 4]) {
         self.finish_typing();
-        let Some(words) = self
-            .block_now()
-            .and_then(|b| b.card(id).map(|c| c.words(field)))
-        else {
+        let Some(words) = self.words_now(id, field) else {
             return;
         };
         self.draft.set(words);
@@ -123,10 +126,7 @@ impl State {
         };
         self.part.set(None);
         let words = self.draft.get_untracked();
-        let same = self
-            .block_now()
-            .and_then(|b| b.card(id).map(|c| c.words(field) == words))
-            .unwrap_or(true);
+        let same = self.words_now(id, field).is_none_or(|now| now == words);
         if !same {
             self.change(|d, at| {
                 d.set_card_words(at, id, field, words);
@@ -219,7 +219,7 @@ pub(super) fn boxes(
                             }
                         }
                         on:dblclick=move |_| {
-                            if state.block_now().is_some_and(|b| b.opens_in_place()) {
+                            if state.block_now().is_some_and(|b| b.can_open()) {
                                 state.toggle_open(id);
                             }
                         }
@@ -274,11 +274,16 @@ fn gaps(cards: &[[f32; 4]]) -> Vec<(usize, f32, f32)> {
 pub(super) fn over(state: State) -> impl IntoView {
     let words = move || {
         let card = state.card.get();
+        // A product showcase's heading is an element of the slide, not the block's.
+        let own = state
+            .slide()
+            .is_some_and(|s| s.block().is_some_and(|b| b.kind != ShowKind::Products))
+            && state.opened.get().is_none();
         state
             .parts
             .get()
             .into_iter()
-            .filter(|p| Some(p.0) == card)
+            .filter(|p| Some(p.0) == card || (own && p.0.is_nil()))
             .map(|(id, field, at)| {
                 view! {
                     <div
@@ -301,7 +306,12 @@ pub(super) fn over(state: State) -> impl IntoView {
         if state.moving.get() || state.opened.get().is_some() || state.part.get().is_some() {
             return Vec::new();
         }
-        let Some(block) = state.slide().and_then(|s| s.block().cloned()) else {
+        let Some(block) = state
+            .slide()
+            .and_then(|s| s.block().cloned())
+            // On a wheel or a rolling wall there is no "between".
+            .filter(|b| b.kind == ShowKind::Products)
+        else {
             return Vec::new();
         };
         // In the block's order, as far as they are on the slide.
@@ -414,47 +424,114 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
         return ().into_any();
     };
     let id = card.id;
+    let kind = block.kind;
+    let products = kind == ShowKind::Products;
     let timeline = matches!(block.view, BlockView::Timeline { .. });
     let style = match block.view {
-        BlockView::Showcase { style } => Some(style),
-        BlockView::Timeline { .. } => None,
+        BlockView::Showcase { style } if products => Some(style),
+        _ => None,
     };
     let open = state.opened.get() == Some(id);
 
-    let opening = block.opens_in_place().then(|| {
+    let opening = block.can_open().then(|| {
         button(if open { "Close card" } else { "Open card" }, move || {
             state.toggle_open(id)
         })
     });
     // The words are also typed by clicking them; these reach the empty ones.
-    let mut fields: Vec<(&'static str, CardField)> = Vec::new();
-    if timeline {
-        fields.push(("Label", CardField::Label));
-    }
-    fields.push(("Title", CardField::Title));
-    if open && style == Some(ShowcaseStyle::Folders) {
-        fields.push(("Points", CardField::Points));
-        fields.push(("Description", CardField::More));
-    } else if open {
-        fields.push(("Subtitle", CardField::Subtitle));
-        fields.push(("Text", CardField::Body));
-    }
-    if !open || style == Some(ShowcaseStyle::Folders) {
-        fields.push(("Short text", CardField::Text));
-    }
-    let typed = fields
-        .into_iter()
-        .map(|(words, field)| {
-            button(words, move || {
-                let at = state.part_place(id, field);
-                // After this click is done with, so the box keeps the focus.
-                set_timeout(
-                    move || state.type_in_card(id, field, at),
-                    std::time::Duration::ZERO,
-                );
-            })
+    let fields: Vec<(&'static str, CardField)> = match kind {
+        ShowKind::Products => {
+            let mut fields = Vec::new();
+            if timeline {
+                fields.push(("Label", CardField::Label));
+            }
+            fields.push(("Title", CardField::Title));
+            if open && style == Some(ShowcaseStyle::Folders) {
+                fields.push(("Points", CardField::Points));
+                fields.push(("Description", CardField::More));
+            } else if open {
+                fields.push(("Subtitle", CardField::Subtitle));
+                fields.push(("Text", CardField::Body));
+            }
+            if !open || style == Some(ShowcaseStyle::Folders) {
+                fields.push(("Short text", CardField::Text));
+            }
+            fields
+        }
+        ShowKind::CaseStudies => {
+            let mut fields = vec![("Title", CardField::Title), ("Client", CardField::Client)];
+            if open {
+                fields.extend([
+                    ("Location", CardField::Location),
+                    ("Challenge", CardField::Challenge),
+                    ("Approach", CardField::Approach),
+                    ("Solution", CardField::Solution),
+                    ("Number 1", CardField::ResultValue(0)),
+                    ("Number 1 means", CardField::ResultLabel(0)),
+                    ("Number 2", CardField::ResultValue(1)),
+                    ("Number 2 means", CardField::ResultLabel(1)),
+                    ("Number 3", CardField::ResultValue(2)),
+                    ("Number 3 means", CardField::ResultLabel(2)),
+                    ("Quote", CardField::Quote),
+                    ("Who said it", CardField::QuoteBy),
+                ]);
+            }
+            fields
+        }
+        ShowKind::Feedback | ShowKind::Welcome => {
+            let mut fields = vec![
+                ("Name", CardField::Title),
+                ("Designation", CardField::Designation),
+                ("Company", CardField::Company),
+            ];
+            if kind == ShowKind::Feedback {
+                fields.push(("Feedback", CardField::Words));
+            }
+            fields
+        }
+    };
+    let type_in = move |field: CardField| {
+        let at = state.part_place(id, field);
+        // After this click is done with, so the box keeps the focus.
+        set_timeout(
+            move || state.type_in_card(id, field, at),
+            std::time::Duration::ZERO,
+        );
+    };
+    // A long list is one drop-down.
+    let typed = if fields.len() > 5 {
+        let mut options = vec![(0, "Choose…")];
+        options.extend(fields.iter().enumerate().map(|(i, f)| (i + 1, f.0)));
+        choice("Type in", options, 0, move |n: usize| {
+            if let Some((_, field)) = n.checked_sub(1).and_then(|i| fields.get(i)) {
+                type_in(*field);
+            }
         })
-        .collect_view();
+        .into_any()
+    } else {
+        fields
+            .into_iter()
+            .map(|(words, field)| button(words, move || type_in(field)))
+            .collect_view()
+            .into_any()
+    };
+    // What an open card shows beside its words.
+    let media = card.open.as_ref().filter(|_| open).map(|d| {
+        let some = !d.media.is_empty();
+        view! {
+            {button("+ Picture or video", move || state.picking.set(Some(Pick::CasePicture(id))))}
+            {some
+                .then(|| {
+                    button("Remove last picture", move || {
+                        state.change_card(id, |c| {
+                            if let Some(d) = &mut c.open {
+                                d.media.pop();
+                            }
+                        })
+                    })
+                })}
+        }
+    });
 
     let picture = button("Card picture", move || {
         state.picking.set(Some(Pick::CardPicture(id)))
@@ -526,13 +603,20 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
         .collect_view();
     let link = match state.link_target() {
         Some(now) => link_tool(state, now).into_any(),
-        None => "Opens in place".into_any(),
+        None if block.can_open() => "Opens in place".into_any(),
+        None => ().into_any(),
     };
     view! {
         {opening}
         {typed}
-        {picture}
-        {with_picture}
+        {media}
+        {matches!(kind, ShowKind::Products | ShowKind::CaseStudies)
+            .then(|| {
+                view! {
+                    {picture}
+                    {with_picture}
+                }
+            })}
         {focus}
         {marker}
         {filters}
@@ -541,15 +625,107 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
     .into_any()
 }
 
+/// What case studies, feedback walls and guest lists have of their own.
+fn own_tools(state: State, block: &SmartBlock) -> impl IntoView {
+    if block.kind == ShowKind::Products {
+        return ().into_any();
+    }
+    // The heading and the rest, also typed by clicking them where they show.
+    let type_in = move |field: CardField| {
+        let at = state.part_place(Uuid::nil(), field);
+        set_timeout(
+            move || state.type_in_card(Uuid::nil(), field, at),
+            std::time::Duration::ZERO,
+        );
+    };
+    let words: &[(&'static str, CardField)] = match block.kind {
+        ShowKind::Welcome => &[("Headline", CardField::Headline), ("Line", CardField::Line)],
+        ShowKind::Feedback => &[
+            ("Heading", CardField::Heading),
+            ("Subtitle", CardField::Subtitle),
+            ("QR title", CardField::QrTitle),
+            ("QR line", CardField::QrLine),
+        ],
+        _ => &[
+            ("Heading", CardField::Heading),
+            ("Subtitle", CardField::Subtitle),
+        ],
+    };
+    let words = words
+        .iter()
+        .map(|&(name, field)| button(name, move || type_in(field)))
+        .collect_view();
+    let wall = block.wall.as_ref().map(|wall| {
+        let change = move |f: Box<dyn FnOnce(&mut FeedbackWall)>| {
+            state.on_slide(|s| {
+                if let Some(wall) = s.block_mut().and_then(|b| b.wall.as_mut()) {
+                    f(wall);
+                }
+            })
+        };
+        view! {
+            {choice(
+                "Speed",
+                vec![(WallSpeed::Slow, "Slow"), (WallSpeed::Medium, "Medium")],
+                wall.speed,
+                move |speed| change(Box::new(move |w| w.speed = speed)),
+            )}
+            <label class="sd-tool">
+                "Form link"
+                <input
+                    class="fx-input"
+                    placeholder="https://…"
+                    prop:value=wall.link.clone()
+                    on:change=move |e| {
+                        let link = event_target_value(&e);
+                        change(Box::new(move |w| w.link = link));
+                    }
+                />
+            </label>
+        }
+    });
+    let guests = block.welcome.as_ref().map(|w| {
+        let background = (w.design != WelcomeDesign::Together).then(|| {
+            button("Guest screen picture", move || {
+                state.picking.set(Some(Pick::GuestBackground))
+            })
+        });
+        view! {
+            {button("Client logo", move || state.picking.set(Some(Pick::ClientLogo)))}
+            {background}
+        }
+    });
+    view! {
+        {words}
+        {wall}
+        {guests}
+    }
+    .into_any()
+}
+
 /// With nothing selected on a slide with a timeline or showcase: adding cards, and the filters.
 pub(super) fn block_tools(state: State, block: &SmartBlock) -> impl IntoView {
-    let add = button("+ Add card", move || state.add_card(usize::MAX));
-    let filtered = match block.view {
-        BlockView::Timeline { .. } => true,
-        BlockView::Showcase { style } => style == ShowcaseStyle::Grid || !block.filters.is_empty(),
+    let add_words = match block.kind {
+        ShowKind::Products => "+ Add card",
+        ShowKind::CaseStudies => "+ Add case study",
+        ShowKind::Feedback => "+ Add feedback",
+        ShowKind::Welcome => "+ Add guest",
     };
+    let add = button(add_words, move || state.add_card(usize::MAX));
+    let filtered = match (block.kind, &block.view) {
+        (ShowKind::Feedback | ShowKind::Welcome, _) => false,
+        (ShowKind::CaseStudies, _) | (_, BlockView::Timeline { .. }) => true,
+        (_, BlockView::Showcase { style }) => {
+            *style == ShowcaseStyle::Grid || !block.filters.is_empty()
+        }
+    };
+    let own = own_tools(state, block);
     if !filtered {
-        return add.into_any();
+        return view! {
+            {add}
+            {own}
+        }
+        .into_any();
     }
     let colours: Vec<String> = state
         .deck
@@ -610,6 +786,7 @@ pub(super) fn block_tools(state: State, block: &SmartBlock) -> impl IntoView {
         .collect_view();
     view! {
         {add}
+        {own}
         {rows}
         {toggle("+ Filter", false, move || {
             state.change(|d, at| {

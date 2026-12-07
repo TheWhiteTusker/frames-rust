@@ -154,10 +154,23 @@ fn smart_block(
             _ => None,
         })
     };
-    let title = words(TextRole::Heading)
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| look.name.clone());
-    let subtitle = words(TextRole::Subtitle).unwrap_or_default();
+    // Case studies, feedback and guests draw their own heading and logo.
+    let own = block.kind != ShowKind::Products;
+    let title = if own {
+        Some(block.heading.clone())
+    } else {
+        words(TextRole::Heading)
+    }
+    .filter(|t| !t.is_empty())
+    .unwrap_or_else(|| look.name.clone());
+    let subtitle = if own {
+        block.subtitle.clone()
+    } else {
+        words(TextRole::Subtitle).unwrap_or_default()
+    };
+    provide_context(block.kind);
+    provide_context(block.wall.as_deref().cloned().unwrap_or_default());
+    provide_context(block.welcome.as_deref().cloned().unwrap_or_default());
     let (is_timeline, style, show) = match block.view {
         BlockView::Timeline { layout } => (true, layout, ShowcaseLook::default()),
         BlockView::Showcase { style } => (
@@ -165,7 +178,9 @@ fn smart_block(
             TimelineLayout::default(),
             ShowcaseLook {
                 style,
-                ..ShowcaseLook::default()
+                kind: block.kind,
+                wheel_right: block.wheel_right,
+                flat_wheel: block.flat_wheel,
             },
         ),
     };
@@ -182,9 +197,12 @@ fn smart_block(
         }
     });
     let theme = look.item_theme.clone();
+    // The editor's selected card, for the views that show one at a time.
+    let marked = use_context::<Marked>().and_then(|m| m.0);
+    let marked = Signal::derive(move || marked);
     // The block's own heading and logo only hold their room: the slide's elements show them.
     view! {
-        <div class="dk-block">
+        <div class="dk-block" class:dk-own=own>
         <Browse
             is_timeline
             title
@@ -199,6 +217,7 @@ fn smart_block(
             theme
             look=show
             animate=look.animate
+            marked
         />
         </div>
     }
@@ -441,6 +460,10 @@ fn look_of(deck: &Deck, name: String, animate: bool) -> Look {
     }
 }
 
+/// The card the editor has selected, by its place.
+#[derive(Clone, Copy)]
+struct Marked(Option<usize>);
+
 /// The slider and the item of it that the editor has selected.
 #[derive(Clone, Copy)]
 struct ShownItem(Option<(uuid::Uuid, usize)>);
@@ -472,6 +495,8 @@ pub fn SlideStill(
     shown: Option<(uuid::Uuid, usize)>,
 ) -> impl IntoView {
     provide_context(ShownItem(shown));
+    provide_context(Marked(middle));
+    provide_context(crate::edit::Hints);
     provide_views(&deck, kinds);
     let shows = ShowState::new();
     shows.open.set(open);
@@ -700,7 +725,7 @@ pub fn DeckPlayer(
 
 pub(crate) const CSS: &str = r#"
 .dk-element{position:absolute;min-width:0;min-height:0}
-.dk-block .head-words,.dk-block .frame-logo{visibility:hidden}
+.dk-block:not(.dk-own) .head-words,.dk-block:not(.dk-own) .frame-logo{visibility:hidden}
 .dk-handles{position:absolute}
 .dk-blur{position:absolute;inset:-60px;background-size:cover;background-position:center;filter:blur(40px) brightness(.6)}
 .dk-start{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;cursor:pointer;z-index:20}

@@ -358,6 +358,10 @@ pub struct EditCtx {
     pub on_layer_type: Callback<Uuid>,
 }
 
+/// Provided around the new editor's stills: what screens leave out for being empty is drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct Hints;
+
 /// Provided around a preview that sits inside the editor but must not be editable itself.
 #[derive(Clone, Copy)]
 pub struct EditOff;
@@ -373,6 +377,10 @@ pub fn edit_ctx() -> Option<EditCtx> {
 pub(crate) fn part_of(path: NodePath) -> Option<String> {
     match path {
         NodePath::ItemField(id, field) => Some(format!("{id}:{field:?}")),
+        // The screen's own words go by the nil id.
+        NodePath::Heading => Some(format!("{}:Heading", Uuid::nil())),
+        NodePath::Subtitle => Some(format!("{}:Subtitle", Uuid::nil())),
+        NodePath::Screen(text) => Some(format!("{}:{text:?}", Uuid::nil())),
         _ => None,
     }
 }

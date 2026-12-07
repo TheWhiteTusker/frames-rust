@@ -654,3 +654,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   Media slider; right panel for items (reorder, title, description, voice-over, maps), touchpoints on pictures, media library
   with search. The map editor is still the old window, not in the panel. No data or schema change. Core, render, editor tests,
   fmt, clippy (wasm) pass; both apps built. Not seen on screen. Next: stage 8 (case studies, feedback wall, guest list).
+- **2026-12-07:** new editor stage 8: case study wheel, feedback wall and guest list convert, play and are edited in
+  `/slides/{slug}` (their heading is the block's own; case studies open on the canvas). Touchpoints on cases are left out
+  (kept in the original). No data or schema change. Core, render, editor tests, fmt, clippy (wasm) pass; both apps built.
+  Not seen on screen. Next: stage 9 (Brand and Settings panels, table, icon, QR, video).

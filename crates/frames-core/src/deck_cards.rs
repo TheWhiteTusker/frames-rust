@@ -2,8 +2,8 @@
 //! removing them, the slides they lead to, and the block's filters.
 
 use crate::{
-    join_body, split_body, Card, Deck, Detail, Filter, FilterId, Link, ShowcaseStyle, Slide,
-    SlideElement, SlideKind, SmartBlock, TextRole,
+    join_body, split_body, Card, Deck, Detail, Filter, FilterId, Link, ShowKind, ShowcaseStyle,
+    Slide, SlideElement, SlideKind, SmartBlock, TextRole,
 };
 use uuid::Uuid;
 
@@ -18,12 +18,59 @@ pub enum CardField {
     /// A folder's two halves of the body.
     Points,
     More,
+    // A case study.
+    Client,
+    Location,
+    Challenge,
+    Approach,
+    Solution,
+    ResultValue(u8),
+    ResultLabel(u8),
+    Quote,
+    QuoteBy,
+    // A person who said something, or a guest.
+    Designation,
+    Company,
+    Words,
+    // The block's own words, where it draws them (case studies, feedback, guests).
+    Heading,
+    Headline,
+    Line,
+    QrTitle,
+    QrLine,
 }
 
 impl CardField {
     /// From the name the views mark their words with.
     pub fn named(name: &str) -> Option<Self> {
+        let numbered = |prefix: &str| {
+            name.strip_prefix(prefix)?
+                .strip_suffix(')')?
+                .parse::<u8>()
+                .ok()
+        };
+        if let Some(n) = numbered("ResultValue(") {
+            return Some(Self::ResultValue(n));
+        }
+        if let Some(n) = numbered("ResultLabel(") {
+            return Some(Self::ResultLabel(n));
+        }
         Some(match name {
+            "Client" => Self::Client,
+            "Location" => Self::Location,
+            "Challenge" => Self::Challenge,
+            "Approach" => Self::Approach,
+            "Solution" => Self::Solution,
+            "Quote" => Self::Quote,
+            "QuoteBy" => Self::QuoteBy,
+            "Designation" => Self::Designation,
+            "Company" => Self::Company,
+            "Words" => Self::Words,
+            "Heading" => Self::Heading,
+            "Headline" => Self::Headline,
+            "Line" => Self::Line,
+            "QrTitle" => Self::QrTitle,
+            "QrLine" => Self::QrLine,
             "Year" => Self::Label,
             "Title" => Self::Title,
             "Text" => Self::Text,
@@ -44,11 +91,34 @@ impl CardField {
             Self::Body => 1200,
             Self::Points => 400,
             Self::More => 800,
+            Self::Client => crate::CLIENT_MAX,
+            Self::Location => crate::LOCATION_MAX,
+            Self::Challenge | Self::Approach | Self::Solution => crate::CASE_BLOCK_MAX,
+            Self::ResultValue(_) => crate::RESULT_VALUE_MAX,
+            Self::ResultLabel(_) => crate::RESULT_LABEL_MAX,
+            Self::Quote => crate::QUOTE_MAX,
+            Self::QuoteBy => crate::QUOTE_BY_MAX,
+            Self::Designation | Self::Company => crate::PERSON_MAX,
+            Self::Words => crate::FEEDBACK_MAX,
+            Self::Heading => 60,
+            Self::Headline => crate::HEADLINE_MAX,
+            Self::Line => crate::WELCOME_LINE_MAX,
+            Self::QrTitle | Self::QrLine => crate::QR_WORDS_MAX,
         }
     }
 
     pub fn multiline(self) -> bool {
-        matches!(self, Self::Body | Self::Points | Self::More)
+        matches!(
+            self,
+            Self::Body
+                | Self::Points
+                | Self::More
+                | Self::Challenge
+                | Self::Approach
+                | Self::Solution
+                | Self::Quote
+                | Self::Words
+        )
     }
 }
 
@@ -68,6 +138,29 @@ impl Card {
             CardField::Body => of_open(|d| &d.body),
             CardField::Points => split_body(&of_open(|d| &d.body)).0,
             CardField::More => split_body(&of_open(|d| &d.body)).1,
+            CardField::Client => of_open(|d| &d.case.client),
+            CardField::Location => of_open(|d| &d.case.location),
+            CardField::Challenge => of_open(|d| &d.case.challenge),
+            CardField::Approach => of_open(|d| &d.case.approach),
+            CardField::Solution => of_open(|d| &d.case.solution),
+            CardField::Quote => of_open(|d| &d.case.quote),
+            CardField::QuoteBy => of_open(|d| &d.case.quote_by),
+            CardField::ResultValue(n) | CardField::ResultLabel(n) => open
+                .and_then(|d| d.case.results.get(usize::from(n)))
+                .map(|r| match field {
+                    CardField::ResultValue(_) => r.value.clone(),
+                    _ => r.label.clone(),
+                })
+                .unwrap_or_default(),
+            CardField::Designation => of_open(|d| &d.said.designation),
+            CardField::Company => of_open(|d| &d.said.company),
+            CardField::Words => of_open(|d| &d.said.words),
+            // Not a card's.
+            CardField::Heading
+            | CardField::Headline
+            | CardField::Line
+            | CardField::QrTitle
+            | CardField::QrLine => String::new(),
         }
     }
 
@@ -91,7 +184,32 @@ impl Card {
                     CardField::Subtitle => open.subtitle = words,
                     CardField::Body => open.body = words,
                     CardField::Points => open.body = join_body(&words, &more),
-                    _ => open.body = join_body(&points, &words),
+                    CardField::More => open.body = join_body(&points, &words),
+                    CardField::Client => open.case.client = words,
+                    CardField::Location => open.case.location = words,
+                    CardField::Challenge => open.case.challenge = words,
+                    CardField::Approach => open.case.approach = words,
+                    CardField::Solution => open.case.solution = words,
+                    CardField::Quote => open.case.quote = words,
+                    CardField::QuoteBy => open.case.quote_by = words,
+                    CardField::ResultValue(n) | CardField::ResultLabel(n) => {
+                        let (results, at) = (&mut open.case.results, usize::from(n));
+                        if results.len() <= at {
+                            results.resize_with(at + 1, Default::default);
+                        }
+                        if field == CardField::ResultValue(n) {
+                            results[at].value = words;
+                        } else {
+                            results[at].label = words;
+                        }
+                        while results.last().is_some_and(|r| *r == Default::default()) {
+                            results.pop();
+                        }
+                    }
+                    CardField::Designation => open.said.designation = words,
+                    CardField::Company => open.said.company = words,
+                    CardField::Words => open.said.words = words,
+                    _ => {}
                 }
             }
         }
@@ -99,14 +217,66 @@ impl Card {
 }
 
 impl SmartBlock {
-    /// Strips and Folders open in place; the cards of the other styles lead to slides.
+    /// The cards of these hold their own content; the others' lead to slides.
     pub fn opens_in_place(&self) -> bool {
-        matches!(
-            self.view,
-            crate::BlockView::Showcase {
-                style: ShowcaseStyle::Strips | ShowcaseStyle::Folders
+        self.can_open() || self.kind != ShowKind::Products
+    }
+
+    /// A card can be shown open where it is: Strips, Folders and the case study wheel.
+    pub fn can_open(&self) -> bool {
+        match self.kind {
+            ShowKind::Products => matches!(
+                self.view,
+                crate::BlockView::Showcase {
+                    style: ShowcaseStyle::Strips | ShowcaseStyle::Folders
+                }
+            ),
+            kind => kind == ShowKind::CaseStudies,
+        }
+    }
+
+    /// A card's words, or with the nil id the block's own. `brand` is for the guest headline.
+    pub fn words(&self, id: Uuid, field: CardField, brand: &str) -> Option<String> {
+        if !id.is_nil() {
+            return self.card(id).map(|c| c.words(field));
+        }
+        let wall = self.wall.as_deref();
+        let welcome = self.welcome.as_deref();
+        Some(match field {
+            CardField::Heading => self.heading.clone(),
+            CardField::Subtitle => self.subtitle.clone(),
+            CardField::Headline => welcome?.headline_for(brand),
+            CardField::Line => welcome?.line_shown().to_string(),
+            CardField::QrTitle => wall?.qr_title.clone(),
+            CardField::QrLine => wall?.qr_line.clone(),
+            _ => return None,
+        })
+    }
+
+    fn set_own_words(&mut self, field: CardField, words: String) {
+        match field {
+            CardField::Heading => self.heading = words,
+            CardField::Subtitle => self.subtitle = words,
+            CardField::Headline | CardField::Line => {
+                if let Some(w) = &mut self.welcome {
+                    if field == CardField::Headline {
+                        w.headline = Some(words);
+                    } else {
+                        w.line = Some(words);
+                    }
+                }
             }
-        )
+            CardField::QrTitle | CardField::QrLine => {
+                if let Some(w) = &mut self.wall {
+                    if field == CardField::QrTitle {
+                        w.qr_title = words;
+                    } else {
+                        w.qr_line = words;
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn card(&self, id: Uuid) -> Option<&Card> {
@@ -133,6 +303,15 @@ impl Slide {
 
 const NEW_TITLE: &str = "New section";
 
+fn new_title(kind: ShowKind) -> &'static str {
+    match kind {
+        ShowKind::Products => NEW_TITLE,
+        ShowKind::CaseStudies => "New case study",
+        ShowKind::Feedback => "Name",
+        ShowKind::Welcome => "Guest name",
+    }
+}
+
 impl Deck {
     fn block_at(&mut self, at: usize) -> Option<&mut SmartBlock> {
         self.slides.get_mut(at)?.block_mut()
@@ -152,16 +331,17 @@ impl Deck {
             Some(c) if c.label.starts_with("Step ") => format!("Step {}", count + 1),
             _ => String::new(),
         };
+        let title = new_title(block.kind);
         let open = block.opens_in_place().then(|| {
             Box::new(Detail {
-                title: NEW_TITLE.into(),
+                title: title.into(),
                 ..Detail::default()
             })
         });
         let card = Card {
             id,
             label,
-            title: NEW_TITLE.into(),
+            title: title.into(),
             text: String::new(),
             cover: None,
             rotate: 0,
@@ -224,6 +404,12 @@ impl Deck {
 
     /// Keeps typed words. A new title also renames the card's slide, where the two still matched.
     pub fn set_card_words(&mut self, at: usize, id: Uuid, field: CardField, words: String) {
+        if id.is_nil() {
+            if let Some(block) = self.block_at(at) {
+                block.set_own_words(field, words);
+            }
+            return;
+        }
         let Some(card) = self.card_at(at, id) else {
             return;
         };
@@ -437,6 +623,46 @@ mod tests {
         let card = cards(&deck, at)[0].clone();
         assert_eq!(card.words(CardField::Points), "One\nTwo");
         assert_eq!(card.words(CardField::More), "The story");
+    }
+
+    #[test]
+    fn case_studies_feedback_and_guests_convert_and_take_words() {
+        let media = |_: &str| Some(Uuid::from_u128(7));
+        let mut kinds = Vec::new();
+        for t in builtin_templates(&Theme::default(), &media) {
+            let content = serde_json::to_value(&t.content).unwrap();
+            let Ok(f) = serde_json::from_value::<InteractiveFrame>(content.clone()) else {
+                continue;
+            };
+            let Ok((mut deck, _)) = Deck::from_frame(&f, content, &|_| false) else {
+                continue;
+            };
+            let Some(at) = deck
+                .slides
+                .iter()
+                .position(|s| s.block().is_some_and(|b| b.kind != ShowKind::Products))
+            else {
+                continue;
+            };
+            let block = deck.slides[at].block().unwrap().clone();
+            kinds.push(block.kind);
+            assert!(block
+                .cards
+                .iter()
+                .all(|c| c.open.is_some() && c.link.is_none()));
+            let id = deck.add_card(at, 0).unwrap();
+            deck.set_card_words(at, id, CardField::ResultLabel(1), "Faster".into());
+            deck.set_card_words(at, id, CardField::Company, "Acme".into());
+            deck.set_card_words(at, Uuid::nil(), CardField::Heading, "Ours".into());
+            let block = deck.slides[at].block().unwrap();
+            let read = |field| block.words(id, field, "").unwrap();
+            assert_eq!(read(CardField::ResultLabel(1)), "Faster");
+            assert_eq!(read(CardField::Company), "Acme");
+            assert_eq!(block.heading, "Ours");
+        }
+        for kind in [ShowKind::CaseStudies, ShowKind::Feedback, ShowKind::Welcome] {
+            assert!(kinds.contains(&kind), "{kind:?}");
+        }
     }
 
     #[test]

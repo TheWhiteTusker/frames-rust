@@ -363,10 +363,15 @@ fn library(state: State, pick: Pick, kinds: RwSignal<MediaKinds>) -> impl IntoVi
     let accept = match pick {
         Pick::Video | Pick::SliderVideo(_) => Accept::Video,
         Pick::Voice(..) => Accept::Audio,
-        Pick::Picture | Pick::CardPicture(_) | Pick::Marker(_) | Pick::SliderPicture(_) => {
-            Accept::Image
+        Pick::Picture
+        | Pick::CardPicture(_)
+        | Pick::Marker(_)
+        | Pick::SliderPicture(_)
+        | Pick::ClientLogo
+        | Pick::GuestBackground => Accept::Image,
+        Pick::Replace(_) | Pick::Background | Pick::SliderReplace(..) | Pick::CasePicture(_) => {
+            Accept::Any
         }
-        Pick::Replace(_) | Pick::Background | Pick::SliderReplace(..) => Accept::Any,
     };
     view! {
         <aside class="sd-panel fx-pane-rail" aria-label="Media library">

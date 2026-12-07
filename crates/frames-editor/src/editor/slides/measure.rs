@@ -47,6 +47,14 @@ fn all(find: &str) -> Vec<web_sys::Element> {
         .collect()
 }
 
+/// Not a card turned away on a wheel, nor a guest waiting their turn.
+fn shown(el: &web_sys::Element) -> bool {
+    let hidden = el
+        .get_attribute("style")
+        .is_some_and(|s| s.contains("visibility:hidden"));
+    !hidden && el.closest(".wl-slot:not(.wl-up)").ok().flatten().is_none()
+}
+
 /// Adds a box, joined with one already there for the same id (a card is drawn in pieces).
 fn join(found: &mut Vec<(Uuid, Sides)>, id: Uuid, s: Sides) {
     match found.iter_mut().find(|f| f.0 == id) {
@@ -98,17 +106,28 @@ pub(super) fn take(state: State) {
             join(&mut fits, id, drawn(&el));
         }
     }
-    let mut cards = Vec::new();
+    // A card may be drawn several times (a wheel with few cards): the largest copy is its box.
+    let mut items: Vec<(Uuid, Sides)> = Vec::new();
+    let mut marks = Vec::new();
     for el in all(".sd-stage .dk-block [data-pin]") {
-        let id = el.get_attribute("data-pin").and_then(|v| {
-            v.strip_prefix("item:")
-                .or_else(|| v.strip_prefix("mark:"))?
-                .parse()
-                .ok()
-        });
-        if let Some(id) = id {
-            join(&mut cards, id, sides(&el.get_bounding_client_rect()));
+        let Some(pin) = el.get_attribute("data-pin").filter(|_| shown(&el)) else {
+            continue;
+        };
+        let sides = sides(&el.get_bounding_client_rect());
+        if let Some(id) = pin.strip_prefix("mark:").and_then(|v| v.parse().ok()) {
+            join(&mut marks, id, sides);
+        } else if let Some(id) = pin.strip_prefix("item:").and_then(|v| v.parse().ok()) {
+            let area = |s: Sides| (s[2] - s[0]) * (s[3] - s[1]);
+            match items.iter_mut().find(|i| i.0 == id) {
+                Some((_, kept)) if area(sides) > area(*kept) => *kept = sides,
+                Some(_) => {}
+                None => items.push((id, sides)),
+            }
         }
+    }
+    let mut cards = items;
+    for (id, sides) in marks {
+        join(&mut cards, id, sides);
     }
     let mut pics = Vec::new();
     for el in all(".sd-stage [data-slider]") {
@@ -125,7 +144,10 @@ pub(super) fn take(state: State) {
     // A field drawn in several pieces (a folder's paragraphs) is one box.
     let mut parts: Vec<(Uuid, CardField, [f32; 4])> = Vec::new();
     let mut found: Vec<(CardField, Vec<(Uuid, Sides)>)> = Vec::new();
-    for el in all(".sd-stage .dk-block [data-part]") {
+    for el in all(".sd-stage .dk-block [data-part]")
+        .into_iter()
+        .filter(shown)
+    {
         let Some((id, field)) = el.get_attribute("data-part").and_then(|v| {
             let (id, field) = v.split_once(':')?;
             Some((id.parse().ok()?, CardField::named(field)?))

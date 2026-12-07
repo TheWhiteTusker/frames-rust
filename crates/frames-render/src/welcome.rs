@@ -43,7 +43,8 @@ fn guest_words(guest: &Guest, id: uuid::Uuid, hints: bool) -> AnyView {
             Some(view! { <EditText path value placeholder=hint class /> }.into_any())
         } else if !value.is_empty() {
             let words = styled_text(style_of(path), value);
-            Some(view! { <span class=class>{words}</span> }.into_any())
+            let part = crate::edit::part_of(path);
+            Some(view! { <span class=class data-part=part>{words}</span> }.into_any())
         } else {
             hints.then(|| view! { <span class=format!("{class} wl-hint")>{hint}</span> }.into_any())
         }
@@ -101,6 +102,7 @@ pub(crate) fn welcome_main(
                 class:wl-marked=move || editing && marked.get() == Some(ix)
                 style=format!("animation-delay:{delay:.2}s")
                 data-item=editing.then(|| id.to_string())
+                data-pin=format!("item:{id}")
                 on:click=move |e| {
                     if editing {
                         e.stop_propagation();
@@ -121,7 +123,8 @@ pub(crate) fn welcome_main(
                 .into_any()
         } else {
             let words = styled_text(style_of(path), headline);
-            view! { <h1 class="wl-headline wl-in">{words}</h1> }.into_any()
+            let part = crate::edit::part_of(path);
+            view! { <h1 class="wl-headline wl-in" data-part=part>{words}</h1> }.into_any()
         }
     });
     let line = welcome.line_shown().to_string();
@@ -132,7 +135,8 @@ pub(crate) fn welcome_main(
                 .into_any()
         } else {
             let words = styled_text(style_of(path), line);
-            view! { <p class="wl-line wl-in">{words}</p> }.into_any()
+            let part = crate::edit::part_of(path);
+            view! { <p class="wl-line wl-in" data-part=part>{words}</p> }.into_any()
         }
     });
     let host = theme.logo.map(|id| picture(id, "wl-logo"));

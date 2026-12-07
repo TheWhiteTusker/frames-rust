@@ -8,6 +8,7 @@ use crate::{
     LayerShape, MainView, Marker, MediaId, MediaRef, PictureFocus, ShowKind, ShowcaseStyle,
     TextStyle, Theme, TimelineLayout, TouchPin,
 };
+use crate::{FeedbackWall, Welcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -185,6 +186,22 @@ pub struct SmartBlock {
     pub filters: Vec<Filter>,
     #[serde(default)]
     pub cards: Vec<Card>,
+    /// A showcase of products, case studies, feedback or guests. ("kind" is the element's.)
+    #[serde(default, rename = "show_kind")]
+    pub kind: ShowKind,
+    /// The last three draw their own heading, where a product showcase has it on the slide.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub heading: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subtitle: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall: Option<Box<FeedbackWall>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub welcome: Option<Box<Welcome>>,
+    #[serde(default)]
+    pub wheel_right: bool,
+    #[serde(default)]
+    pub flat_wheel: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -449,9 +466,12 @@ impl Deck {
         original: Value,
         is_video: &dyn Fn(MediaId) -> bool,
     ) -> Result<(Deck, Vec<String>), &'static str> {
-        if f.showcase.kind != ShowKind::Products {
-            return Err("Case studies, feedback walls and welcome screens are converted later.");
-        }
+        // A timeline is always of products.
+        let kind = match f.main {
+            MainView::Showcase { .. } => f.showcase.kind,
+            MainView::Timeline { .. } => ShowKind::Products,
+        };
+        let own = kind != ShowKind::Products;
         let mut notes = Vec::new();
         let styles = &f.text_styles;
         let portrait = f.height > f.width;
@@ -524,12 +544,13 @@ impl Deck {
                 )
             }
         };
-        let in_place = matches!(
-            view,
-            BlockView::Showcase {
-                style: ShowcaseStyle::Strips | ShowcaseStyle::Folders
-            }
-        );
+        let in_place = own
+            || matches!(
+                view,
+                BlockView::Showcase {
+                    style: ShowcaseStyle::Strips | ShowcaseStyle::Folders
+                }
+            );
 
         let main_id = derived(Uuid::nil(), 1);
         let mut cards = Vec::new();
@@ -546,6 +567,16 @@ impl Deck {
                 .filter_map(|field| Some((field.to_string(), *styles.get(&key(field))?)))
                 .collect();
             if in_place {
+                if own
+                    && detail
+                        .layer
+                        .iter()
+                        .any(|l| matches!(l.kind, LayerKind::Touch(_)))
+                {
+                    notes.push(format!(
+                        "{name}: touchpoints are left out (kept in the original)."
+                    ));
+                }
                 card.open = Some(Box::new(detail.clone()));
                 cards.push(card);
                 continue;
@@ -793,24 +824,41 @@ impl Deck {
             view,
             filters: filters.clone(),
             cards,
+            kind,
+            heading: if own {
+                f.heading.clone()
+            } else {
+                String::new()
+            },
+            subtitle: if own {
+                f.subtitle.clone()
+            } else {
+                String::new()
+            },
+            wall: (kind == ShowKind::Feedback).then(|| Box::new(f.wall.clone())),
+            welcome: (kind == ShowKind::Welcome).then(|| Box::new(f.welcome.clone())),
+            wheel_right: f.showcase.wheel_right,
+            flat_wheel: f.showcase.flat_wheel,
         };
-        let mut elements = vec![
-            SlideElement::new(
-                derived(main_id, 1),
-                [0.0, 0.0, 100.0, 100.0],
-                SlideKind::Block(Box::new(block)),
-            ),
-            text(
-                derived(main_id, 2),
-                [3.75, 4.0, 70.0, 8.0],
-                &f.heading,
-                TextRole::Heading,
-                styles,
-                "heading",
-            )
-            .anchored(Anchor::TopLeft),
-        ];
-        if !f.subtitle.is_empty() {
+        let mut elements = vec![SlideElement::new(
+            derived(main_id, 1),
+            [0.0, 0.0, 100.0, 100.0],
+            SlideKind::Block(Box::new(block)),
+        )];
+        if !own {
+            elements.push(
+                text(
+                    derived(main_id, 2),
+                    [3.75, 4.0, 70.0, 8.0],
+                    &f.heading,
+                    TextRole::Heading,
+                    styles,
+                    "heading",
+                )
+                .anchored(Anchor::TopLeft),
+            );
+        }
+        if !own && !f.subtitle.is_empty() {
             elements.push(
                 text(
                     derived(main_id, 3),
@@ -823,7 +871,7 @@ impl Deck {
                 .anchored(Anchor::TopLeft),
             );
         }
-        if logo {
+        if logo && !own {
             elements.push(
                 SlideElement::new(
                     derived(main_id, 4),

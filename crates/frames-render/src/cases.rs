@@ -413,7 +413,7 @@ pub(crate) fn qr_code(text: &str, side: f64) -> Option<AnyView> {
 }
 
 /// Name, then designation and company. `typing` makes each a box to type in.
-fn who(item: &Item, typing: bool) -> AnyView {
+fn who(item: &Item, typing: bool, first: bool) -> AnyView {
     let id = item.id;
     let said = &item.detail.said;
     let part = move |field: Field, value: &str, hint: &'static str, class: &'static str| {
@@ -424,7 +424,8 @@ fn who(item: &Item, typing: bool) -> AnyView {
             ().into_any()
         } else {
             let words = styled_text(style_of(path), value.to_string());
-            view! { <div class=class>{words}</div> }.into_any()
+            let part = crate::edit::part_of(path).filter(|_| first);
+            view! { <div class=class data-part=part>{words}</div> }.into_any()
         }
     };
     view! {
@@ -440,14 +441,15 @@ fn who(item: &Item, typing: bool) -> AnyView {
 }
 
 /// What a card says, to read or to type in.
-fn said_words(item: &Item, typing: bool) -> AnyView {
+fn said_words(item: &Item, typing: bool, first: bool) -> AnyView {
     let path = NodePath::ItemField(item.id, Field::Words);
     let value = item.detail.said.words.clone();
     if typing {
         view! { <EditText path value placeholder="Add feedback" class="fb-words" /> }.into_any()
     } else {
         let words = styled_text(style_of(path), value);
-        view! { <span class="fb-words">{words}</span> }.into_any()
+        let part = crate::edit::part_of(path).filter(|_| first);
+        view! { <span class="fb-words" data-part=part>{words}</span> }.into_any()
     }
 }
 
@@ -467,6 +469,7 @@ pub(crate) fn Wall(
 ) -> impl IntoView {
     let edit = edit_ctx();
     let wall = use_context::<FeedbackWall>().unwrap_or_default();
+    let hints = use_context::<crate::edit::Hints>().is_some();
     let au = unit();
     let open = RwSignal::new(None::<usize>);
     let rows = if height > width { 6 } else { 4 };
@@ -477,7 +480,7 @@ pub(crate) fn Wall(
     } * au;
     // A card with nothing to say yet is left off screens.
     let shown: Vec<usize> = (0..items.len())
-        .filter(|&i| edit.is_some() || !items[i].detail.said.words.trim().is_empty())
+        .filter(|&i| edit.is_some() || hints || !items[i].detail.said.words.trim().is_empty())
         .collect();
     // The copy that was pressed, which is the one the bar sits beside; and the cards that have a
     // bar waiting on their first copy.
@@ -506,7 +509,10 @@ pub(crate) fn Wall(
                     let style = format!("width:{card:.0}px;margin-right:{gap:.0}px");
                     match edit {
                         None => {
-                            let (words, by) = (said_words(&item, false), who(&item, false));
+                            let (words, by) = (
+                                said_words(&item, false, copy == 0),
+                                who(&item, false, copy == 0),
+                            );
                             view! {
                             <button type="button" class="fb-card" style=style data-pin=pin
                                 data-nostop=(copy > 0).then_some("true")
@@ -529,7 +535,7 @@ pub(crate) fn Wall(
                             let own = item.clone();
                             let body = move || {
                                 let typing = here();
-                                view! { {said_words(&own, typing)} {who(&own, typing)} }
+                                view! { {said_words(&own, typing, false)} {who(&own, typing, false)} }
                             };
                             view! {
                                 <div class="fb-card sc-edit" class:fb-here=move || here() && chosen() style=style data-pin=pin data-item=id.to_string()
@@ -626,7 +632,7 @@ fn BigCard(item: Item, on_close: Callback<()>) -> impl IntoView {
         });
     }
     let words = item.detail.said.words.clone();
-    let by = who(&item, false);
+    let by = who(&item, false, false);
     view! {
         <div class="tp-veil fb-veil" style=format!("--au:{au}px")
             on:click=move |e| {
