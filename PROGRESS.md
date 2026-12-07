@@ -594,3 +594,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** home type cards share the frame cards' columns and height (`--home-card-height`). Template preview is now the
   live player (`/play/draft`, chosen brand and size via sessionStorage); Previous/Next move through the main view and sections.
   Editor and render tests, fmt, clippy (native, wasm) pass; both web apps built. Not checked on screen.
+- **2026-12-07:** template cards have no hover buttons; clicking a card opens the preview (which has "Use template"). 31 editor
+  tests, fmt, clippy (native, wasm) pass; editor built. Not checked on screen.

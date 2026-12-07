@@ -20,7 +20,6 @@ use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TplAction {
-    Use,
     Preview,
     Rename,
     Edit,
@@ -117,7 +116,7 @@ pub fn TemplateThumb(item: TemplateItem, theme: Theme, size: (u32, u32)) -> impl
 }
 
 /// Cards for templates. Without `on_action` the cards are choices (the wizard); with it, hovering
-/// shows "Use template" and "Preview", and templates saved by a user get a ⋯ menu.
+/// opens its preview (which has "Use template"), and templates saved by a user get a ⋯ menu.
 #[component]
 pub fn TemplateGrid(
     #[prop(into)] items: Signal<Vec<TemplateItem>>,
@@ -152,8 +151,7 @@ pub fn TemplateGrid(
                     let large = t.clone();
                     let name = t.name.clone();
                     let editable = !t.builtin;
-                    let t_use = t.clone();
-                    let t_prev = t.clone();
+                    let t_open = t.clone();
                     let t_menu = t.clone();
                     let body = move || {
                         let large = large.clone();
@@ -191,6 +189,8 @@ pub fn TemplateGrid(
                                 on:click=move |_| {
                                     if let Some(s) = on_select {
                                         s.run(id);
+                                    } else if let Some(act) = on_action {
+                                        act.run((TplAction::Preview, t_open.clone()));
                                     }
                                 }
                             >
@@ -201,24 +201,6 @@ pub fn TemplateGrid(
                             {on_action
                                 .map(|act| {
                                     view! {
-                                        <div class="fx-tpl-hover">
-                                            <crate::ui::Button small=true kind=crate::ui::Kind::Primary
-                                                on:click={
-                                                    let t = t_use.clone();
-                                                    move |_| act.run((TplAction::Use, t.clone()))
-                                                }
-                                            >
-                                                "Use template"
-                                            </crate::ui::Button>
-                                            <crate::ui::Button small=true
-                                                on:click={
-                                                    let t = t_prev.clone();
-                                                    move |_| act.run((TplAction::Preview, t.clone()))
-                                                }
-                                            >
-                                                "Preview"
-                                            </crate::ui::Button>
-                                        </div>
                                         {editable
                                             .then(|| {
                                                 let menu_label = format!("More actions for {}", t_menu.name);

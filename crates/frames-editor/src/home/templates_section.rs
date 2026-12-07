@@ -250,7 +250,6 @@ pub fn TemplatesSection(
         })
     };
     let on_action = Callback::new(move |(action, t): (TplAction, TemplateItem)| match action {
-        TplAction::Use => dialog.set(Some(Dialog::Use(t))),
         TplAction::Preview => {
             let at = ordered
                 .with(|l| l.iter().position(|x| x.id == t.id))
