@@ -979,7 +979,7 @@ impl Deck {
         });
         slides.extend(section_slides);
 
-        let deck = Deck {
+        let mut deck = Deck {
             schema_version: DECK_VERSION,
             width: f.width,
             height: f.height,
@@ -994,7 +994,15 @@ impl Deck {
             slides,
             original,
         };
+        deck.settle_corners();
         Ok((deck, notes))
+    }
+
+    /// Logo bottom left and Back bottom right; see `settle`.
+    pub fn settle_corners(&mut self) {
+        for slide in &mut self.slides {
+            slide.elements.iter_mut().for_each(settle);
+        }
     }
 
     /// Where a link leads from the slide at `from`; `came` is where the visitor was before.
@@ -1132,6 +1140,49 @@ impl Deck {
     }
 }
 
+/// Moves the logo to the bottom left, Back to the bottom right, and a section's words and
+/// pictures up into the room they leave. Only what still starts where it was first put is
+/// moved, so running this again, or on a slide arranged by hand, changes nothing.
+pub(crate) fn settle(e: &mut SlideElement) {
+    let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+    let (x, y) = (e.x, e.y);
+    let at = |ox: f32, oy: f32| near(x, ox) && near(y, oy);
+    match &e.kind {
+        SlideKind::Logo if at(82.25, 4.0) || at(3.75, 4.0) => {
+            (e.x, e.y, e.anchor) = (3.75, 98.0 - e.h, Anchor::Free);
+        }
+        SlideKind::Button { .. } if e.link == Some(Link::Back) && at(3.75, 4.0) => {
+            (e.x, e.y, e.anchor) = (96.25 - e.w, 98.0 - e.h, Anchor::Free);
+        }
+        SlideKind::Text { .. } => {
+            // Landscape, then portrait: where each line was, and where it is now.
+            let moves = [
+                (3.75, 15.0, 5.0),
+                (3.75, 19.5, 9.5),
+                (3.75, 31.0, 21.0),
+                (3.75, 38.0, 28.0),
+                (3.75, 80.0, 70.0),
+                (5.0, 57.0, 48.0),
+                (5.0, 60.0, 51.0),
+                (5.0, 67.0, 58.0),
+                (5.0, 72.0, 63.0),
+                (5.0, 90.0, 81.0),
+            ];
+            if let Some(&(_, _, to)) = moves.iter().find(|&&(ox, oy, _)| at(ox, oy)) {
+                e.y = to;
+            }
+        }
+        SlideKind::Slider { .. } if at(47.6, 15.0) => {
+            e.y = 5.0;
+            if near(e.h, 80.0) {
+                e.h = 84.0;
+            }
+        }
+        SlideKind::Slider { .. } if at(5.0, 12.0) => e.y = 3.0,
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1237,7 +1288,12 @@ mod tests {
             panic!("no link");
         };
         let slide = deck.slides.iter().find(|s| s.id == to).unwrap();
-        assert!(slide.elements.iter().any(|e| e.link == Some(Link::Back)));
+        let back = slide.elements.iter().find(|e| e.link == Some(Link::Back));
+        let back = back.unwrap();
+        assert!(back.x > 50.0 && back.y > 80.0, "Back is bottom right");
+        let mut again = deck.clone();
+        again.settle_corners();
+        assert_eq!(format!("{:?}", again.slides), format!("{:?}", deck.slides));
         let slider = slide
             .elements
             .iter()

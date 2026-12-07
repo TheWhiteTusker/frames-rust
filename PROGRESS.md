@@ -678,3 +678,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   player highlights a button only when a remote or keyboard is used. Core, render, editor tests, fmt, clippy pass; both apps built.
 - **2026-12-07:** welcome loop (idle screen) hidden for now (`frames_core::SHOW_WELCOME_LOOP`): not played, welcome slides and
   settings hidden in both editors, saved ones kept; bigger preview close button. Tests, fmt, clippy pass; both apps built.
+- **2026-12-07:** Enter in "Use template" creates the frame; slides have the logo bottom left and Back bottom right (saved slides move
+  too unless arranged by hand, `settle` in `frames-core/src/deck.rs`); "Any screen" choice in the wizard (1920 x 1080). Core, render,
+  editor tests, fmt, clippy (wasm) pass; both web apps built. Not seen on screen.

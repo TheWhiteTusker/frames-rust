@@ -34,6 +34,9 @@ pub fn Choice(
 
 // ---------------------------------------------------------------- Screen
 
+/// Marks the "Any screen" choice; it is not one of the presets.
+const ANY_SCREEN: usize = usize::MAX;
+
 #[component]
 pub fn ScreenStep(w: Wizard) -> impl IntoView {
     let groups = GROUPS
@@ -118,7 +121,34 @@ pub fn ScreenStep(w: Wizard) -> impl IntoView {
         }
     };
 
+    // For someone who does not know the screen yet.
+    let any = view! {
+        <section class="fx-group">
+            <h3 class="fx-group-title">"Not sure?"</h3>
+            <div class="fx-choice-grid">
+                <Choice
+                    selected=move || w.preset.get() == Some(ANY_SCREEN)
+                    on_select=Callback::new(move |()| {
+                        w.preset.set(Some(ANY_SCREEN));
+                        w.size.set((1920, 1080));
+                        w.custom_invalid.set(false);
+                    })
+                >
+                    <span class="fx-shape-box">
+                        <span class="fx-shape" style="aspect-ratio:16/9;width:100%"></span>
+                    </span>
+                    <span class="fx-choice-text">
+                        <strong>"Any screen"</strong>
+                        <span>"Not sure of the screen size"</span>
+                        <small>"Made at 1920 × 1080 and scaled to fit the screen."</small>
+                    </span>
+                </Choice>
+            </div>
+        </section>
+    };
+
     view! {
+        {any}
         {groups}
         <section class="fx-group fx-custom" class:fx-custom-on=move || w.preset.get().is_none()>
             <h3 class="fx-group-title">"Custom size"</h3>

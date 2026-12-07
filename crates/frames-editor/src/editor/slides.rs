@@ -93,6 +93,7 @@ async fn open(slug: String) -> Result<Opened, String> {
         None => Deck::from_frame(&frame, original.clone(), &|id| kinds.is_video(id))?.0,
     };
     deck.original = original;
+    deck.settle_corners();
     Ok(Opened {
         slug,
         name: doc.name,

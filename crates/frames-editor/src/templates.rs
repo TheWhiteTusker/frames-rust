@@ -291,7 +291,10 @@ pub(crate) fn UseDialog(
     let navigate = use_navigate();
     let (kind, main_type, template_id) = (item.kind.clone(), item.main_type.clone(), item.id);
 
-    let create = move |_| {
+    let create = move || {
+        if busy.get_untracked() {
+            return;
+        }
         let Some((width, height)) = parse_size(&chosen_size.get_untracked()) else {
             return;
         };
@@ -320,6 +323,7 @@ pub(crate) fn UseDialog(
         });
     };
 
+    let on_enter = create.clone();
     let (w0, h0) = size;
     let mut sizes: Vec<(String, String)> = PRESETS
         .iter()
@@ -340,7 +344,13 @@ pub(crate) fn UseDialog(
                 <crate::ui::Field label="Name">
                     <crate::ui::Input
                         prop:value=move || name.get()
-                        on:input=move |e| name.set(event_target_value(&e)) {..} type="text" />
+                        on:input=move |e| name.set(event_target_value(&e)) {..} type="text"
+                        on:keydown=move |e: leptos::ev::KeyboardEvent| {
+                            if e.key() == "Enter" {
+                                e.prevent_default();
+                                on_enter();
+                            }
+                        } />
                 </crate::ui::Field>
                 <crate::ui::Field label="Screen size">
                     <crate::ui::Select
@@ -373,7 +383,7 @@ pub(crate) fn UseDialog(
                 </crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary
                     attr:disabled=move || busy.get()
-                    on:click=create
+                    on:click=move |_| create()
                 >
                     {move || if busy.get() { "Creating…" } else { "Create frame" }}
                 </crate::ui::Button>

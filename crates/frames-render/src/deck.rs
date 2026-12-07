@@ -386,10 +386,18 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
                 .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" /> })
                 .into_any(),
         },
-        SlideKind::Logo => theme
-            .logo
-            .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" /> })
-            .into_any(),
+        // On the left half it sits against its left edge, in line with the words.
+        SlideKind::Logo => {
+            let class = if e.x + e.w / 2.0 < 50.0 {
+                "dk-fit dk-left"
+            } else {
+                "dk-fit"
+            };
+            theme
+                .logo
+                .map(|id| view! { <Turned id rotate=e.rotate class=class /> })
+                .into_any()
+        }
         // Drawn as the old free-hand shapes are, filling the element's box.
         SlideKind::Shape { shape, ink } => {
             let mut item = LayerItem::new(LayerKind::Shape { shape, ink });
@@ -670,6 +678,7 @@ pub fn DeckPlayer(
     #[prop(optional)] kinds: MediaKinds,
 ) -> impl IntoView {
     let mut deck = deck;
+    deck.settle_corners();
     if !frames_core::SHOW_WELCOME_LOOP && deck.slides.iter().any(|s| !s.welcome_loop) {
         deck.slides.retain(|s| !s.welcome_loop);
     }
@@ -826,6 +835,9 @@ button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;
 .dk-hugged{display:inline-block;vertical-align:top;max-width:100%;max-height:100%;overflow:hidden;pointer-events:auto}
 .dk-words{white-space:pre-wrap;line-height:1.35}
 .dk-fit{width:100%;height:100%;object-fit:contain;display:block}
+.dk-left{object-position:left bottom}
+.dk-block.dk-own .cs-logo{left:72px;right:auto;top:auto;bottom:24px}
+.dk-block.dk-own .fb-head .frame-logo{position:absolute;left:72px;bottom:24px;margin:0}
 .dk-back{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .dk-qr{display:flex;align-items:center;gap:24px;font-size:var(--fs-sub);height:100%}
 .dk-qr svg{height:100%;width:auto;aspect-ratio:1}

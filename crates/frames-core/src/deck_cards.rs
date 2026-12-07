@@ -525,6 +525,7 @@ impl Deck {
         if self.theme.logo.is_some() {
             elements.push(new([82.25, 4.0, 14.0, 7.0], SlideKind::Logo));
         }
+        elements.iter_mut().for_each(crate::deck::settle);
         elements
     }
 
