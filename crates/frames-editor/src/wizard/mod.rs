@@ -40,6 +40,12 @@ pub fn WizardPage() -> impl IntoView {
         Some("design") => Some(FrameKind::Design),
         _ => None,
     };
+    // With DIY hidden there is only one type, so it is already chosen.
+    let kind = if crate::pickers::SHOW_DIY {
+        kind
+    } else {
+        Some(FrameKind::Interactive)
+    };
     let w = Wizard::new(kind);
     watch_templates(w);
 

@@ -31,9 +31,9 @@ impl Step {
     }
 }
 
-/// Design frames skip the interactive-only steps.
+/// Design frames skip the interactive-only steps. The type step shows only when there is a choice.
 pub fn steps_for(kind: Option<FrameKind>) -> Vec<Step> {
-    match kind {
+    let mut steps = match kind {
         Some(FrameKind::Design) => vec![Step::Screen, Step::Type, Step::Brand, Step::Name],
         _ => vec![
             Step::Screen,
@@ -44,7 +44,9 @@ pub fn steps_for(kind: Option<FrameKind>) -> Vec<Step> {
             Step::Extras,
             Step::Name,
         ],
-    }
+    };
+    steps.retain(|s| crate::pickers::SHOW_DIY || *s != Step::Type);
+    steps
 }
 
 #[derive(Clone)]
@@ -236,11 +238,12 @@ mod tests {
 
     #[test]
     fn design_frames_skip_interactive_steps() {
-        assert_eq!(steps_for(Some(FrameKind::Design)).len(), 4);
-        assert_eq!(steps_for(Some(FrameKind::Interactive)).len(), 7);
+        let type_step = usize::from(crate::pickers::SHOW_DIY);
+        assert_eq!(steps_for(Some(FrameKind::Design)).len(), 3 + type_step);
+        assert_eq!(steps_for(Some(FrameKind::Interactive)).len(), 6 + type_step);
         assert!(!steps_for(Some(FrameKind::Design)).contains(&Step::Template));
         // Before a type is chosen the full list shows, so the progress bar doesn't jump back.
-        assert_eq!(steps_for(None).len(), 7);
+        assert_eq!(steps_for(None).len(), 6 + type_step);
     }
 
     #[test]

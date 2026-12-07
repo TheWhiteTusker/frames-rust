@@ -108,7 +108,7 @@ pub fn FramesGrid(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView {
     let kind = Memo::new(move |_| {
         query
             .with(|q| q.get("type"))
-            .filter(|k| k == "design" || k == "interactive")
+            .filter(|k| crate::pickers::SHOW_DIY && (k == "design" || k == "interactive"))
             .unwrap_or_default()
     });
     let brand = Memo::new(move |_| query.with(|q| q.get("brand")).unwrap_or_default());
@@ -397,16 +397,18 @@ fn FilterBar(
                                     label="Filters"
                                     on_close=Callback::new(move |()| open.set(false))
                                 >
-                                    <crate::ui::Field label="Type">
-                                        <crate::ui::Select
-                                            prop:value=move || kind.get()
-                                            on:change=move |e| set.run(vec![("type", event_target_value(&e))])
-                                        >
-                                            <option value="">"All types"</option>
-                                            <option value="interactive">"Interactive"</option>
-                                            <option value="design">"DIY"</option>
-                                        </crate::ui::Select>
-                                    </crate::ui::Field>
+                                    {crate::pickers::SHOW_DIY.then(|| view! {
+                                        <crate::ui::Field label="Type">
+                                            <crate::ui::Select
+                                                prop:value=move || kind.get()
+                                                on:change=move |e| set.run(vec![("type", event_target_value(&e))])
+                                            >
+                                                <option value="">"All types"</option>
+                                                <option value="interactive">"Interactive"</option>
+                                                <option value="design">"DIY"</option>
+                                            </crate::ui::Select>
+                                        </crate::ui::Field>
+                                    })}
                                     <crate::ui::Field label="Layout">
                                         <crate::ui::Select
                                             prop:value=move || shape.get()

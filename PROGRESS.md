@@ -585,3 +585,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   panel shows only for touchpoints. Interactive unchanged. Editor tests, fmt, clippy pass; editor built. Not checked on screen.
 - **2026-12-05:** UX redesign started on `shrutha` (see "UX redesign"): new home page, committed and
   pushed there. No data or schema change.
+- **2026-12-07:** DIY hidden at the user's request (`pickers::SHOW_DIY`): no toggle on Templates, no Type filter, no type step
+  in the wizard. Saved DIY frames still show and open; no data change. 31 editor tests, fmt, clippy (native, wasm) pass;
+  editor built. Not checked on screen.

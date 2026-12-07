@@ -104,7 +104,7 @@ pub fn TemplatesSection(
     let kind = Memo::new(move |_| {
         query
             .with(|q| q.get("tpl"))
-            .filter(|k| k == "design")
+            .filter(|k| crate::pickers::SHOW_DIY && k == "design")
             .unwrap_or_else(|| "interactive".to_string())
     });
     let brand_param = Memo::new(move |_| query.with(|q| q.get("in")).unwrap_or_default());
@@ -332,9 +332,11 @@ pub fn TemplatesSection(
         <div class="fx-home-head">
         <h2 class="fx-home-title" id="fx-home-templates">"Templates"</h2>
         <div class="fx-home-controls" role="group" aria-label="Template choices">
-            <div class="fx-seg" role="group" aria-label="Type">
-                {segment("interactive", "Interactive")} {segment("design", "DIY")}
-            </div>
+            {crate::pickers::SHOW_DIY.then(|| view! {
+                <div class="fx-seg" role="group" aria-label="Type">
+                    {segment("interactive", "Interactive")} {segment("design", "DIY")}
+                </div>
+            })}
             <crate::ui::Field inline=true label="Preview in">
                                         <crate::ui::Select
                                             attr:aria-label="Brand to preview in"
