@@ -3,6 +3,7 @@
 //! text, shapes, lines and pictures.
 
 mod canvas;
+mod measure;
 mod tools;
 
 use super::{
@@ -15,7 +16,7 @@ use crate::{
     ui,
 };
 use frames_core::{
-    AlignTo, Deck, InteractiveFrame, LayerShape, Link, Order, Slide, SlideElement, SlideKind,
+    AlignTo, Card, Deck, InteractiveFrame, LayerShape, Link, Order, Slide, SlideElement, SlideKind,
     TextRole,
 };
 use frames_render::{MediaKinds, SlideStill};
@@ -134,6 +135,11 @@ struct State {
     drag: StoredValue<Option<canvas::Drag>>,
     /// Where the dragged elements are now; the deck changes when they are let go.
     live: RwSignal<Vec<(Uuid, [f32; 4])>>,
+    /// The selected card of the smart block.
+    card: RwSignal<Option<Uuid>>,
+    /// Where each element and each card is drawn, in percent of the slide.
+    fits: RwSignal<Vec<(Uuid, [f32; 4])>>,
+    cards: RwSignal<Vec<(Uuid, [f32; 4])>>,
     guides: RwSignal<(Option<f32>, Option<f32>)>,
 }
 
@@ -300,29 +306,64 @@ impl State {
         }
     }
 
-    /// The one selected element, where it can have a link.
-    fn linkable(self) -> Option<SlideElement> {
-        let sel = self.sel.get_untracked();
-        let [id] = sel.as_slice() else { return None };
+    /// The selected card, with whether it can lead anywhere (Strips and Folders open in place).
+    fn card_now(self) -> Option<(Card, bool)> {
+        let id = self.card.get_untracked()?;
         self.slide_now()?
-            .element(*id)
-            .filter(|e| e.can_link())
-            .cloned()
+            .elements
+            .iter()
+            .find_map(|e| match &e.kind {
+                SlideKind::Block(b) => b
+                    .cards
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| (c.clone(), c.open.is_none())),
+                _ => None,
+            })
+    }
+
+    /// Where the selection leads now, if it can lead anywhere: a card, one element, or a group.
+    fn link_target(self) -> Option<Option<Link>> {
+        if self.card.get_untracked().is_some() {
+            return self.card_now().filter(|c| c.1).map(|c| c.0.link);
+        }
+        let sel = self.sel.get_untracked();
+        let slide = self.slide_now()?;
+        let picked: Vec<&SlideElement> = slide
+            .elements
+            .iter()
+            .filter(|e| sel.contains(&e.id))
+            .collect();
+        let first = picked.first()?;
+        let together = picked.len() == 1
+            || (first.group.is_some() && picked.iter().all(|e| e.group == first.group));
+        (together && picked.iter().all(|e| e.can_link())).then_some(first.link)
     }
 
     /// Opens the list of places, after the click or key that asked for it is done with.
     fn open_links(self) {
-        if self.linkable().is_some() {
+        if self.link_target().is_some() {
             self.finish_typing();
             set_timeout(move || self.linking.set(true), std::time::Duration::ZERO);
         }
     }
 
-    fn set_link(self, id: Uuid, link: Option<Link>) {
+    fn set_link(self, link: Option<Link>) {
         self.linking.set(false);
+        let card = self.card.get_untracked();
+        let sel = self.sel.get_untracked();
         self.on_slide(|s| {
-            if let Some(e) = s.element_mut(id) {
-                e.link = link;
+            for e in &mut s.elements {
+                if card.is_none() && sel.contains(&e.id) {
+                    e.link = link;
+                }
+                if let SlideKind::Block(block) = &mut e.kind {
+                    for c in &mut block.cards {
+                        if Some(c.id) == card {
+                            c.link = link;
+                        }
+                    }
+                }
             }
         });
     }
@@ -389,7 +430,24 @@ impl State {
 
     fn align(self, to: AlignTo) {
         let sel = self.sel.get_untracked();
-        self.on_slide(|s| s.align(&sel, to));
+        let fits = self.fits.get_untracked();
+        self.on_slide(|s| {
+            // Lined up by what is drawn, and each element moved as far as its drawing moves.
+            let mut seen = s.clone();
+            for e in &mut seen.elements {
+                if let Some((_, at)) = fits.iter().find(|f| f.0 == e.id) {
+                    [e.x, e.y, e.w, e.h] = *at;
+                }
+            }
+            let before = seen.clone();
+            seen.align(&sel, to);
+            for (now, was) in seen.elements.iter().zip(&before.elements) {
+                if let Some(e) = s.element_mut(now.id) {
+                    e.x += now.x - was.x;
+                    e.y += now.y - was.y;
+                }
+            }
+        });
     }
 
     fn group(self, on: bool) {
@@ -552,7 +610,7 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
                 {act(open, "Line", true, move || state.insert_shape(LayerShape::Line))}
                 {act(open, "Logo", logo, move || state.insert(SlideKind::Logo, 14.0, 9.0))}
                 {later(&["Table", "Icon", "QR", "Media slider"])}
-                {act(open, "Link (Ctrl+K)", state.linkable().is_some(), move || state.open_links())}
+                {act(open, "Link (Ctrl+K)", state.link_target().is_some(), move || state.open_links())}
             }
             .into_any()
         }
@@ -625,6 +683,9 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         context: RwSignal::new(None),
         drag: StoredValue::new(None),
         live: RwSignal::new(Vec::new()),
+        card: RwSignal::new(None),
+        fits: RwSignal::new(Vec::new()),
+        cards: RwSignal::new(Vec::new()),
         guides: RwSignal::new((None, None)),
     };
     state.keep();
@@ -639,7 +700,21 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         state.sel.set(Vec::new());
         state.typing.set(None);
         state.linking.set(false);
+        state.card.set(None);
     });
+    // A card and elements are never selected together.
+    Effect::new(move |_| {
+        if state.sel.with(|s| !s.is_empty()) {
+            state.card.set(None);
+        }
+    });
+    // What is drawn can move at any time (a picture that loads, a track), so it is followed.
+    if let Ok(timer) = set_interval_with_handle(
+        move || measure::take(state),
+        std::time::Duration::from_millis(120),
+    ) {
+        on_cleanup(move || timer.clear());
+    }
     let moves = window_event_listener(ev::pointermove, move |e| canvas::pointer_moved(state, &e));
     let ups = window_event_listener(ev::pointerup, move |_| canvas::pointer_up(state));
     on_cleanup(move || {
@@ -695,6 +770,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             (false, "delete" | "backspace") if has => state.remove(),
             (false, "delete") if on_list => state.delete(),
             (false, "escape") if has => state.sel.set(Vec::new()),
+            (false, "escape") => state.card.set(None),
             (false, "arrowleft") if has => state.nudge(-step, 0.0),
             (false, "arrowright") if has => state.nudge(step, 0.0),
             (false, "arrowup") if has => state.nudge(0.0, -step),
@@ -868,9 +944,17 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             });
             view! {
                 <ui::Menu on_close=close at>
-                    {clipboard_rows(state, shut)}
-                    {order_rows(state, shut)}
-                    {act(shut, "Link (Ctrl+K)", state.linkable().is_some(), move || {
+                    {state
+                        .card
+                        .get_untracked()
+                        .is_none()
+                        .then(|| {
+                            view! {
+                                {clipboard_rows(state, shut)}
+                                {order_rows(state, shut)}
+                            }
+                        })}
+                    {act(shut, "Link (Ctrl+K)", state.link_target().is_some(), move || {
                         state.open_links()
                     })}
                 </ui::Menu>
@@ -929,7 +1013,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         <div class="sd">
             <header class="sd-header">
                 <div>
-                    <a class="fx-icon-btn" href="/frames" title="Back to frames" aria-label="Back to frames">
+                    <a class="fx-icon-btn" href="/frames#fx-home-frames" title="Back to your frames" aria-label="Back to your frames">
                         <Icon name="back" />
                     </a>
                     <strong>{name}</strong>
@@ -997,6 +1081,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                         on:pointerdown=move |_| {
                             state.finish_typing();
                             state.sel.set(Vec::new());
+                            state.card.set(None);
                         }
                     >
                         {canvas}

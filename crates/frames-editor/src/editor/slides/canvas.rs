@@ -1,8 +1,8 @@
 //! The handles drawn over the slide: selecting, moving and resizing (with guides), and typing in
 //! text where it is.
 
-use super::State;
-use frames_core::{snap, Align, FontRole, SlideElement, SlideKind, TextRole, TextStyle};
+use super::{measure, State};
+use frames_core::{snap, Align, FontRole, Link, SlideElement, SlideKind, TextRole, TextStyle};
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use uuid::Uuid;
 
@@ -14,7 +14,7 @@ pub(super) struct Drag {
     size: (f64, f64),
     before: Vec<(Uuid, [f32; 4])>,
     /// Which edges a handle moves (-1, 0 or 1 across and down); `None` moves the whole.
-    handle: Option<(i8, i8)>,
+    pub(super) handle: Option<(i8, i8)>,
     moved: bool,
     /// Letting go without a drag starts typing in this.
     types: Option<Uuid>,
@@ -41,6 +41,7 @@ fn press(state: State, id: Uuid, handle: Option<(i8, i8)>, e: &web_sys::PointerE
     }
     e.prevent_default();
     state.finish_typing();
+    state.card.set(None);
     let Some(slide) = state.slide_now() else {
         return;
     };
@@ -69,7 +70,11 @@ fn press(state: State, id: Uuid, handle: Option<(i8, i8)>, e: &web_sys::PointerE
         .elements
         .iter()
         .filter(|el| sel.contains(&el.id) && !el.locked)
-        .map(|el| (el.id, el.bounds()))
+        // A handle starts from the box that is seen; a move keeps the element's own.
+        .map(|el| {
+            let from = handle.and_then(|_| measure::fit(state, el.id));
+            (el.id, from.unwrap_or_else(|| el.bounds()))
+        })
         .collect();
     state.drag.set_value(Some(Drag {
         from: (e.client_x().into(), e.client_y().into()),
@@ -126,8 +131,13 @@ pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
         state.live.set(now);
         return;
     }
-    // What is moved snaps, as one box, to the slide and to what is not moving.
-    let Some(first) = drag.before.first().map(|b| b.1) else {
+    // What is moved snaps, as one box, to the slide and to what is not moving: as they are seen.
+    let seen: Vec<[f32; 4]> = drag
+        .before
+        .iter()
+        .map(|(id, own)| measure::fit(state, *id).unwrap_or(*own))
+        .collect();
+    let Some(first) = seen.first().copied() else {
         return;
     };
     let others: Vec<[f32; 4]> = state.slide_now().map_or_else(Vec::new, |s| {
@@ -135,21 +145,13 @@ pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
             .iter()
             .filter(|el| !matches!(el.kind, SlideKind::Block(_)))
             .filter(|el| !drag.before.iter().any(|b| b.0 == el.id))
-            .map(SlideElement::bounds)
+            .map(|el| measure::fit(state, el.id).unwrap_or_else(|| el.bounds()))
             .collect()
     });
-    let right = drag
-        .before
-        .iter()
-        .map(|b| b.1[0] + b.1[2])
-        .fold(f32::MIN, f32::max);
-    let bottom = drag
-        .before
-        .iter()
-        .map(|b| b.1[1] + b.1[3])
-        .fold(f32::MIN, f32::max);
-    let left = drag.before.iter().map(|b| b.1[0]).fold(first[0], f32::min);
-    let top = drag.before.iter().map(|b| b.1[1]).fold(first[1], f32::min);
+    let right = seen.iter().map(|b| b[0] + b[2]).fold(f32::MIN, f32::max);
+    let bottom = seen.iter().map(|b| b[1] + b[3]).fold(f32::MIN, f32::max);
+    let left = seen.iter().map(|b| b[0]).fold(first[0], f32::min);
+    let top = seen.iter().map(|b| b[1]).fold(first[1], f32::min);
     let moving = [left + dx, top + dy, right - left, bottom - top];
     // Alt moves freely.
     let (sx, sy, across, down) = if e.alt_key() {
@@ -271,6 +273,13 @@ fn typing_box(state: State, e: &SlideElement) -> impl IntoView {
     }
 }
 
+/// The tooltip of something with a link.
+fn goes_to(state: State, link: Link) -> String {
+    state
+        .deck
+        .with_untracked(|d| format!("Goes to: {}", d.link_name(link)))
+}
+
 /// Everything over the slide.
 pub(super) fn handles(state: State) -> impl IntoView {
     let boxes =
@@ -286,13 +295,30 @@ pub(super) fn handles(state: State) -> impl IntoView {
                 .map(|e| {
                     let (id, own, locked) = (e.id, e.bounds(), e.locked);
                     let selected = move || state.sel.with(|s| s.contains(&id));
+                    // The box is what is drawn; while typing, the whole room the element has.
                     let place = move || {
-                        let [x, y, w, h] = state
-                            .live
-                            .with(|l| l.iter().find(|b| b.0 == id).map(|b| b.1))
+                        let fit = state
+                            .fits
+                            .with(|f| f.iter().find(|b| b.0 == id).map(|b| b.1))
+                            .filter(|_| state.typing.get() != Some(id))
                             .unwrap_or(own);
+                        let live = state
+                            .live
+                            .with(|l| l.iter().find(|b| b.0 == id).map(|b| b.1));
+                        let resizing = state.drag.get_value().is_some_and(|d| d.handle.is_some());
+                        let [x, y, w, h] = match live {
+                            Some(to) if resizing => to,
+                            Some(to) => [
+                                fit[0] + to[0] - own[0],
+                                fit[1] + to[1] - own[1],
+                                fit[2],
+                                fit[3],
+                            ],
+                            None => fit,
+                        };
                         format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
                     };
+                    let goes = e.link.map(|link| goes_to(state, link)).unwrap_or_default();
                     let empty = match &e.kind {
                         SlideKind::Text { text, role, .. } => {
                             (text.is_empty() && *role != TextRole::Heading).then_some("Type here")
@@ -325,16 +351,13 @@ pub(super) fn handles(state: State) -> impl IntoView {
                     })
                         };
                     let typed = (typing == Some(id)).then(|| typing_box(state, e));
-                    let linked = e.link.map(|link| {
-                        let to = state.deck.with_untracked(|d| d.link_name(link));
-                        view! { <span class="sd-linked" title=format!("Goes to: {to}")>"🔗"</span> }
-                    });
                     view! {
                         <div
                             class="sd-box"
                             class:on=selected
                             class:locked=locked
                             style=place
+                            title=goes
                             on:pointerdown=move |e| press(state, id, None, &e)
                             on:dblclick=move |_| state.start_typing(id)
                             on:contextmenu=move |e| {
@@ -353,13 +376,56 @@ pub(super) fn handles(state: State) -> impl IntoView {
                         >
                             {empty.map(|words| view! { <span class="sd-empty">{words}</span> })}
                             {typed}
-                        {linked}
                             {grips}
                         </div>
                     }
                 })
                 .collect::<Vec<_>>()
         };
+    // The cards of a smart block, under everything else.
+    let cards = move || {
+        let slide = state.slide();
+        state
+            .cards
+            .get()
+            .into_iter()
+            .map(|(id, [x, y, w, h])| {
+                let goes = slide
+                    .iter()
+                    .flat_map(|s| &s.elements)
+                    .find_map(|e| match &e.kind {
+                        SlideKind::Block(b) => b.cards.iter().find(|c| c.id == id)?.link,
+                        _ => None,
+                    })
+                    .map(|link| goes_to(state, link))
+                    .unwrap_or_default();
+                let pick = move || {
+                    state.finish_typing();
+                    state.sel.set(Vec::new());
+                    state.card.set(Some(id));
+                };
+                view! {
+                    <div
+                        class="sd-box sd-card"
+                        class:on=move || state.card.get() == Some(id)
+                        style=format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
+                        title=goes
+                        on:pointerdown=move |e| {
+                            e.stop_propagation();
+                            pick();
+                        }
+                        on:contextmenu=move |e| {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            pick();
+                            let (x, y) = (e.client_x().into(), e.client_y().into());
+                            state.context.set(Some([x, y, y]));
+                        }
+                    ></div>
+                }
+            })
+            .collect_view()
+    };
     let guides = move || {
         let (across, down) = state.guides.get();
         view! {
@@ -367,5 +433,5 @@ pub(super) fn handles(state: State) -> impl IntoView {
             {down.map(|y| view! { <span class="sd-guide h" style=format!("top:{y}%")></span> })}
         }
     };
-    view! { <div class="sd-over">{boxes}{guides}</div> }
+    view! { <div class="sd-over">{cards}{boxes}{guides}</div> }
 }

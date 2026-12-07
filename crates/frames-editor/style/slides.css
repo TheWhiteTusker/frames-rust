@@ -53,5 +53,5 @@
 .sd-guide{position:absolute;pointer-events:none;background:var(--accent);z-index:5}
 .sd-guide.v{top:0;bottom:0;width:1px}
 .sd-guide.h{left:0;right:0;height:1px}
-.sd-linked{position:absolute;right:2px;top:2px;font-size:11px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 3px}
 .sd .fx-menu>button.on{background:var(--surface-hover);font-weight:600}
+.sd-card{cursor:pointer}

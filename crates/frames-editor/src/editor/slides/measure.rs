@@ -1,0 +1,119 @@
+//! Where things are drawn on the canvas, so the selection boxes fit them.
+
+use super::State;
+use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
+use uuid::Uuid;
+
+/// A box as `[left, top, right, bottom]` on the window.
+type Sides = [f64; 4];
+
+fn sides(r: &web_sys::DomRect) -> Sides {
+    [r.left(), r.top(), r.right(), r.bottom()]
+}
+
+/// What an element shows: a picture shown whole is smaller than its box in one direction.
+fn drawn(el: &web_sys::Element) -> Sides {
+    let picture = el
+        .query_selector("img")
+        .ok()
+        .flatten()
+        .filter(|_| el.query_selector(".turned").ok().flatten().is_none())
+        .and_then(|i| i.dyn_into::<web_sys::HtmlImageElement>().ok());
+    let Some(picture) = picture else {
+        return sides(&el.get_bounding_client_rect());
+    };
+    let r = picture.get_bounding_client_rect();
+    let (w, h) = (
+        f64::from(picture.natural_width()),
+        f64::from(picture.natural_height()),
+    );
+    if w <= 0.0 || h <= 0.0 {
+        return sides(&r);
+    }
+    let scale = (r.width() / w).min(r.height() / h);
+    let (w, h) = (w * scale, h * scale);
+    let left = r.left() + (r.width() - w) / 2.0;
+    let top = r.top() + (r.height() - h) / 2.0;
+    [left, top, left + w, top + h]
+}
+
+fn all(find: &str) -> Vec<web_sys::Element> {
+    let Ok(list) = document().query_selector_all(find) else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| list.get(i)?.dyn_into::<web_sys::Element>().ok())
+        .collect()
+}
+
+/// Adds a box, joined with one already there for the same id (a card is drawn in pieces).
+fn join(found: &mut Vec<(Uuid, Sides)>, id: Uuid, s: Sides) {
+    match found.iter_mut().find(|f| f.0 == id) {
+        Some((_, a)) => {
+            *a = [
+                a[0].min(s[0]),
+                a[1].min(s[1]),
+                a[2].max(s[2]),
+                a[3].max(s[3]),
+            ];
+        }
+        None => found.push((id, s)),
+    }
+}
+
+/// In percent of the slide; what is not on it, or has no size yet, is left out.
+fn percent(found: Vec<(Uuid, Sides)>, slide: &web_sys::DomRect) -> Vec<(Uuid, [f32; 4])> {
+    let across = |v: f64| ((v - slide.left()) / slide.width() * 100.0) as f32;
+    let down = |v: f64| ((v - slide.top()) / slide.height() * 100.0) as f32;
+    found
+        .into_iter()
+        .filter_map(|(id, [l, t, r, b])| {
+            let (x, y) = (across(l), down(t));
+            let (w, h) = (across(r) - x, down(b) - y);
+            (w >= 1.0 && h >= 0.5 && x < 100.0 && y < 100.0).then_some((id, [x, y, w, h]))
+        })
+        .collect()
+}
+
+pub(super) fn take(state: State) {
+    let Some(slide) = all(".sd-stage .sd-over").into_iter().next() else {
+        return;
+    };
+    let slide = slide.get_bounding_client_rect();
+    if slide.width() <= 0.0 || slide.height() <= 0.0 {
+        return;
+    }
+    let mut fits = Vec::new();
+    for el in all(".sd-stage [data-fit]") {
+        if let Some(id) = el.get_attribute("data-fit").and_then(|v| v.parse().ok()) {
+            join(&mut fits, id, drawn(&el));
+        }
+    }
+    let mut cards = Vec::new();
+    for el in all(".sd-stage .dk-block [data-pin]") {
+        let id = el.get_attribute("data-pin").and_then(|v| {
+            v.strip_prefix("item:")
+                .or_else(|| v.strip_prefix("mark:"))?
+                .parse()
+                .ok()
+        });
+        if let Some(id) = id {
+            join(&mut cards, id, sides(&el.get_bounding_client_rect()));
+        }
+    }
+    let (fits, cards) = (percent(fits, &slide), percent(cards, &slide));
+    // Only a change redraws the boxes.
+    if state.fits.try_with_untracked(|f| *f != fits) == Some(true) {
+        state.fits.set(fits);
+    }
+    if state.cards.try_with_untracked(|c| *c != cards) == Some(true) {
+        state.cards.set(cards);
+    }
+}
+
+/// Where an element is drawn now.
+pub(super) fn fit(state: State, id: Uuid) -> Option<[f32; 4]> {
+    state
+        .fits
+        .with_untracked(|f| f.iter().find(|b| b.0 == id).map(|b| b.1))
+}

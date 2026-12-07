@@ -395,9 +395,11 @@ pub fn Browse(
                             key=|(ix, _)| *ix
                             children=move |(ix, item)| {
                                 let color = tag_color(&filters, item.filter);
+                                let pin = format!("item:{}", item.id);
                                 view! {
                                     <button
                                         class="card"
+                                        data-pin=pin
                                         class:marked=move || is_marked(ix)
                                         style=format!("--tag:{color}")
                                         on:click=move |_| on_open.run(ix)

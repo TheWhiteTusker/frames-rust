@@ -643,3 +643,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   "Create a linked slide?" moved to stage 6 with adding cards. Core, editor tests, fmt, clippy pass; editor built. Not seen on screen.
 - **2026-12-07:** from the user's screenshot: fixed the sideways right-click menu; new editor controls and typing box use the app's
   and brand's styles; removed the "L" slide list from the player. Render, editor tests, fmt, clippy pass; both apps built.
+- **2026-12-07:** new editor links and layout fixes: lines, groups and cards (not Strips/Folders, which open in place) can
+  link; no link badge, a "Goes to" tooltip instead; text and button boxes fit their words (`editor/slides/measure.rs`); full
+  window. Core, render, editor tests, fmt, clippy (wasm) pass; both web apps built. Not seen on screen.

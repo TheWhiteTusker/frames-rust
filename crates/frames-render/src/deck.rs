@@ -282,6 +282,17 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
     );
     let theme = &look.theme;
     let link = e.link;
+    let fit = e.id.to_string();
+    // Text and buttons are drawn only as big as their words, so only that much can be pressed.
+    let hug = match &e.kind {
+        SlideKind::Text { style, .. } => Some(match style.align {
+            Some(Align::Center) => "center",
+            Some(Align::Right) => "right",
+            _ => "left",
+        }),
+        SlideKind::Button { .. } => Some("left"),
+        _ => None,
+    };
     // A slider's touchpoints are placed against the whole screen, so it has no box of its own.
     if let SlideKind::Slider { media } = e.kind {
         let at = format!("--x:{}%;--y:{}%;--w:{}%;--h:{}%", e.x, e.y, e.w, e.h);
@@ -328,14 +339,27 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
         .into_any(),
         SlideKind::Block(_) | SlideKind::Slider { .. } => ().into_any(),
     };
+    if let Some(align) = hug {
+        let inner = match link {
+            Some(link) => view! {
+                <button type="button" class="dk-hugged dk-link" data-fit=fit on:click=move |_| nav.follow(link)>
+                    {inside}
+                </button>
+            }
+            .into_any(),
+            None => view! { <div class="dk-hugged" data-fit=fit>{inside}</div> }.into_any(),
+        };
+        let place = format!("{place}text-align:{align};");
+        return view! { <div class="dk-element dk-hug" style=place>{inner}</div> }.into_any();
+    }
     match link {
         Some(link) => view! {
-            <button type="button" class="dk-element dk-link" style=place on:click=move |_| nav.follow(link)>
+            <button type="button" class="dk-element dk-link" data-fit=fit style=place on:click=move |_| nav.follow(link)>
                 {inside}
             </button>
         }
         .into_any(),
-        None => view! { <div class="dk-element" style=place>{inside}</div> }.into_any(),
+        None => view! { <div class="dk-element" data-fit=fit style=place>{inside}</div> }.into_any(),
     }
 }
 
@@ -637,8 +661,10 @@ pub(crate) const CSS: &str = r#"
 .dk-blur{position:absolute;inset:-60px;background-size:cover;background-position:center;filter:blur(40px) brightness(.6)}
 .dk-start{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;cursor:pointer;z-index:20}
 button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;display:block}
-.dk-link .back{display:inline-block;margin:0}
-.dk-words{white-space:pre-wrap;overflow:hidden;line-height:1.35;height:100%}
+.dk-element .back{display:inline-block;margin:0}
+.dk-hug{pointer-events:none}
+.dk-hugged{display:inline-block;vertical-align:top;max-width:100%;max-height:100%;overflow:hidden;pointer-events:auto}
+.dk-words{white-space:pre-wrap;line-height:1.35}
 .dk-fit{width:100%;height:100%;object-fit:contain;display:block}
 .dk-back{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .dk-qr{display:flex;align-items:center;gap:24px;font-size:var(--fs-sub);height:100%}

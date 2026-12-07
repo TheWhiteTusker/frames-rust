@@ -119,7 +119,9 @@ pub fn Shell(children: Children) -> impl IntoView {
             class:fx-collapsed=move || collapsed.get()
             class:fx-bare=move || {
                 let path = location.pathname.get();
-                path.starts_with("/edit/") || path.ends_with("/edit")
+                path.starts_with("/edit/")
+                    || path.starts_with("/slides/")
+                    || path.ends_with("/edit")
             }
         >
             <aside class="fx-sidebar">

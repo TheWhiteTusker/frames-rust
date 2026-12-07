@@ -39,13 +39,12 @@ impl SlideElement {
         self.y = y.clamp(2.0 - self.h, 98.0);
     }
 
-    /// Whether tapping it can lead somewhere. A line, a smart block and a slider cannot.
+    /// Whether tapping it can lead somewhere. A smart block (its cards can) and a slider cannot.
     pub fn can_link(&self) -> bool {
-        match &self.kind {
-            SlideKind::Shape { shape, .. } => *shape != LayerShape::Line,
-            SlideKind::Block(_) | SlideKind::Slider { .. } | SlideKind::Qr { .. } => false,
-            _ => true,
-        }
+        !matches!(
+            self.kind,
+            SlideKind::Block(_) | SlideKind::Slider { .. } | SlideKind::Qr { .. }
+        )
     }
 
     /// The longest text it takes.

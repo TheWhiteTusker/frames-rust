@@ -234,8 +234,7 @@ fn shape_tools(state: State, e: &SlideElement, shape: LayerShape, ink: Ink) -> i
 }
 
 /// "Link" and the list under it.
-fn link_tool(state: State, e: &SlideElement) -> impl IntoView {
-    let (id, now) = (e.id, e.link);
+fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
     let name = state.deck.with_untracked(|d| now.map(|l| d.link_name(l)));
     let rows = move || {
         let places = state.deck.with_untracked(|d| {
@@ -255,7 +254,7 @@ fn link_tool(state: State, e: &SlideElement) -> impl IntoView {
                         type="button"
                         role="menuitem"
                         class:on=link.is_some() && link == now
-                        on:click=move |_| state.set_link(id, link)
+                        on:click=move |_| state.set_link(link)
                     >
                         {words}
                     </button>
@@ -294,6 +293,12 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
             return ().into_any();
         };
         let sel = state.sel.get();
+        if state.card.get().is_some() {
+            return match state.link_target() {
+                Some(now) => link_tool(state, now).into_any(),
+                None => "This card opens in place.".into_any(),
+            };
+        }
         let picked: Vec<&SlideElement> = slide
             .elements
             .iter()
@@ -325,7 +330,15 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
                 .into_any();
             }
             [one] => *one,
-            many => return format!("{} selected", many.len()).into_any(),
+            many => {
+                let link = state.link_target().map(|now| link_tool(state, now));
+                let count = format!("{} selected", many.len());
+                return view! {
+                    <span>{count}</span>
+                    {link}
+                }
+                .into_any();
+            }
         };
         let looks = match &e.kind {
             SlideKind::Text { style, .. } => text_tools(state, e, *style).into_any(),
@@ -333,7 +346,7 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
             SlideKind::Shape { shape, ink } => shape_tools(state, e, *shape, *ink).into_any(),
             _ => ().into_any(),
         };
-        let link = e.can_link().then(|| link_tool(state, e));
+        let link = e.can_link().then(|| link_tool(state, e.link));
         view! {
             {looks}
             {link}
