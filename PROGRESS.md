@@ -720,3 +720,4 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   and size). 30 editor tests, fmt, clippy (native, wasm) pass; both web apps built. Not seen on screen.
 - **2026-12-08:** brand logo at bottom left on every screen of templates and frames (was top right; welcome screens too, except the
   "Together" design, where it stays paired with the client logo). Render tests, fmt, clippy pass; both web apps built. Not seen on screen.
+- **2026-12-08:** Dashboard "Recent frames" shows one line only (as many as fit). Editor tests, fmt, clippy pass; editor built. Not seen on screen.

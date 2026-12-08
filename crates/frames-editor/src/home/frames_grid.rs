@@ -304,7 +304,7 @@ pub fn FramesGrid(
     };
 
     view! {
-        <section class="fx-home-section" aria-label=if recent { "Recent frames" } else { "Your frames" }>
+        <section class="fx-home-section" class:fx-home-recent=recent aria-label=if recent { "Recent frames" } else { "Your frames" }>
         {if recent {
             view! { <div class="fx-home-head"><h2 class="fx-home-title">"Recent frames"</h2></div> }
                 .into_any()

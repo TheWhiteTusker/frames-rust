@@ -41,6 +41,8 @@ button.fx-home-type:hover { border-color: var(--accent); background: var(--surfa
 .fx-home-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 .fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }
+/* The Dashboard's recent frames: one line, as many as fit. */
+.fx-home .fx-home-recent .fx-grid { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: clip; }
 .fx-home .fx-card { border-radius: var(--card-radius); }
 .fx-home .fx-card-info { min-height: 0; }
 .fx-home-starters .fx-tpl { border-radius: var(--card-radius); }
