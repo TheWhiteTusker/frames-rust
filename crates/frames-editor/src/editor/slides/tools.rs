@@ -139,8 +139,10 @@ fn text_tools(state: State, e: &SlideElement, style: TextStyle) -> impl IntoView
         {swatches("Colour", theme.inks(), style.ink, Some(behind), move |v| {
             change_style(state, id, |s| s.ink = v)
         })}
-        {toggle("B", bold, move || change_style(state, id, |s| s.bold = Some(!bold)))}
-        {toggle("I", style.italic, move || change_style(state, id, |s| s.italic = !s.italic))}
+        <div class="sd-row">
+            {toggle("B", bold, move || change_style(state, id, |s| s.bold = Some(!bold)))}
+            {toggle("I", style.italic, move || change_style(state, id, |s| s.italic = !s.italic))}
+        </div>
         {choice(
             "Align",
             vec![(Align::Left, "Left"), (Align::Center, "Centre"), (Align::Right, "Right")],
@@ -472,6 +474,28 @@ pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
     }
 }
 
+/// The right panel for a selected text: how it looks, then where it leads.
+pub(super) fn text_panel(state: State, id: Uuid) -> impl IntoView {
+    let body = move || {
+        let slide = state.slide()?;
+        let e = slide.element(id)?;
+        let SlideKind::Text { style, .. } = &e.kind else {
+            return None;
+        };
+        let link = e.can_link().then(|| link_tool(state, e.link));
+        Some(view! {
+            {text_tools(state, e, *style)}
+            {link}
+        })
+    };
+    view! {
+        <aside class="sd-panel sd-text" aria-label="Text">
+            {super::slider::heading("Text", move || state.sel.set(Vec::new()))}
+            {body}
+        </aside>
+    }
+}
+
 pub(super) fn toolbar(state: State) -> impl IntoView {
     move || {
         let Some(slide) = state.slide() else {
@@ -523,6 +547,10 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
                 .into_any();
             }
         };
+        // A text's looks and link are in the right panel.
+        if matches!(e.kind, SlideKind::Text { .. }) {
+            return ().into_any();
+        }
         if matches!(e.kind, SlideKind::Slider { .. }) {
             return slider::tools(state, e.id);
         }
@@ -532,7 +560,6 @@ pub(super) fn toolbar(state: State) -> impl IntoView {
             }
         }
         let looks = match &e.kind {
-            SlideKind::Text { style, .. } => text_tools(state, e, *style).into_any(),
             SlideKind::Image { .. } | SlideKind::Logo => picture_tools(state, e).into_any(),
             SlideKind::Shape { shape, ink } => shape_tools(state, e, *shape, *ink).into_any(),
             SlideKind::Button { look, .. } => button_tools(state, e.id, *look).into_any(),

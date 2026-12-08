@@ -119,7 +119,8 @@ architecture doc for the design.
   Insert, Slide, Arrange ("Frame" opens
   the frame panel at the right: brand, settings, frame actions). Toolbar by selection (looks), ending with Link. Left: slide list only.
   No floating bar: actions are in menus, right-click and shortcuts.
-- Right panel hidden except: media slider, map, touchpoint, case study, Frame, media library.
+- A selected text's looks and Link are in the right panel, not the toolbar.
+- Right panel hidden except: text, media slider, map, touchpoint, case study, Frame, media library.
 - Filter names and colours and wall speed: the block's toolbar. No highlight or section colour choice in
   the Frame panel (colours for text and section shapes will be picked on them later).
 - Touchpoints sit on pictures, videos and maps (on a slide or in a media slider), never on text,

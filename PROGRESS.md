@@ -740,3 +740,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   inside them (12, muted). Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** slide editor type sizes made consistent: panel titles 18, panel headings 15, everything else 14 (Frame title is back to
   18, like other panels). CSS only; editor built. Not seen on screen.
+- **2026-12-08:** slide editor: a selected text's font, size, colour, bold, italic, align, spacing and Link are in the right panel, not
+  the toolbar. Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.

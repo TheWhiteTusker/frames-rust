@@ -503,6 +503,7 @@ enum Panel {
     Case(Uuid),
     Touch(Uuid, Uuid),
     Slider(Uuid),
+    Text(Uuid),
 }
 
 pub(super) fn heading(words: &'static str, close: impl Fn() + 'static) -> impl IntoView {
@@ -796,6 +797,9 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
         let sel = state.sel.get();
         let [id] = sel.as_slice() else { return None };
         let slide = state.slide()?;
+        if matches!(slide.element(*id)?.kind, SlideKind::Text { .. }) {
+            return Some(Panel::Text(*id));
+        }
         let slider = slide.slider(*id).is_some();
         if !slider && !slide.element(*id)?.takes_touches() {
             return None;
@@ -812,6 +816,7 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
             Panel::Case(card) => case_panel::panel(state, card, kinds).into_any(),
             Panel::Touch(slider, touch) => touch_panel(state, slider, touch, kinds).into_any(),
             Panel::Slider(slider) => items_panel(state, slider, kinds).into_any(),
+            Panel::Text(id) => super::tools::text_panel(state, id).into_any(),
         })
     }
 }
