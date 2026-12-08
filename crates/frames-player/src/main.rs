@@ -71,11 +71,22 @@ async fn media_types() -> HashMap<MediaId, String> {
 }
 
 /// The slug in `/play/{slug}`. The editor previews a template as `template:{id}`, and a template
-/// with its chosen look as `draft`.
+/// with its chosen look as `draft`. `preview` is that draft in a window of its own.
 fn slug_from_url() -> Option<String> {
     let path = leptos::web_sys::window()?.location().pathname().ok()?;
     let slug = path.strip_prefix("/play/")?.trim_matches('/');
     (!slug.is_empty()).then(|| slug.to_string())
+}
+
+/// The screen size in `?size=1920x1080`.
+fn size_from_url() -> Option<(u32, u32)> {
+    let query = web_sys::window()?.location().search().ok()?;
+    let size = query
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|p| p.strip_prefix("size="))?;
+    let (width, height) = size.split_once('x')?;
+    Some((width.parse().ok()?, height.parse().ok()?))
 }
 
 async fn load(slug: &str) -> Result<Load, String> {
@@ -97,7 +108,8 @@ async fn load(slug: &str) -> Result<Load, String> {
         Some(id) => format!("/api/templates/{id}"),
         None => format!("/api/play/{slug}"),
     };
-    let play: PlayResponse = if slug == "draft" {
+    let preview = slug == "preview";
+    let play: PlayResponse = if slug == "draft" || preview {
         draft().ok_or_else(|| "Nothing to preview.".to_string())?
     } else {
         let resp = Request::get(&url)
@@ -138,6 +150,12 @@ async fn load(slug: &str) -> Result<Load, String> {
         });
     }
     let mut frame = frame.ok_or_else(|| "Unreadable frame".to_string())?;
+    if preview {
+        if let Some((width, height)) = size_from_url() {
+            (frame.width, frame.height) = (width, height);
+        }
+        document().set_title(&format!("{} · Preview", play.name));
+    }
     // Made in the new editor. A frame set to Auto-play keeps its old screen: slides cannot yet.
     if frame.interaction != Interaction::AutoPlay {
         if let Some(mut deck) = frame.deck.take() {

@@ -6,9 +6,8 @@ use super::{
 };
 use crate::{
     api,
-    dialogs::Modal,
     icons::Icon,
-    templates::{own_themes, Looks, TemplateGrid, TemplatePlayer},
+    templates::{open_preview_window, own_themes, Looks, TemplateGrid},
 };
 use frames_core::{FrameKind, Interaction, MainType, ShowKind};
 use leptos::{ev, prelude::*, task::spawn_local};
@@ -256,48 +255,6 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
 
 #[component]
 pub fn TemplateStep(w: Wizard) -> impl IntoView {
-    // The template being looked at larger.
-    let large = RwSignal::new(None::<crate::api::TemplateItem>);
-    let popup = move || {
-        large.get().map(|t| {
-            let id = t.id;
-            let name = t.name.clone();
-            let theme = RwSignal::new(Looks::default());
-            let item = t.clone();
-            spawn_local(async move {
-                let themes = own_themes(std::slice::from_ref(&item)).await;
-                theme.try_set(Looks {
-                    preview_in: None,
-                    themes,
-                });
-            });
-            let close = Callback::new(move |()| large.set(None));
-            view! {
-                <Modal title=name on_close=close>
-                    <button type="button" class="fx-icon-btn fx-modal-x" aria-label="Close" title="Close (Esc)"
-                        on:click=move |_| close.run(())>
-                        "×"
-                    </button>
-                    <div class="fx-tpl-preview">
-                        {move || {
-                            let t = t.clone();
-                            let look = theme.with(|l| l.of(&t));
-                            view! { <TemplatePlayer item=t theme=look size=w.size.get() /> }
-                        }}
-                    </div>
-                    <div class="fx-actions">
-                        <crate::ui::Button kind=crate::ui::Kind::Primary
-                            on:click=move |_| {
-                                w.template.set(Some(id));
-                                close.run(());
-                            }>
-                            "Use this template"
-                        </crate::ui::Button>
-                    </div>
-                </Modal>
-            }
-        })
-    };
     let grid = move || match w.templates.get() {
         None => view! { <p class="fx-hint" role="status">"Loading templates…"</p> }.into_any(),
         Some(Err(e)) => view! { <p class="fx-error" role="alert">{e}</p> }.into_any(),
@@ -331,7 +288,9 @@ pub fn TemplateStep(w: Wizard) -> impl IntoView {
                     brands=w.brands
                     selected=w.template
                     on_select=Callback::new(move |id| w.template.set(Some(id)))
-                    on_preview=Callback::new(move |t| large.set(Some(t)))
+                    on_preview=Callback::new(move |t| {
+                        open_preview_window(&t, untrack(|| w.theme()), w.size.get_untracked())
+                    })
                 />
             }
             .into_any()
@@ -340,7 +299,6 @@ pub fn TemplateStep(w: Wizard) -> impl IntoView {
     view! {
         <p class="fx-hint">"You can add or change templates and attachments later in the editor."</p>
         {grid}
-        {popup}
     }
 }
 

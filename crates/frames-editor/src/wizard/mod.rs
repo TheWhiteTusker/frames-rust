@@ -314,7 +314,7 @@ pub fn WizardPage() -> impl IntoView {
                     </h2>
                     <div class="fx-wiz-body">{body}</div>
                 </div>
-                <Preview w />
+                <Preview w opens=Signal::derive(move || current() == Step::Template) />
             </div>
         </section>
     }

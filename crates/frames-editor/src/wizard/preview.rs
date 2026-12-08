@@ -2,6 +2,7 @@
 //! choices are made. It uses the same renderer as the gallery thumbnails and the player.
 
 use super::{presets::shape_name, state::Wizard};
+use crate::templates::open_preview_window;
 use frames_core::{Detail, FrameKind, InteractiveFrame, MainType, MainView, ShowcaseItem};
 use frames_render::{media_url, theme_vars, MediaKinds, Still};
 use leptos::prelude::*;
@@ -65,7 +66,19 @@ pub fn themed(
 }
 
 #[component]
-pub fn Preview(w: Wizard) -> impl IntoView {
+pub fn Preview(
+    w: Wizard,
+    /// On the template step a click opens the chosen template in its own window.
+    #[prop(into)]
+    opens: Signal<bool>,
+) -> impl IntoView {
+    let chosen = move || {
+        let id = w.template.get()?;
+        w.templates.with(|t| match t {
+            Some(Ok(list)) => list.iter().find(|x| x.id == id).cloned(),
+            _ => None,
+        })
+    };
     let stage = move || {
         let (width, height) = w.size.get();
         // A frame is drawn only once there is a style to draw: a layout and one of its templates.
@@ -137,7 +150,22 @@ pub fn Preview(w: Wizard) -> impl IntoView {
 
     view! {
         <aside class="fx-wiz-preview" aria-label="Live preview">
-            <div class="fx-preview-box" style=card>{stage}</div>
+            <div class="fx-preview-box" style=card>
+                {stage}
+                <Show when=move || opens.get() && chosen().is_some()>
+                    <button
+                        type="button"
+                        class="fx-preview-open"
+                        aria-label="Preview the chosen template"
+                        title="Preview"
+                        on:click=move |_| {
+                            if let Some(t) = untrack(chosen) {
+                                open_preview_window(&t, untrack(|| w.theme()), w.size.get_untracked())
+                            }
+                        }
+                    ></button>
+                </Show>
+            </div>
             <p class="fx-preview-caption">{caption}</p>
         </aside>
     }
