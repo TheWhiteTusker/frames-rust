@@ -31,11 +31,14 @@ button.fx-home-type:hover { border-color: var(--accent); background: var(--surfa
 .fx-home-type-name { margin-top: var(--space-2); font-size: var(--text-card); font-weight: 600; }
 .fx-home-type-count { color: var(--text-muted); font-size: var(--text-caption); }
 
-/* Templates in one line, scrolled sideways, under their type's heading. */
+/* Templates under their type's heading: the first line, until the rest are dropped down. */
 .fx-home-group + .fx-home-group { margin-top: var(--space-5); }
 .fx-home-subtitle { margin: 0 0 var(--space-3); font-size: var(--text-section); font-weight: 600; }
-.fx-home-line .fx-tpl-grid { display: flex; overflow-x: auto; padding-bottom: var(--space-3); }
-.fx-home-line .fx-tpl { flex: 0 0 var(--home-card-min); border-radius: var(--card-radius); }
+.fx-home-group .fx-tpl-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); }
+.fx-home-group .fx-tpl { border-radius: var(--card-radius); }
+.fx-home-line .fx-tpl-grid { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
+.fx-home-group .fx-home-more { margin-top: var(--space-2); }
+.fx-home-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 .fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }
 .fx-home .fx-card { border-radius: var(--card-radius); }

@@ -1,5 +1,5 @@
 //! The Templates page (and the Dashboard's "Start from a template"): a heading for each type with
-//! its templates in one line under it, and the choices of what to preview them in. A type's own
+//! one line of its templates under it (the rest drop down), and the choices of what to preview them in. A type's own
 //! page is the same section showing only that type.
 
 use super::use_set_query;
@@ -15,7 +15,7 @@ use crate::{
 };
 use frames_core::ShowKind;
 use frames_render::SmallPictures;
-use leptos::{prelude::*, task::spawn_local};
+use leptos::{ev, html, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
 use leptos_router::{
     hooks::{use_location, use_navigate, use_query_map},
     NavigateOptions,
@@ -64,6 +64,74 @@ fn category(item: &TemplateItem) -> Option<usize> {
             ShowKind::Feedback => 4,
         }),
         _ => None,
+    }
+}
+
+/// One type: its heading and one line of its templates; the rest drop down.
+#[component]
+fn TypeRow(
+    label: &'static str,
+    items: Signal<Vec<TemplateItem>>,
+    looks: Signal<Looks>,
+    size: Signal<(u32, u32)>,
+    brands: Memo<Vec<BrandItem>>,
+    on_action: Callback<(TplAction, TemplateItem)>,
+) -> impl IntoView {
+    let open = RwSignal::new(false);
+    // Whether some cards don't fit on the line.
+    let more = RwSignal::new(false);
+    let line = NodeRef::<html::Div>::new();
+    // The page may be gone by the time this runs, hence the `try_` reads.
+    let measure = move || {
+        if open.try_get_untracked() != Some(false) {
+            return;
+        }
+        let Some(grid) = line
+            .try_get_untracked()
+            .flatten()
+            .and_then(|d| d.first_element_child())
+        else {
+            return;
+        };
+        let top = |card: Option<web_sys::Element>| {
+            card.and_then(|c| c.dyn_into::<web_sys::HtmlElement>().ok())
+                .map(|c| c.offset_top())
+        };
+        more.set(top(grid.last_element_child()) > top(grid.first_element_child()));
+    };
+    Effect::new(move |_| {
+        line.track();
+        items.track();
+        request_animation_frame(measure);
+    });
+    let resize = window_event_listener(ev::resize, move |_| measure());
+    on_cleanup(move || resize.remove());
+    view! {
+        <div class="fx-home-group" role="group" aria-label=label>
+            <h2 class="fx-home-subtitle">{label}</h2>
+            <div node_ref=line class:fx-home-line=move || !open.get()>
+                <SmallPictures>
+                    <TemplateGrid items looks size brands on_action />
+                </SmallPictures>
+            </div>
+            <Show when=move || more.get()>
+                <crate::ui::Button
+                    kind=crate::ui::Kind::Text
+                    class="fx-home-more"
+                    attr:aria-expanded=move || open.get().to_string()
+                    on:click=move |_| open.update(|o| *o = !*o)
+                >
+                    {move || {
+                        if open.get() {
+                            "Show less".to_string()
+                        } else {
+                            format!("Show all {}", items.with(Vec::len))
+                        }
+                    }}
+                    <crate::icons::Icon name="chevron-down" />
+                </crate::ui::Button>
+            </Show>
+        </div>
     }
 }
 
@@ -319,7 +387,7 @@ pub fn TemplatesSection(
                 .into_any()
                 } else {
                     view! {
-                        <div class="fx-home-line">
+                        <div class="fx-home-diy">
                             <SmallPictures>
                                 <TemplateGrid items=ordered looks size=size_sig brands on_action />
                             </SmallPictures>
@@ -341,16 +409,7 @@ pub fn TemplatesSection(
                                 .collect::<Vec<_>>()
                         })
                     });
-                    view! {
-                        <div class="fx-home-group" role="group" aria-label=label>
-                            <h2 class="fx-home-subtitle">{label}</h2>
-                            <div class="fx-home-line">
-                                <SmallPictures>
-                                    <TemplateGrid items looks size=size_sig brands on_action />
-                                </SmallPictures>
-                            </div>
-                        </div>
-                    }
+                    view! { <TypeRow label items looks size=size_sig brands on_action /> }
                 })
                 .collect_view()
                 .into_any(),

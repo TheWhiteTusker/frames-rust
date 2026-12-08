@@ -701,3 +701,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-08:** Templates page: a heading per type with its templates in one sideways-scrolling row (replaces the five type
   cards; a card opens the preview). Type pages remain but nothing links to them. 30 editor tests, fmt, clippy (native, wasm)
   pass; editor built. Not seen on screen.
+- **2026-12-08:** Templates page: no sideways scroll; each type shows one line with a "Show all N" drop-down. 30 editor tests, fmt,
+  clippy (native, wasm) pass; editor built. Not seen on screen.

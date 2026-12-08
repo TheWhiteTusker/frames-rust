@@ -57,6 +57,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         }
         .into_any(),
         "chevron-updown" => view! { <path d="m8 9 4-4 4 4M8 15l4 4 4-4" /> }.into_any(),
+        "chevron-down" => view! { <path d="m6 9 6 6 6-6" /> }.into_any(),
         "chevron-right" => view! { <path d="m9 6 6 6-6 6" /> }.into_any(),
         "push" => view! {
             <rect x="3" y="4" width="18" height="12" rx="2" />
