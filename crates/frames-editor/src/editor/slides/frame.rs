@@ -181,6 +181,8 @@ fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
                     <button
                         type="button"
                         class="sd-logo"
+                        // The slide's own background, so a light logo shows too.
+                        style:background-color=move || state.deck.with(|d| d.theme.background.clone())
                         title=place
                         draggable="true"
                         on:dragstart=move |e| {
