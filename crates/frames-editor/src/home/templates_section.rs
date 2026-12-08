@@ -180,6 +180,11 @@ pub fn StarterTemplates(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView
             NavigateOptions::default(),
         )
     });
+    // The place of the template being previewed.
+    let seen = RwSignal::new(None::<usize>);
+    let on_preview = Callback::new(move |t: TemplateItem| {
+        seen.set(items.with_untracked(|l| l.iter().position(|x| x.id == t.id)));
+    });
     view! {
         <section class="fx-home-section fx-home-starters" aria-label="Start from a template">
             <div class="fx-home-head">
@@ -191,8 +196,23 @@ pub fn StarterTemplates(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView
                     .map(|e| view! { <p class="fx-error" role="alert">{e}</p> })
             }}
             <SmallPictures>
-                <TemplateGrid items looks size brands on_select />
+                <TemplateGrid items looks size brands on_select on_preview />
             </SmallPictures>
+            {move || {
+                seen.get()
+                    .map(|start| {
+                        view! {
+                            <PreviewModal
+                                items
+                                start
+                                looks
+                                size
+                                on_use=Callback::new(move |t: TemplateItem| on_select.run(t.id))
+                                on_close=Callback::new(move |()| seen.set(None))
+                            />
+                        }
+                    })
+            }}
         </section>
     }
 }

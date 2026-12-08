@@ -707,3 +707,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** template cards (Templates page, wizard template step) have an eye at top right that opens the preview; in the
   wizard a click on the picture now chooses the template. 30 editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** Dashboard template cards have the eye too; its preview's "Use template" opens the wizard with that template.
+  30 editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
