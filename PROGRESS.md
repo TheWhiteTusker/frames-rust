@@ -728,3 +728,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** slide editor: logo tiles in the Frame panel use the brand background (was white, hiding light logos). Editor
   tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** slide editor Frame panel: "Page colour" and "Highlight colour" swatches (brand colours only; saved with the frame,
+  reset by changing brand or updating its look). Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
