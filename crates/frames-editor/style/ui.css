@@ -278,7 +278,6 @@ a.fx-card:hover, button.fx-card:hover, .fx-card:has(.fx-card-link):hover { backg
 /* Short fields that sit side by side. */
 .fx-form.fx-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
 /* Dialogs that show pictures are wider. */
-.fx-modal:has(.fx-tpl-preview) { width: min(72rem, 94vw); }
 .fx-modal:has(.fx-library) { width: min(52rem, 94vw); }
 
 /* ---------- Scroll bars, as in Nex: thin, no arrows, clear track, a muted rounded thumb ---------- */
@@ -295,4 +294,3 @@ a.fx-card:hover, button.fx-card:hover, .fx-card:has(.fx-card-link):hover { backg
 .fx-strip-thumb * { scrollbar-width: none; }
 .fx-strip-thumb *::-webkit-scrollbar { display: none; }
 
-.fx-tpl-preview { position: relative; }

@@ -712,3 +712,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-08:** wizard template step: the card's eye and a click on the large preview open `/play/preview?size=WxH` in a new
   window (chosen size and brand; title "<name> · Preview"; nothing saved); the wizard's preview popup is removed. Editor and
   player tests, fmt, clippy (native, wasm) pass; both web apps built. Not seen on screen.
+- **2026-12-08:** template preview opens in a new window from every template card (Dashboard, Templates, wizard); the preview
+  popup and "Use template" dialog are removed; a click on a Templates card opens the wizard with that template. 30 editor tests,
+  fmt, clippy (native, wasm) pass; editor built. Not seen on screen.

@@ -8,8 +8,7 @@ use crate::{
     dialogs::Modal,
     pickers::BrandOptions,
     templates::{
-        own_themes, parse_size, Looks, PreviewModal, RenameTemplate, TemplateGrid, TplAction,
-        UseDialog,
+        open_preview_window, own_themes, parse_size, Looks, RenameTemplate, TemplateGrid, TplAction,
     },
     wizard::presets::PRESETS,
 };
@@ -174,16 +173,11 @@ pub fn StarterTemplates(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView
     let navigate = use_navigate();
     let on_select = Callback::new(move |id: Uuid| {
         let brand = items.with_untracked(|l| l.iter().find(|t| t.id == id)?.brand_id);
-        let brand = brand.map_or_else(String::new, |b| format!("&brand={b}"));
-        navigate(
-            &format!("/new?type=interactive&template={id}{brand}"),
-            NavigateOptions::default(),
-        )
+        navigate(&wizard_url(id, brand, None), NavigateOptions::default())
     });
-    // The place of the template being previewed.
-    let seen = RwSignal::new(None::<usize>);
     let on_preview = Callback::new(move |t: TemplateItem| {
-        seen.set(items.with_untracked(|l| l.iter().position(|x| x.id == t.id)));
+        let theme = looks.with_untracked(|l| l.of(&t));
+        open_preview_window(&t, theme, size.get_untracked());
     });
     view! {
         <section class="fx-home-section fx-home-starters" aria-label="Start from a template">
@@ -198,28 +192,23 @@ pub fn StarterTemplates(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView
             <SmallPictures>
                 <TemplateGrid items looks size brands on_select on_preview />
             </SmallPictures>
-            {move || {
-                seen.get()
-                    .map(|start| {
-                        view! {
-                            <PreviewModal
-                                items
-                                start
-                                looks
-                                size
-                                on_use=Callback::new(move |t: TemplateItem| on_select.run(t.id))
-                                on_close=Callback::new(move |()| seen.set(None))
-                            />
-                        }
-                    })
-            }}
         </section>
     }
 }
 
+/// The wizard with a template chosen, in the brand and size given.
+fn wizard_url(id: Uuid, brand: Option<Uuid>, size: Option<(u32, u32)>) -> String {
+    let mut url = format!("/new?type=interactive&template={id}");
+    if let Some(brand) = brand {
+        url.push_str(&format!("&brand={brand}"));
+    }
+    if let Some((width, height)) = size {
+        url.push_str(&format!("&size={width}x{height}"));
+    }
+    url
+}
+
 enum Dialog {
-    Use(TemplateItem),
-    Preview(usize),
     Rename(TemplateItem),
     Delete(TemplateItem),
 }
@@ -347,11 +336,17 @@ pub fn TemplatesSection(
         }
     };
     let on_action = Callback::new(move |(action, t): (TplAction, TemplateItem)| match action {
+        TplAction::Use => {
+            // A saved template belongs to its own brand; a built-in follows "Preview in".
+            let picked = brand.get_untracked().filter(|_| t.builtin).or(t.brand_id);
+            navigate(
+                &wizard_url(t.id, picked, Some(size.get_untracked())),
+                NavigateOptions::default(),
+            )
+        }
         TplAction::Preview => {
-            let at = ordered
-                .with(|l| l.iter().position(|x| x.id == t.id))
-                .unwrap_or(0);
-            dialog.set(Some(Dialog::Preview(at)));
+            let theme = looks.with_untracked(|l| l.of(&t));
+            open_preview_window(&t, theme, size.get_untracked());
         }
         TplAction::Rename => dialog.set(Some(Dialog::Rename(t))),
         TplAction::Delete => dialog.set(Some(Dialog::Delete(t))),
@@ -569,34 +564,6 @@ pub fn TemplatesSection(
             dialog
                 .with(|d| match d {
                     None => None,
-                    Some(Dialog::Use(t)) => {
-                        Some(
-                            view! {
-                                <UseDialog
-                                    item=t.clone()
-                                    groups
-                                    size=size.get_untracked()
-                                    on_close=Callback::new(move |()| dialog.set(None))
-                                />
-                            }
-                                .into_any(),
-                        )
-                    }
-                    Some(Dialog::Preview(at)) => {
-                        Some(
-                            view! {
-                                <PreviewModal
-                                    items=ordered
-                                    start=*at
-                                    looks
-                                    size=size_sig
-                                    on_use=Callback::new(move |t: TemplateItem| dialog.set(Some(Dialog::Use(t))))
-                                    on_close=Callback::new(move |()| dialog.set(None))
-                                />
-                            }
-                                .into_any(),
-                        )
-                    }
                     Some(Dialog::Rename(t)) => {
                         Some(
                             view! {

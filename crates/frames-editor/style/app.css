@@ -493,8 +493,6 @@
 .fx-tpl .fx-tpl-eye { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 1; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 .fx-tpl .fx-tpl-eye:hover { background: var(--surface-hover); border-color: var(--accent); }
 
-.fx-tpl-preview { aspect-ratio: 16 / 9; max-height: 68vh; width: 100%; margin: 0 auto var(--space-3); background: var(--bg); border-radius: var(--radius-md); overflow: hidden; }
-.fx-tpl-preview-bar { display: flex; align-items: center; gap: var(--space-3); }
 .fx-template-badge { margin-left: auto; }
 .fx-template-banner { margin: 0; border-radius: 0; }
 

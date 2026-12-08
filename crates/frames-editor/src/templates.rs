@@ -1,25 +1,22 @@
-//! The grid of template cards and the template dialogs, shared by the home page and the creation
-//! wizard. Every thumbnail is drawn live, in the template's own brand unless another is chosen to
+//! The grid of template cards, the preview window and the template dialogs, shared by the home
+//! pages and the creation wizard. Every thumbnail is drawn live, in the template's own brand unless another is chosen to
 //! preview in, and at the size chosen above it.
 
-use crate::editor::PreviewFrame;
 use crate::{
     api::{self, BrandItem, TemplateItem, ThemeItem},
     dialogs::Modal,
     icons::Icon,
-    pickers::BrandOptions,
-    wizard::{presets::PRESETS, preview::themed},
+    wizard::preview::themed,
 };
 use frames_core::Interaction;
 use frames_core::{DesignFrame, InteractiveFrame, MainType, MainView, Theme};
-use frames_render::{DesignStill, MediaKinds, Still, STEP_NEXT, STEP_PREVIOUS};
-use leptos::wasm_bindgen::JsCast;
+use frames_render::{DesignStill, MediaKinds, Still};
 use leptos::{prelude::*, task::spawn_local};
-use leptos_router::{hooks::use_navigate, NavigateOptions};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TplAction {
+    Use,
     Preview,
     Rename,
     Edit,
@@ -115,9 +112,9 @@ pub fn TemplateThumb(item: TemplateItem, theme: Theme, size: (u32, u32)) -> impl
     view! { <Still frame title=item.name kinds=MediaKinds::default() /> }.into_any()
 }
 
-/// Cards for templates. Without `on_action` the cards are choices (the wizard); with it, a click
-/// opens its preview (which has "Use template"), and templates saved by a user get a ⋯ menu. Where
-/// a template can be previewed, its card has an eye at the top right.
+/// Cards for templates. Without `on_action` the cards are choices; with it, a click uses the
+/// template, and templates saved by a user get a ⋯ menu. Where a template can be previewed, its
+/// card has an eye at the top right.
 #[component]
 pub fn TemplateGrid(
     #[prop(into)] items: Signal<Vec<TemplateItem>>,
@@ -202,7 +199,7 @@ pub fn TemplateGrid(
                                     if let Some(s) = on_select {
                                         s.run(id);
                                     } else if let Some(act) = on_action {
-                                        act.run((TplAction::Preview, t_open.clone()));
+                                        act.run((TplAction::Use, t_open.clone()));
                                     }
                                 }
                             >
@@ -285,126 +282,6 @@ pub(crate) fn parse_size(s: &str) -> Option<(u32, u32)> {
     Some((a.parse().ok()?, b.parse().ok()?))
 }
 
-/// "Use template": name, screen size and brand (the template's own to start with), then a new
-/// frame is made from a copy.
-#[component]
-pub(crate) fn UseDialog(
-    item: TemplateItem,
-    groups: RwSignal<Vec<api::BrandGroup>>,
-    size: (u32, u32),
-    on_close: Callback<()>,
-) -> impl IntoView {
-    let name = RwSignal::new(item.name.clone());
-    // The template's theme only applies while its own brand is chosen.
-    let (brand, theme) = (item.brand_id, item.theme_id);
-    let chosen_brand = RwSignal::new(brand.map(|b| b.to_string()).unwrap_or_default());
-    let chosen_size = RwSignal::new(format!("{}x{}", size.0, size.1));
-    let busy = RwSignal::new(false);
-    let error = RwSignal::new(None::<String>);
-    let navigate = use_navigate();
-    let (kind, main_type, template_id) = (item.kind.clone(), item.main_type.clone(), item.id);
-
-    let create = move || {
-        if busy.get_untracked() {
-            return;
-        }
-        let Some((width, height)) = parse_size(&chosen_size.get_untracked()) else {
-            return;
-        };
-        busy.set(true);
-        error.set(None);
-        let body = serde_json::json!({
-            "name": name.get_untracked().trim(),
-            "kind": kind,
-            "main_type": main_type,
-            "brand_id": chosen_brand.get_untracked().parse::<Uuid>().ok(),
-            "no_brand": chosen_brand.get_untracked().is_empty(),
-            "theme_id": theme.filter(|_| chosen_brand.get_untracked().parse::<Uuid>().ok() == brand),
-            "width": width,
-            "height": height,
-            "template_id": template_id,
-        });
-        let navigate = navigate.clone();
-        spawn_local(async move {
-            match api::create_frame(&body).await {
-                Ok(slug) => navigate(&format!("/edit/{slug}"), NavigateOptions::default()),
-                Err(e) => {
-                    error.set(Some(e));
-                    busy.set(false);
-                }
-            }
-        });
-    };
-
-    let on_enter = create.clone();
-    let (w0, h0) = size;
-    let mut sizes: Vec<(String, String)> = PRESETS
-        .iter()
-        .map(|p| {
-            (
-                format!("{}x{}", p.width, p.height),
-                format!("{} × {} · {}", p.width, p.height, p.name),
-            )
-        })
-        .collect();
-    if !PRESETS.iter().any(|p| p.width == w0 && p.height == h0) {
-        sizes.insert(0, (format!("{w0}x{h0}"), format!("{w0} × {h0}")));
-    }
-
-    view! {
-        <Modal title="Use template" on_close>
-            <div class="fx-form">
-                <crate::ui::Field label="Name">
-                    <crate::ui::Input
-                        prop:value=move || name.get()
-                        on:input=move |e| name.set(event_target_value(&e)) {..} type="text"
-                        on:keydown=move |e: leptos::ev::KeyboardEvent| {
-                            if e.key() == "Enter" {
-                                e.prevent_default();
-                                on_enter();
-                            }
-                        } />
-                </crate::ui::Field>
-                <crate::ui::Field label="Screen size">
-                    <crate::ui::Select
-                        prop:value=move || chosen_size.get()
-                        on:change=move |e| chosen_size.set(event_target_value(&e))
-                    >
-                        {sizes
-                            .into_iter()
-                            .map(|(v, l)| view! { <option value=v>{l}</option> })
-                            .collect_view()}
-                    </crate::ui::Select>
-                </crate::ui::Field>
-                <crate::ui::Field label="Brand">
-                    <crate::ui::Select
-                        prop:value=move || {
-                            groups.track();
-                            chosen_brand.get()
-                        }
-                        on:change=move |e| chosen_brand.set(event_target_value(&e))
-                    >
-                        <option value="">"No brand"</option>
-                        <BrandOptions groups selected=chosen_brand />
-                    </crate::ui::Select>
-                </crate::ui::Field>
-            </div>
-            {move || error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
-            <div class="fx-actions">
-                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>
-                    "Cancel"
-                </crate::ui::Button>
-                <crate::ui::Button kind=crate::ui::Kind::Primary
-                    attr:disabled=move || busy.get()
-                    on:click=move |_| create()
-                >
-                    {move || if busy.get() { "Creating…" } else { "Create frame" }}
-                </crate::ui::Button>
-            </div>
-        </Modal>
-    }
-}
-
 /// Hands a template, as it is drawn here, to the player. False if it can't be played.
 fn leave_draft(item: &TemplateItem, theme: Theme, size: (u32, u32)) -> bool {
     let Some(main) = main_of(item).filter(|_| item.kind != "design") else {
@@ -420,7 +297,7 @@ fn leave_draft(item: &TemplateItem, theme: Theme, size: (u32, u32)) -> bool {
         .is_some_and(|s| s.set_item("frames-draft", &body.to_string()).is_ok())
 }
 
-/// Opens a template, running, in a window of its own: the wizard's preview. Call it from the click
+/// Opens a template, running, in a window of its own: the only preview of a template. Call it from the click
 /// itself, or the browser blocks the window. Nothing is saved: the new window takes a copy of the
 /// draft left here.
 pub(crate) fn open_preview_window(item: &TemplateItem, theme: Theme, size: (u32, u32)) {
@@ -444,93 +321,6 @@ pub(crate) fn open_preview_window(item: &TemplateItem, theme: Theme, size: (u32,
         "_blank",
         &features,
     );
-}
-
-/// Asks the player inside the preview to move a screen.
-fn step_player(message: &str) {
-    let player = document()
-        .query_selector(".fx-tpl-preview iframe")
-        .ok()
-        .flatten()
-        .and_then(|f| f.dyn_into::<web_sys::HtmlIFrameElement>().ok())
-        .and_then(|f| f.content_window());
-    if let Some(player) = player {
-        let origin = web_sys::window().and_then(|w| w.location().origin().ok());
-        let _ = player.post_message(&message.into(), &origin.unwrap_or_else(|| "/".into()));
-    }
-}
-
-/// A large preview of one template, running as on a screen: tapping a section opens it, and
-/// Previous and Next move through its screens.
-#[component]
-pub(crate) fn PreviewModal(
-    items: Signal<Vec<TemplateItem>>,
-    start: usize,
-    looks: Signal<Looks>,
-    size: Signal<(u32, u32)>,
-    on_use: Callback<TemplateItem>,
-    on_close: Callback<()>,
-) -> impl IntoView {
-    // Fixed for as long as the popup is open.
-    let chosen = items.with_untracked(|l| l.get(start).cloned());
-    let name = chosen.as_ref().map(|t| t.name.clone()).unwrap_or_default();
-    let stage = chosen.clone().map(|t| {
-        let theme = looks.with_untracked(|l| l.of(&t));
-        let size = size.get_untracked();
-        if leave_draft(&t, theme.clone(), size) {
-            view! { <PreviewFrame slug="draft".to_string() on_close /> }.into_any()
-        } else {
-            view! { <TemplatePlayer item=t theme size /> }.into_any()
-        }
-    });
-    view! {
-        <Modal title="Preview" on_close>
-            <div class="fx-tpl-preview">{stage}</div>
-            <div class="fx-tpl-preview-bar">
-                <crate::ui::Button attr:aria-label="Previous screen" on:click=move |_| step_player(STEP_PREVIOUS)>
-                    "‹ Previous"
-                </crate::ui::Button>
-                <strong>{name}</strong>
-                <crate::ui::Button attr:aria-label="Next screen" on:click=move |_| step_player(STEP_NEXT)>
-                    "Next ›"
-                </crate::ui::Button>
-                <span class="fx-bar-spacer"></span>
-                <crate::ui::Button attr:title="Close (Esc)" on:click=move |_| on_close.run(())>"Close"</crate::ui::Button>
-                <crate::ui::Button kind=crate::ui::Kind::Primary
-                    on:click=move |_| {
-                        if let Some(t) = chosen.clone() {
-                            on_use.run(t);
-                        }
-                    }
-                >
-                    "Use template"
-                </crate::ui::Button>
-            </div>
-        </Modal>
-    }
-}
-
-/// The template running as it would on a screen: scrolling and dragging work.
-#[component]
-pub(crate) fn TemplatePlayer(item: TemplateItem, theme: Theme, size: (u32, u32)) -> impl IntoView {
-    let (width, height) = size;
-    if item.kind == "design" {
-        return view! { <TemplateThumb item theme size /> }.into_any();
-    }
-    let Some(main) = main_of(&item) else {
-        return ().into_any();
-    };
-    let frame = restyled(&item, main, (width, height), theme);
-    // A no-op pick callback makes the picture live instead of inert.
-    view! {
-        <Still
-            frame
-            title=item.name
-            kinds=MediaKinds::default()
-            on_pick=Callback::new(|_: usize| {})
-        />
-    }
-    .into_any()
 }
 
 #[component]
