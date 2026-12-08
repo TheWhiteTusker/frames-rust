@@ -703,3 +703,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   pass; editor built. Not seen on screen.
 - **2026-12-08:** Templates page: no sideways scroll; each type shows one line with a "Show all N" drop-down. 30 editor tests, fmt,
   clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** Templates page: "Show all N" replaced by a down arrow beside the type heading. 30 editor tests, fmt, clippy
+  (native, wasm) pass; editor built. Not seen on screen.

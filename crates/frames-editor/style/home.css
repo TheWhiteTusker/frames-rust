@@ -33,11 +33,11 @@ button.fx-home-type:hover { border-color: var(--accent); background: var(--surfa
 
 /* Templates under their type's heading: the first line, until the rest are dropped down. */
 .fx-home-group + .fx-home-group { margin-top: var(--space-5); }
-.fx-home-subtitle { margin: 0 0 var(--space-3); font-size: var(--text-section); font-weight: 600; }
+.fx-home-group-head { display: flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; margin-bottom: var(--space-2); }
+.fx-home-subtitle { margin: 0; font-size: var(--text-section); font-weight: 600; }
 .fx-home-group .fx-tpl-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); }
 .fx-home-group .fx-tpl { border-radius: var(--card-radius); }
 .fx-home-line .fx-tpl-grid { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
-.fx-home-group .fx-home-more { margin-top: var(--space-2); }
 .fx-home-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 .fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }

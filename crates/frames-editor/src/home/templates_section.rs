@@ -108,29 +108,32 @@ fn TypeRow(
     on_cleanup(move || resize.remove());
     view! {
         <div class="fx-home-group" role="group" aria-label=label>
-            <h2 class="fx-home-subtitle">{label}</h2>
+            <div class="fx-home-group-head">
+                <h2 class="fx-home-subtitle">{label}</h2>
+                <Show when=move || more.get()>
+                    <button
+                        type="button"
+                        class="fx-icon-btn fx-home-more"
+                        aria-label=move || {
+                            if open.get() {
+                                format!("Show fewer {label} templates")
+                            } else {
+                                format!("Show all {label} templates")
+                            }
+                        }
+                        title=move || if open.get() { "Show less" } else { "Show all" }
+                        aria-expanded=move || open.get().to_string()
+                        on:click=move |_| open.update(|o| *o = !*o)
+                    >
+                        <crate::icons::Icon name="chevron-down" />
+                    </button>
+                </Show>
+            </div>
             <div node_ref=line class:fx-home-line=move || !open.get()>
                 <SmallPictures>
                     <TemplateGrid items looks size brands on_action />
                 </SmallPictures>
             </div>
-            <Show when=move || more.get()>
-                <crate::ui::Button
-                    kind=crate::ui::Kind::Text
-                    class="fx-home-more"
-                    attr:aria-expanded=move || open.get().to_string()
-                    on:click=move |_| open.update(|o| *o = !*o)
-                >
-                    {move || {
-                        if open.get() {
-                            "Show less".to_string()
-                        } else {
-                            format!("Show all {}", items.with(Vec::len))
-                        }
-                    }}
-                    <crate::icons::Icon name="chevron-down" />
-                </crate::ui::Button>
-            </Show>
         </div>
     }
 }
