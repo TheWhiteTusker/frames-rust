@@ -113,7 +113,7 @@ architecture doc for the design.
 - Any element can link to a slide, "Previous slide", "Next slide" or "Back" (where you came from).
 - Strips, Folders and the case-study wheel open in place; open the card on the canvas to edit it.
 - No style switching: each style is its own template. "+" between cards adds one; drag to reorder.
-- Heading, subtitle and logo are anchored to a top corner; blocks arrange themselves; warn when
+- Heading and subtitle are anchored to a top corner, the logo to the bottom left; blocks arrange themselves; warn when
   free-placed elements may need fixing after a size change.
 - Header: back, name, undo, redo, save status, ⋯, Preview, Push to screen. Menu bar: Frame, Edit,
   Insert, Slide, Arrange. Toolbar by selection (looks), ending with Link. Left: slide list only.

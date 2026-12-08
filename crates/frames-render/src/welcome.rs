@@ -215,13 +215,13 @@ pub(crate) fn welcome_main(
             view! {
                 <div class=format!("wl wl-split {size_class}{shape}") style=style>
                     <div class="wl-panel">
-                        <div class="wl-panel-logo">{host}</div>
+                        <div class="wl-panel-logo">{client}</div>
                         <div class="wl-panel-words">
                             {headline}
                             <div class="wl-list">{list}</div>
                             {line}
                         </div>
-                        <div class="wl-panel-logo">{client}</div>
+                        <div class="wl-panel-logo">{host}</div>
                     </div>
                     <div class="wl-side">{behind}</div>
                 </div>
@@ -274,8 +274,9 @@ pub(crate) const CSS: &str = r#"
 
 .stage .wl-spot{color:#fff;background:#101114}
 .stage .wl-shade{position:absolute;inset:0;background:rgba(0,0,0,.62)}
-.stage .wl-top{position:absolute;left:calc(var(--wu) * 64);right:calc(var(--wu) * 64);top:calc(var(--wu) * 56);display:flex;justify-content:space-between;align-items:flex-start}
-.stage .wl-centre{position:absolute;inset:calc(var(--wu) * 190) calc(var(--wu) * 80) calc(var(--wu) * 80);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--wu) * 44);text-align:center}
+.stage .wl-top{position:absolute;left:calc(var(--wu) * 64);right:calc(var(--wu) * 64);top:calc(var(--wu) * 56);bottom:calc(var(--wu) * 56);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.stage .wl-top>span:first-child{align-self:flex-end}
+.stage .wl-centre{position:absolute;inset:calc(var(--wu) * 190) calc(var(--wu) * 80);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--wu) * 44);text-align:center}
 .stage .wl-stack{display:grid;justify-items:center;width:100%}
 .stage .wl-slot{grid-area:1/1;max-width:100%;opacity:0;pointer-events:none;transition:opacity 1s ease}
 .stage .wl-slot.wl-up{opacity:1;pointer-events:auto}

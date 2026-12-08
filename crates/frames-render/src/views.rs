@@ -301,7 +301,6 @@ pub fn Browse(
                             })}
                     </div>
                     {chips}
-                    {logo}
                 </div>
                 {if style == TimelineLayout::Cards {
                     view! { <Timeline width height items filters filter on_open /> }.into_any()
@@ -320,6 +319,7 @@ pub fn Browse(
                     }
                         .into_any()
                 }}
+                {logo}
             </div>
         }
         .into_any();
@@ -344,9 +344,11 @@ pub fn Browse(
     let has_sub = edit.is_some() || !subtitle.is_empty();
     let under_head = if has_sub { 270.0 } else { 220.0 };
     let top_room = if edit.is_some() { 110.0 } else { 0.0 };
+    // The logo keeps a strip along the bottom.
+    let logo_room = if theme.logo.is_some() { 40.0 } else { 0.0 };
     let room = (
         f64::from(width) - 144.0,
-        f64::from(height) - under_head - top_room,
+        f64::from(height) - under_head - top_room - logo_room,
     );
     let body_theme = theme.clone();
     let styled = (look.style != ShowcaseStyle::Grid).then(|| {
@@ -932,7 +934,10 @@ pub const CSS: &str = r#"
 
 .main{position:absolute;inset:0;display:flex;flex-direction:column;padding:56px 72px}
 .main-head{display:flex;align-items:center;gap:48px;margin-bottom:40px;min-height:64px}
-.frame-logo{margin-left:auto;flex:0 0 auto;height:calc(var(--s,1) * 64px);display:flex;align-items:center}
+/* The brand's logo, bottom left on every screen. */
+.frame-logo{position:absolute;left:72px;bottom:24px;z-index:6;height:calc(var(--s,1) * 64px);display:flex;align-items:center;
+  pointer-events:none}
+.main:has(.frame-logo),.detail:has(.frame-logo){padding-bottom:96px}
 .frame-logo-img{height:100%;width:auto;max-width:calc(var(--s,1) * 320px);object-fit:contain;display:block}
 .main-title{font-family:var(--font-heading);font-size:var(--fs-heading);line-height:1.15;margin:0}
 .head-words{flex:0 1 auto;min-width:0}
@@ -963,7 +968,6 @@ pub const CSS: &str = r#"
   grid-template-rows:auto minmax(0,1fr);column-gap:64px;row-gap:36px;padding:48px 72px 56px}
 .detail-head{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:80px}
 .detail-head .back{justify-self:start;margin:0}
-.detail-head .frame-logo{grid-column:3;justify-self:end;margin:0}
 .detail-nav{grid-column:2;display:flex;align-items:center;gap:24px}
 .step{width:76px;height:76px;border-radius:50%;border:3px solid var(--accent);background:transparent;padding:0 0 8px;
   font-size:48px!important;line-height:1;color:var(--label)!important}

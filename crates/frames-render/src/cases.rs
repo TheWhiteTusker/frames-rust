@@ -677,7 +677,8 @@ pub const CSS: &str = r#"
 .stage .cs-slider>.cs-next{right:12px}
 .cs-slider-empty{width:100%;height:240px;margin-top:16px;border:4px dashed var(--muted);border-radius:var(--radius);
   background:none;color:inherit;font-size:var(--fs-text);cursor:pointer}
-.cs-logo{position:absolute;right:72px;top:56px}
+.cs-logo{position:absolute;left:72px;bottom:24px;z-index:6}
+.cs-logo .frame-logo{position:static}
 .cs-add{position:absolute;right:72px;bottom:56px}
 .case-body{font-size:var(--fs-text);line-height:1.4}
 .case-who{font-size:var(--fs-sub);margin-bottom:.8em}
