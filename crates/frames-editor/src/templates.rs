@@ -1,4 +1,4 @@
-//! The grid of template cards, the preview window and the template dialogs, shared by the home
+//! The grid of template cards, the preview tab and the template dialogs, shared by the home
 //! pages and the creation wizard. Every thumbnail is drawn live, in the template's own brand unless another is chosen to
 //! preview in, and at the size chosen above it.
 
@@ -297,9 +297,9 @@ fn leave_draft(item: &TemplateItem, theme: Theme, size: (u32, u32)) -> bool {
         .is_some_and(|s| s.set_item("frames-draft", &body.to_string()).is_ok())
 }
 
-/// Opens a template, running, in a window of its own: the only preview of a template. Call it from the click
-/// itself, or the browser blocks the window. Nothing is saved: the new window takes a copy of the
-/// draft left here.
+/// Opens a template, running, in a new tab: the only preview of a template. Call it from the click
+/// itself, or the browser blocks the tab. Nothing is saved: the new tab takes a copy of the draft
+/// left here.
 pub(crate) fn open_preview_window(item: &TemplateItem, theme: Theme, size: (u32, u32)) {
     if !leave_draft(item, theme, size) {
         return;
@@ -308,19 +308,9 @@ pub(crate) fn open_preview_window(item: &TemplateItem, theme: Theme, size: (u32,
         return;
     };
     let (width, height) = size;
-    // The screen's shape, as large as fits in 1280 by 800.
-    let fit = (1280.0 / f64::from(width)).min(800.0 / f64::from(height));
-    let features = format!(
-        "popup,width={:.0},height={:.0}",
-        f64::from(width) * fit,
-        f64::from(height) * fit
-    );
-    // Without "noopener", which would leave the new window without the draft.
-    let _ = window.open_with_url_and_target_and_features(
-        &format!("/play/preview?size={width}x{height}"),
-        "_blank",
-        &features,
-    );
+    // Without "noopener", which would leave the new tab without the draft.
+    let _ =
+        window.open_with_url_and_target(&format!("/play/preview?size={width}x{height}"), "_blank");
 }
 
 #[component]
