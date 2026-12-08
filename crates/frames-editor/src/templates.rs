@@ -115,8 +115,9 @@ pub fn TemplateThumb(item: TemplateItem, theme: Theme, size: (u32, u32)) -> impl
     view! { <Still frame title=item.name kinds=MediaKinds::default() /> }.into_any()
 }
 
-/// Cards for templates. Without `on_action` the cards are choices (the wizard); with it, hovering
-/// opens its preview (which has "Use template"), and templates saved by a user get a ⋯ menu.
+/// Cards for templates. Without `on_action` the cards are choices (the wizard); with it, a click
+/// opens its preview (which has "Use template"), and templates saved by a user get a ⋯ menu. Where
+/// a template can be previewed, its card has an eye at the top right.
 #[component]
 pub fn TemplateGrid(
     #[prop(into)] items: Signal<Vec<TemplateItem>>,
@@ -124,7 +125,7 @@ pub fn TemplateGrid(
     #[prop(into)] size: Signal<(u32, u32)>,
     #[prop(optional, into)] selected: Signal<Option<Uuid>>,
     #[prop(optional)] on_select: Option<Callback<Uuid>>,
-    /// A click on the picture shows the template larger instead of choosing it.
+    /// What the eye does where the cards are choices: shows the template larger.
     #[prop(optional)]
     on_preview: Option<Callback<TemplateItem>>,
     #[prop(optional)] on_action: Option<Callback<(TplAction, TemplateItem)>>,
@@ -148,24 +149,15 @@ pub fn TemplateGrid(
                     };
                     let tag = t.builtin.then_some("Built in");
                     let thumb_item = t.clone();
-                    let large = t.clone();
+                    let seen = t.clone();
+                    let eye_label = format!("Preview {}", t.name);
                     let name = t.name.clone();
                     let editable = !t.builtin;
                     let t_open = t.clone();
                     let t_menu = t.clone();
                     let body = move || {
-                        let large = large.clone();
                         view! {
-                            <span
-                                class="fx-tpl-thumb"
-                                title=on_preview.map(|_| "Look at it larger")
-                                on:click=move |e| {
-                                    if let Some(show) = on_preview {
-                                        e.stop_propagation();
-                                        show.run(large.clone());
-                                    }
-                                }
-                            >
+                            <span class="fx-tpl-thumb">
                                 {move || {
                                     view! {
                                         <TemplateThumb
@@ -178,6 +170,26 @@ pub fn TemplateGrid(
                             </span>
                         }
                     };
+                    let eye = (on_preview.is_some() || on_action.is_some())
+                        .then(|| {
+                            view! {
+                                <button
+                                    type="button"
+                                    class="fx-icon-btn fx-tpl-eye"
+                                    aria-label=eye_label
+                                    title="Preview"
+                                    on:click=move |_| {
+                                        if let Some(show) = on_preview {
+                                            show.run(seen.clone());
+                                        } else if let Some(act) = on_action {
+                                            act.run((TplAction::Preview, seen.clone()));
+                                        }
+                                    }
+                                >
+                                    <Icon name="eye" />
+                                </button>
+                            }
+                        });
                     view! {
                         <article class="fx-tpl" class:fx-tpl-on=move || selected.get() == Some(id)>
                             <button
@@ -198,6 +210,7 @@ pub fn TemplateGrid(
                                 <span class="fx-tpl-name">{name}</span>
                                 <span class="fx-tpl-tag">{brand_chip} {tag}</span>
                             </button>
+                            {eye}
                             {on_action
                                 .map(|act| {
                                     view! {
