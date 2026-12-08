@@ -73,16 +73,20 @@
 .sd-filter .fx-input{width:9rem}
 .sd-ask{display:flex;justify-content:flex-end;gap:var(--space-2)}
 .sd-panel{width:300px;flex:none;overflow-y:auto;padding:var(--space-3);border-left:1px solid var(--border);box-sizing:border-box}
-/* The Frame panel: one rule between parts, the same room above and below each heading. */
+/* The Frame panel: its title, then parts (Brand, Settings, This frame) with a rule between them,
+   then the smaller headings inside a part. */
 .sd-frame{padding:var(--space-4)}
 .sd-frame>.sd-panel-head{margin-bottom:var(--space-4)}
 .sd-frame>.sd-panel-head>*{margin:0}
-.sd-frame>h3.fx-props-sub{margin:var(--space-5) 0 var(--space-3);padding-top:var(--space-4);border-top:1px solid var(--border)}
+.sd-frame .fx-props-title{font-size:var(--text-page)}
+.sd-frame>h3.fx-props-sub{margin:var(--space-5) 0 var(--space-3);padding-top:var(--space-4);border-top:1px solid var(--border);
+  font-size:var(--text-section);font-weight:700;color:var(--text)}
+.sd-frame>h4.sd-sub{margin:var(--space-4) 0 var(--space-2);font-size:var(--text-label);font-weight:600;color:var(--text-muted)}
 .sd-frame>.sd-panel-head+h3.fx-props-sub{margin-top:0}
 .sd-frame>p{margin:0}
-.sd-frame>.sd-tool{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2);margin:0}
+.sd-frame>.sd-tool{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2);margin:0;font-weight:600}
 .sd-frame>.sd-tool+.sd-tool{margin-top:var(--space-4)}
-.sd-frame>.sd-tool .fx-input{width:100%}
+.sd-frame>.sd-tool .fx-input{width:100%;font-weight:400}
 .sd-frame-actions{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2)}
 .sd-panel-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .sd-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}

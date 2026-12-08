@@ -257,11 +257,11 @@ fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
     view! {
         <h3 class="fx-props-sub">"Brand"</h3>
         {brand_row}
-        <h3 class="fx-props-sub">"Logos"</h3>
+        <h4 class="sd-sub">"Logos"</h4>
         <div class="sd-logos">{shown}</div>
-        <h3 class="fx-props-sub">"Page colour"</h3>
+        <h4 class="sd-sub">"Page colour"</h4>
         <div class="sd-colours">{colours}</div>
-        <h3 class="fx-props-sub">"Fonts"</h3>
+        <h4 class="sd-sub">"Fonts"</h4>
         <p class="fx-hint">{fonts}</p>
     }
 }
