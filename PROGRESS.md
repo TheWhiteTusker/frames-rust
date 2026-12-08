@@ -724,3 +724,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-08:** slide editor: the frame name in the header can be typed over; "Frame" in the menu bar opens one right panel (brand and
   logos, settings, duplicate/template/delete) instead of a menu; logos drag from it onto the slide. Editor tests, fmt, clippy
   (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** slide editor: the Frame panel stays open when a logo is dragged or clicked onto the slide. Editor tests, fmt,
+  clippy (native, wasm) pass; editor built. Not seen on screen.

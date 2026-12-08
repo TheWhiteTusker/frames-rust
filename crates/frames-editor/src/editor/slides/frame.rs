@@ -189,6 +189,7 @@ fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
                             }
                         }
                         on:click=move |_| {
+                            state.keep_side.set_value(true);
                             state.insert(SlideKind::Image { media: Some(media) }, 14.0, 9.0);
                         }
                     >

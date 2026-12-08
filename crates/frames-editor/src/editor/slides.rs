@@ -220,6 +220,8 @@ struct State {
     /// The panel and dialog opened from the Frame menu or the header.
     side: RwSignal<Option<frame::Side>>,
     showing: RwSignal<Option<frame::Dialog>>,
+    /// The next selection leaves the panel open: it was placed from the panel.
+    keep_side: StoredValue<bool>,
 }
 
 impl State {
@@ -382,6 +384,7 @@ impl State {
         };
         let x = along(e.client_x(), r.left(), r.width(), w);
         let y = along(e.client_y(), r.top(), r.height(), h);
+        self.keep_side.set_value(true);
         self.insert_at(SlideKind::Image { media: Some(media) }, [x, y, w, h]);
     }
 
@@ -892,6 +895,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         error: RwSignal::new(None),
         side: RwSignal::new(None),
         showing: RwSignal::new(None),
+        keep_side: StoredValue::new(false),
     };
     let frame_url = super::state::doc_url(false, meta.id);
     super::state::follow_name(&frame_url, state.error);
@@ -938,7 +942,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         state.touch.set(None);
         state.placing.set(false);
         state.picking.set(None);
-        if selection.with_untracked(|s| !s.is_empty()) {
+        let keep = state.keep_side.try_update_value(std::mem::take) == Some(true);
+        if !keep && selection.with_untracked(|s| !s.is_empty()) {
             state.side.set(None);
         }
     });
