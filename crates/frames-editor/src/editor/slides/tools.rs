@@ -4,7 +4,7 @@ use super::{cards, frame::Dialog, slider, Pick, State};
 use crate::{dialogs::Modal, ui};
 use frames_core::{
     contrast_ratio, Align, ButtonLook, ButtonShape, FontRole, Ink, LayerShape, Link, SlideElement,
-    SlideKind, Spacing, Table, TextSize, TextStyle, ICON_IDS,
+    SlideKind, Spacing, Table, TextRole, TextSize, TextStyle, ICON_IDS,
 };
 use frames_render::MarkerIcon;
 use leptos::prelude::*;
@@ -64,24 +64,36 @@ pub(super) fn toggle(words: &'static str, on: bool, run: impl Fn() + 'static) ->
     }
 }
 
-/// The brand's colours. For words, one that is hard to read on `behind` says so when pointed at.
+/// The brand's colours, with "Auto". For words (`text`: what is behind them and the colour they
+/// are drawn in) there is no "Auto": the colour in use is the one marked, and a colour that is
+/// hard to read there says so when pointed at.
 pub(super) fn swatches(
     label: &'static str,
-    inks: Vec<(Ink, String)>,
+    mut inks: Vec<(Ink, String)>,
     now: Ink,
-    behind: Option<String>,
+    text: Option<(String, String)>,
     set: impl Fn(Ink) + Clone + 'static,
 ) -> impl IntoView {
-    let auto = {
+    let auto = text.is_none().then(|| {
         let set = set.clone();
         toggle("Auto", now == Ink::Auto, move || set(Ink::Auto))
-    };
+    });
+    // The colour in use may be none of the brand's: it is then shown first.
+    if let Some((_, used)) = &text {
+        if !inks.iter().any(|(_, hex)| hex.eq_ignore_ascii_case(used)) {
+            inks.insert(0, (Ink::Auto, used.clone()));
+        }
+    }
     let colours = inks
         .into_iter()
         .map(|(ink, hex)| {
-            let hard = behind
-                .as_deref()
-                .is_some_and(|b| contrast_ratio(&hex, b).is_none_or(|r| r < 4.5));
+            let on = match &text {
+                Some((_, used)) => hex.eq_ignore_ascii_case(used),
+                None => ink == now,
+            };
+            let hard = text
+                .as_ref()
+                .is_some_and(|(b, _)| contrast_ratio(&hex, b).is_none_or(|r| r < 4.5));
             let set = set.clone();
             let title = if hard {
                 "Hard to read here".to_string()
@@ -92,7 +104,7 @@ pub(super) fn swatches(
                 <button
                     type="button"
                     class="sd-swatch"
-                    class:on=ink == now
+                    class:on=on
                     style=format!("background:{hex}")
                     title=title
                     aria-label=hex.clone()
@@ -122,6 +134,19 @@ fn text_tools(state: State, e: &SlideElement, style: TextStyle) -> impl IntoView
         return ().into_any();
     };
     let bold = style.bold.unwrap_or(false);
+    // As the slide draws it: a step label left alone takes the accent where that reads.
+    let label = matches!(
+        e.kind,
+        SlideKind::Text {
+            role: TextRole::Label,
+            ..
+        }
+    );
+    let used = if label && theme.ink(style.ink).is_none() && behind == theme.background {
+        theme.text_ink(Ink::Accent, &behind)
+    } else {
+        theme.picked_ink(style.ink, &behind)
+    };
     view! {
         {choice(
             "Font",
@@ -135,7 +160,7 @@ fn text_tools(state: State, e: &SlideElement, style: TextStyle) -> impl IntoView
             style.size,
             move |v| change_style(state, id, |s| s.size = v),
         )}
-        {swatches("Colour", theme.inks(), style.ink, Some(behind), move |v| {
+        {swatches("Colour", theme.inks(), style.ink, Some((behind, used)), move |v| {
             change_style(state, id, |s| s.ink = v)
         })}
         <div class="sd-row">

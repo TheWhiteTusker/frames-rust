@@ -744,3 +744,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   the toolbar. Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** slide text can take any brand colour (the user's choice; hard-to-read ones only say so on hover). "Auto", buttons and
   step cards still keep 4.5:1. Core, render, editor tests, fmt, clippy (native, wasm) pass; both web apps built. Not seen on screen.
+- **2026-12-08:** slide editor text colour: no "Auto" button; the colour in use is marked (and shown first if it is not a brand colour).
+  Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
