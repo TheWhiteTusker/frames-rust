@@ -73,7 +73,16 @@
 .sd-filter .fx-input{width:9rem}
 .sd-ask{display:flex;justify-content:flex-end;gap:var(--space-2)}
 .sd-panel{width:300px;flex:none;overflow-y:auto;padding:var(--space-3);border-left:1px solid var(--border);box-sizing:border-box}
-.sd-frame>.sd-tool{display:flex;justify-content:space-between;margin-bottom:var(--space-2)}
+/* The Frame panel: one rule between parts, the same room above and below each heading. */
+.sd-frame{padding:var(--space-4)}
+.sd-frame>.sd-panel-head{margin-bottom:var(--space-4)}
+.sd-frame>.sd-panel-head>*{margin:0}
+.sd-frame>h3.fx-props-sub{margin:var(--space-5) 0 var(--space-3);padding-top:var(--space-4);border-top:1px solid var(--border)}
+.sd-frame>.sd-panel-head+h3.fx-props-sub{margin-top:0}
+.sd-frame>p{margin:0}
+.sd-frame>.sd-tool{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2);margin:0}
+.sd-frame>.sd-tool+.sd-tool{margin-top:var(--space-4)}
+.sd-frame>.sd-tool .fx-input{width:100%}
 .sd-frame-actions{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2)}
 .sd-panel-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .sd-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
@@ -98,7 +107,7 @@
 .sd-logos{display:flex;flex-wrap:wrap;gap:8px}
 .sd-logo{width:120px;height:72px;padding:6px;border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer}
 .sd-logo img{width:100%;height:100%;object-fit:contain}
-.sd-colours{display:flex;flex-wrap:wrap;gap:6px}
+.sd-colours{display:flex;flex-wrap:wrap;gap:var(--space-3)}
 .sd-icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(5rem,1fr));gap:var(--space-2);max-height:60vh;overflow:auto}
 .sd-icon-tile{display:flex;flex-direction:column;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-2);background:none;border:1px solid transparent;border-radius:8px;color:var(--text);font:inherit;font-size:var(--text-caption);cursor:pointer}
 .sd-icon-tile:hover,.sd-icon-tile.on{border-color:var(--text)}

@@ -324,8 +324,8 @@ fn frame_panel(state: State) -> impl IntoView {
             .collect_view();
         view! {
             <label class="sd-tool">
-                "Brand"
                 <select
+                    aria-label="Brand"
                     class="fx-input fx-select"
                     on:change=move |e| {
                         if let Some(to) = event_target_value(&e)

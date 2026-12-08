@@ -734,3 +734,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   section shapes instead; saved values kept). Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** slide editor Frame panel: "Screen size" is now "Screen orientation" (Landscape or Portrait of the frame's own size).
   Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** slide editor Frame panel spacing (rules between parts, labels above full-width boxes, no second "Brand" label).
+  Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
