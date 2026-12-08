@@ -732,3 +732,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   reset by changing brand or updating its look). Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** slide editor Frame panel: "Highlight colour" and "Section colours" removed (the user plans colour choices on text and
   section shapes instead; saved values kept). Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** slide editor Frame panel: "Screen size" is now "Screen orientation" (Landscape or Portrait of the frame's own size).
+  Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.

@@ -266,8 +266,6 @@ fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
     }
 }
 
-const SIZES: [(u32, u32); 4] = [(1920, 1080), (1080, 1920), (3840, 2160), (2160, 3840)];
-
 /// Everything about the frame: its brand first, then its settings and what can be done with it.
 fn frame_panel(state: State) -> impl IntoView {
     let close = move || state.side.set(None);
@@ -347,21 +345,14 @@ fn frame_panel(state: State) -> impl IntoView {
     let (size, idle, welcome) = state
         .deck
         .with_untracked(|d| ((d.width, d.height), d.idle_secs, !d.welcome_off));
-    let mut sizes: Vec<((u32, u32), String)> = SIZES
-        .into_iter()
-        .map(|(w, h)| {
-            let way = if w > h { "Landscape" } else { "Portrait" };
-            ((w, h), format!("{w} × {h} · {way}"))
-        })
-        .collect();
-    if !sizes.iter().any(|s| s.0 == size) {
-        sizes.push((size, format!("{} × {}", size.0, size.1)));
-    }
+    // The frame's own size, turned either way.
+    let (long, short) = (size.0.max(size.1), size.0.min(size.1));
+    let sizes = [((long, short), "Landscape"), ((short, long), "Portrait")];
     let rows = sizes
         .iter()
         .enumerate()
         .map(|(i, (value, words))| {
-            view! { <option value=i.to_string() selected=*value == size>{words.clone()}</option> }
+            view! { <option value=i.to_string() selected=*value == size>{*words}</option> }
         })
         .collect_view();
     let waits = vec![
@@ -376,7 +367,7 @@ fn frame_panel(state: State) -> impl IntoView {
             {brand_part(state, brand_row)}
             <h3 class="fx-props-sub">"Settings"</h3>
             <label class="sd-tool">
-                "Screen size"
+                "Screen orientation"
                 <select
                     class="fx-input fx-select"
                     on:change=move |e| {
@@ -389,7 +380,7 @@ fn frame_panel(state: State) -> impl IntoView {
                         };
                         let (w, h) = (*w, *h);
                         if confirm(
-                            "Change the screen size? Things you placed yourself may need moving.",
+                            "Change the screen orientation? Things you placed yourself may need moving.",
                         ) {
                             state
                                 .change(|d, at| {
