@@ -12,7 +12,7 @@ use crate::{
     editor::{overlays::TemplateDialog, state},
     ui,
 };
-use frames_core::{ItemColors, MainType, MediaId, Table};
+use frames_core::{MainType, MediaId, Table};
 use leptos::{prelude::*, task::spawn_local};
 use serde_json::Value;
 use uuid::Uuid;
@@ -157,33 +157,29 @@ pub(super) fn dialogs(state: State) -> impl IntoView {
     }
 }
 
-/// Gives the whole frame a page or highlight colour. Words pick what reads on it.
-fn set_colour(state: State, page: bool, hex: String) {
+/// Gives every slide a page colour. Words pick what reads on it.
+fn set_page_colour(state: State, hex: String) {
     state.change(|d, at| {
-        let ink = frames_core::contrast_text(&hex).to_string();
-        if page {
-            // The text colour tints cards and markers, so it has to stand apart from the page.
-            (d.theme.background, d.theme.text) = (hex, ink);
-        } else {
-            (d.theme.accent, d.theme.accent_text) = (hex, ink);
-        }
+        // The text colour tints cards and markers, so it has to stand apart from the page.
+        d.theme.text = frames_core::contrast_text(&hex).to_string();
+        d.theme.background = hex;
         at
     });
 }
 
-/// The brand: which one, its logos, colours and fonts, and how sections are coloured.
+/// The brand: which one, its logos, the page colour and fonts.
 fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
     let logos = RwSignal::new(Vec::<(String, MediaId)>::new());
-    // The brand's colours, and the page and highlight colours its own look uses.
+    // The brand's colours, and the page colour its own look uses.
     let palette = RwSignal::new(Vec::<String>::new());
-    let own = RwSignal::new(None::<(String, String)>);
+    let own = RwSignal::new(None::<String>);
     Effect::new(move |_| {
         let mine = state.brand.get();
         spawn_local(async move {
             if let Some(id) = mine {
                 if let Ok(themes) = api::themes(id).await {
                     let look = themes.into_iter().find(|t| t.is_default);
-                    let _ = own.try_set(look.map(|t| (t.resolved.background, t.resolved.accent)));
+                    let _ = own.try_set(look.map(|t| t.resolved.background));
                 }
             }
             if let Ok(all) = api::brands().await {
@@ -225,17 +221,10 @@ fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
             })
             .collect_view()
     };
-    // A row of the brand's colours; `page` says which of the two it sets.
-    let colours = move |page: bool| {
-        let now = state.deck.with(|d| {
-            let t = &d.theme;
-            if page { &t.background } else { &t.accent }.clone()
-        });
-        let first = own
-            .get()
-            .map(|(back, accent)| if page { back } else { accent });
+    let colours = move || {
+        let now = state.deck.with(|d| d.theme.background.clone());
         let mut all: Vec<String> = Vec::new();
-        for hex in first.into_iter().chain(palette.get()) {
+        for hex in own.get().into_iter().chain(palette.get()) {
             if !all.iter().any(|h| h.eq_ignore_ascii_case(&hex)) {
                 all.push(hex);
             }
@@ -251,7 +240,7 @@ fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
                         style=format!("background:{hex}")
                         title=hex.clone()
                         aria-label=hex.clone()
-                        on:click=move |_| set_colour(state, page, to.clone())
+                        on:click=move |_| set_page_colour(state, to.clone())
                     ></button>
                 }
             })
@@ -265,36 +254,15 @@ fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
             )
         })
     };
-    let now = state.deck.with_untracked(|d| d.item_colors);
     view! {
         <h3 class="fx-props-sub">"Brand"</h3>
         {brand_row}
         <h3 class="fx-props-sub">"Logos"</h3>
         <div class="sd-logos">{shown}</div>
         <h3 class="fx-props-sub">"Page colour"</h3>
-        <div class="sd-colours">{move || colours(true)}</div>
-        <h3 class="fx-props-sub">"Highlight colour"</h3>
-        <div class="sd-colours">{move || colours(false)}</div>
+        <div class="sd-colours">{colours}</div>
         <h3 class="fx-props-sub">"Fonts"</h3>
         <p class="fx-hint">{fonts}</p>
-        <h3 class="fx-props-sub">"Section colours"</h3>
-        {choice(
-            "",
-            vec![
-                (ItemColors::Single, "Single colour"),
-                (ItemColors::Palette, "Brand palette"),
-                (ItemColors::Tints, "Accent tints"),
-                (ItemColors::Accent, "Accent"),
-            ],
-            now,
-            move |v| {
-                state
-                    .change(|d, at| {
-                        d.item_colors = v;
-                        at
-                    })
-            },
-        )}
     }
 }
 
