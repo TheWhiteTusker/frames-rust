@@ -742,3 +742,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   18, like other panels). CSS only; editor built. Not seen on screen.
 - **2026-12-08:** slide editor: a selected text's font, size, colour, bold, italic, align, spacing and Link are in the right panel, not
   the toolbar. Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** slide text can take any brand colour (the user's choice; hard-to-read ones only say so on hover). "Auto", buttons and
+  step cards still keep 4.5:1. Core, render, editor tests, fmt, clippy (native, wasm) pass; both web apps built. Not seen on screen.

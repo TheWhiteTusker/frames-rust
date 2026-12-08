@@ -239,7 +239,7 @@ fn words_style(theme: &Theme, style: TextStyle, role: TextRole, behind: &str, fi
     };
     let colour = match (theme.ink(style.ink), role) {
         (None, TextRole::Label) if behind == theme.background => "var(--label)".to_string(),
-        _ => theme.text_ink(style.ink, behind),
+        _ => theme.picked_ink(style.ink, behind),
     };
     let align = match style.align {
         Some(Align::Center) => "center",

@@ -226,7 +226,7 @@ fn looks(state: State, e: &SlideElement, role: TextRole, size: f64) -> String {
             frames_core::nearest_font(font),
             if bold { 700 } else { 400 },
             if style.italic { "italic" } else { "normal" },
-            d.theme.text_ink(style.ink, &behind),
+            d.theme.picked_ink(style.ink, &behind),
         )
     })
 }

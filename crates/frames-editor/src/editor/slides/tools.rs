@@ -64,7 +64,7 @@ pub(super) fn toggle(words: &'static str, on: bool, run: impl Fn() + 'static) ->
     }
 }
 
-/// The brand's colours. For words, one that cannot be read on `behind` is greyed out.
+/// The brand's colours. For words, one that is hard to read on `behind` says so when pointed at.
 pub(super) fn swatches(
     label: &'static str,
     inks: Vec<(Ink, String)>,
@@ -84,7 +84,7 @@ pub(super) fn swatches(
                 .is_some_and(|b| contrast_ratio(&hex, b).is_none_or(|r| r < 4.5));
             let set = set.clone();
             let title = if hard {
-                "Too hard to read here".to_string()
+                "Hard to read here".to_string()
             } else {
                 hex.clone()
             };
@@ -96,7 +96,6 @@ pub(super) fn swatches(
                     style=format!("background:{hex}")
                     title=title
                     aria-label=hex.clone()
-                    disabled=hard
                     on:click=move |_| set(ink)
                 ></button>
             }

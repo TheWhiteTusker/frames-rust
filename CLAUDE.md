@@ -76,6 +76,8 @@ architecture doc for the design.
   Exception: the Frames app's own UI theme matches Nex (dark, lime accent) and lives only in the
   theme file.
 - Text is always readable: pick text colour from the colour behind it; contrast at least 4.5:1.
+  Exception (owner's choice): a colour picked for a slide's text in the new editor is kept even if
+  hard to read; "Auto" still follows the rule.
 - Never crop pictures. Show them whole; fill leftover space with the surface colour (or a blurred copy
   on full-screen slides). One exception: in the showcase "Strips" style pictures fill their strip,
   and each section has a focus choice (Left / Centre / Right).

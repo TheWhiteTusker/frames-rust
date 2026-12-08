@@ -242,6 +242,13 @@ impl Theme {
         out
     }
 
+    /// The colour of a slide's text: any chosen one, readable or not; left to itself, one that
+    /// reads on `behind`.
+    pub fn picked_ink(&self, ink: Ink, behind: &str) -> String {
+        self.ink(ink)
+            .map_or_else(|| contrast_text(behind), str::to_string)
+    }
+
     /// The colour of text on `behind`: a chosen one when it can be read there (4.5:1), else
     /// white, near-black or black, whichever the background needs.
     pub fn text_ink(&self, ink: Ink, behind: &str) -> String {
@@ -286,6 +293,9 @@ mod tests {
         }
         // Left to itself, the words take no brand colour, only what the background needs.
         assert_eq!(t.text_ink(Ink::Auto, "#ffffff"), contrast_text("#ffffff"));
+        // A slide's text keeps any choice.
+        assert_eq!(t.picked_ink(Ink::Palette(0), "#ffffff"), "#ffffff");
+        assert_eq!(t.picked_ink(Ink::Auto, "#ffffff"), contrast_text("#ffffff"));
         // A readable choice is kept.
         assert_eq!(t.text_ink(Ink::Palette(0), "#000000"), "#ffffff");
         // Palette colours that repeat a role are offered once.
