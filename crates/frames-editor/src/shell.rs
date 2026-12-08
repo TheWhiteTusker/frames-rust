@@ -115,7 +115,8 @@ pub fn Shell(children: Children) -> impl IntoView {
             class="fx-shell"
             class:fx-bare=move || {
                 let path = location.pathname.get();
-                path.starts_with("/edit/")
+                path == "/new"
+                    || path.starts_with("/edit/")
                     || path.starts_with("/slides/")
                     || path.ends_with("/edit")
             }
