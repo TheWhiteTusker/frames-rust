@@ -1,6 +1,7 @@
-//! The Frames home page (/frames): Templates, then Your Frames, on one scrolling page.
+//! The Frames home pages: Dashboard (/frames), Templates (/frames/templates) and Your frames
+//! (/frames/yours).
 //!
-//! Neither section depends on the Frames sidebar or top bar, so Nex can place them in its own
+//! No section depends on the Frames menu or top bar, so Nex can place them in its own
 //! layout. Each loads its own data (side by side) and keeps its choices in the page's address,
 //! under its own names, whatever path it is mounted at.
 
@@ -8,7 +9,7 @@ mod frames_grid;
 mod templates_section;
 
 pub use frames_grid::FramesGrid;
-pub use templates_section::{type_name, TemplatesSection};
+pub use templates_section::{type_name, StarterTemplates, TemplatesSection};
 
 use crate::api::{self, BrandGroup};
 use leptos::{prelude::*, task::spawn_local};
@@ -77,27 +78,52 @@ fn use_brand_groups() -> RwSignal<Vec<BrandGroup>> {
 pub fn TypePage() -> impl IntoView {
     let slug = use_params_map().with_untracked(|p| p.get("type").unwrap_or_default());
     let Some(only) = templates_section::type_of_slug(&slug) else {
-        return view! { <Redirect path="/frames" /> }.into_any();
+        return view! { <Redirect path="/frames/templates" /> }.into_any();
     };
     let groups = use_brand_groups();
-    let new_href = RwSignal::new("/new".to_string());
     view! {
         <div class="fx-home">
-            <TemplatesSection groups new_href only />
+            <TemplatesSection groups only />
         </div>
     }
     .into_any()
 }
 
 #[component]
-pub fn HomePage() -> impl IntoView {
+pub fn DashboardPage() -> impl IntoView {
+    // Links to the old page's "Your Frames" part go to that page now.
+    if use_location().hash.get_untracked().trim_start_matches('#') == "fx-home-frames" {
+        let options = NavigateOptions {
+            replace: true,
+            ..Default::default()
+        };
+        return view! { <Redirect path="/frames/yours" options /> }.into_any();
+    }
     let groups = use_brand_groups();
-    // "+ New" starts the wizard with what is chosen for the templates.
-    let new_href = RwSignal::new("/new".to_string());
     view! {
         <div class="fx-home">
-            <crate::tabs::PageActions new_href />
-            <TemplatesSection groups new_href />
+            <FramesGrid groups recent=true />
+            <StarterTemplates groups />
+        </div>
+    }
+    .into_any()
+}
+
+#[component]
+pub fn TemplatesPage() -> impl IntoView {
+    let groups = use_brand_groups();
+    view! {
+        <div class="fx-home">
+            <TemplatesSection groups />
+        </div>
+    }
+}
+
+#[component]
+pub fn YoursPage() -> impl IntoView {
+    let groups = use_brand_groups();
+    view! {
+        <div class="fx-home">
             <FramesGrid groups />
         </div>
     }

@@ -1,4 +1,5 @@
-//! "Your Frames": heading with search and filters, the card grid and the actions on each card.
+//! The grid of frame cards and the actions on each card: "Your frames" with search and filters,
+//! or the Dashboard's "Recent frames".
 
 use super::{use_set_query, SetQuery};
 use crate::{
@@ -16,6 +17,9 @@ use leptos_router::{
 };
 use std::time::Duration;
 use uuid::Uuid;
+
+/// How many frames the Dashboard shows.
+const RECENT: usize = 8;
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -102,7 +106,12 @@ fn edited_line(updated_at: &str) -> Option<String> {
 }
 
 #[component]
-pub fn FramesGrid(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView {
+pub fn FramesGrid(
+    groups: RwSignal<Vec<api::BrandGroup>>,
+    /// Only the most recently edited, without search or filters.
+    #[prop(optional)]
+    recent: bool,
+) -> impl IntoView {
     let query = use_query_map();
     // Empty means both kinds.
     let kind = Memo::new(move |_| {
@@ -234,17 +243,26 @@ pub fn FramesGrid(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView {
                         || i.brand_id.is_some_and(|b| b.to_string() == wanted_brand)
                         || (wanted_brand == "none" && i.brand_id.is_none())
                 })
+                // The server sends the most recently edited first.
+                .take(if recent { RECENT } else { usize::MAX })
                 .collect();
-            if visible.is_empty() && !filtering {
+            if visible.is_empty() && recent {
+                view! {
+                    <div class="fx-state">
+                        <h2>"No frames yet"</h2>
+                        <div class="fx-button-row">
+                            <a class="fx-btn fx-btn-primary" href="/new">
+                                "+ Create"
+                            </a>
+                        </div>
+                    </div>
+                }
+                .into_any()
+            } else if visible.is_empty() && !filtering {
                 view! {
                     <div class="fx-state">
                         <h2>"Create your first frame"</h2>
-                        <p>"Start from scratch, or pick a template above."</p>
-                        <div class="fx-button-row">
-                            <a class="fx-btn fx-btn-primary" href="/new">
-                                "+ New"
-                            </a>
-                        </div>
+                        <p>"Use Create in the menu, or start from a template."</p>
                     </div>
                 }
                 .into_any()
@@ -286,11 +304,14 @@ pub fn FramesGrid(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView {
     };
 
     view! {
-        <section class="fx-home-section" aria-labelledby="fx-home-frames">
-        <div class="fx-home-head">
-            <h2 class="fx-home-title" id="fx-home-frames">"Your Frames"</h2>
-            <FilterBar kind shape brand q set groups />
-        </div>
+        <section class="fx-home-section" aria-label=if recent { "Recent frames" } else { "Your frames" }>
+        {if recent {
+            view! { <div class="fx-home-head"><h2 class="fx-home-title">"Recent frames"</h2></div> }
+                .into_any()
+        } else {
+            view! { <div class="fx-home-head"><FilterBar kind shape brand q set groups /></div> }
+                .into_any()
+        }}
         {move || {
             notice
                 .get()

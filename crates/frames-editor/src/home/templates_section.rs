@@ -1,4 +1,4 @@
-//! "Templates" on the home page: a card for each type of template (DIY templates are shown
+//! The Templates page (and the Dashboard's "Start from a template"): a card for each type of template (DIY templates are shown
 //! themselves), with the choices of what to preview them in. Each card opens its type's own page,
 //! which is the same section showing that type's templates.
 
@@ -7,7 +7,6 @@ use crate::{
     api::{self, BrandItem, TemplateItem, ThemeItem},
     dialogs::Modal,
     pickers::BrandOptions,
-    tabs::new_url,
     templates::{
         own_themes, parse_size, Looks, PreviewModal, RenameTemplate, TemplateGrid, TemplateThumb,
         TplAction, UseDialog,
@@ -104,6 +103,65 @@ fn TemplateCard(
     }
 }
 
+/// How many templates the Dashboard offers.
+const STARTERS: usize = 6;
+
+/// "Start from a template": the first few; choosing one opens the wizard with it chosen.
+#[component]
+pub fn StarterTemplates(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView {
+    let templates = RwSignal::new(None::<Result<Vec<TemplateItem>, String>>);
+    let own = RwSignal::new(Vec::<ThemeItem>::new());
+    spawn_local(async move {
+        let result = api::all_templates("interactive").await.map(|mut list| {
+            // The same order as the Templates page: your own first.
+            list.sort_by_key(|t| t.builtin);
+            list.retain(|t| category(t).is_some());
+            list.truncate(STARTERS);
+            list
+        });
+        let list = result.clone().unwrap_or_default();
+        templates.set(Some(result));
+        own.set(own_themes(&list).await);
+    });
+    let items = Signal::derive(move || templates.get().and_then(Result::ok).unwrap_or_default());
+    let looks = Signal::derive(move || Looks {
+        preview_in: None,
+        themes: own.get(),
+    });
+    let size = Signal::derive(|| (PRESETS[0].width, PRESETS[0].height));
+    let brands = Signal::derive(move || {
+        groups.with(|l| {
+            l.iter()
+                .flat_map(|g| g.brands.clone())
+                .collect::<Vec<BrandItem>>()
+        })
+    });
+    let navigate = use_navigate();
+    let on_select = Callback::new(move |id: Uuid| {
+        let brand = items.with_untracked(|l| l.iter().find(|t| t.id == id)?.brand_id);
+        let brand = brand.map_or_else(String::new, |b| format!("&brand={b}"));
+        navigate(
+            &format!("/new?type=interactive&template={id}{brand}"),
+            NavigateOptions::default(),
+        )
+    });
+    view! {
+        <section class="fx-home-section fx-home-starters" aria-label="Start from a template">
+            <div class="fx-home-head">
+                <h2 class="fx-home-title">"Start from a template"</h2>
+            </div>
+            {move || {
+                templates
+                    .with(|t| t.as_ref().and_then(|r| r.as_ref().err().cloned()))
+                    .map(|e| view! { <p class="fx-error" role="alert">{e}</p> })
+            }}
+            <SmallPictures>
+                <TemplateGrid items looks size brands on_select />
+            </SmallPictures>
+        </section>
+    }
+}
+
 enum Dialog {
     Use(TemplateItem),
     Preview(usize),
@@ -114,8 +172,6 @@ enum Dialog {
 #[component]
 pub fn TemplatesSection(
     groups: RwSignal<Vec<api::BrandGroup>>,
-    /// Kept up to date with where "+ New" should go, given what is chosen here.
-    new_href: RwSignal<String>,
     /// On a type's own page: show only that type's templates.
     #[prop(optional)]
     only: Option<usize>,
@@ -212,12 +268,6 @@ pub fn TemplatesSection(
     // How many of the choices differ from what the section starts with.
     let active =
         move || usize::from(brand.get().is_some()) + usize::from(size.get() != default_size);
-
-    Effect::new(move |_| {
-        let picked = brand_param.get().parse::<Uuid>().ok();
-        let chosen = Some(size.get()).filter(|s| *s != default_size);
-        new_href.set(new_url(&kind.get(), picked, chosen));
-    });
 
     let ordered = Signal::derive(move || match templates.get() {
         // Your own come first, as the server orders them: the last used one leading.
@@ -381,18 +431,15 @@ pub fn TemplatesSection(
     };
 
     view! {
-        <section class="fx-home-section" aria-labelledby="fx-home-templates">
+        <section class="fx-home-section" aria-label=only.map_or("Templates", |at| CATEGORIES[at])>
         <div class="fx-home-head">
         <div class="fx-home-heading">
             {only.map(|_| view! {
-                <a class="fx-btn fx-btn-primary" href=move || with_choices("/frames".to_string())>
+                <a class="fx-btn fx-btn-primary" href=move || with_choices("/frames/templates".to_string())>
                     <crate::icons::Icon name="back" />
                     "Back"
                 </a>
             })}
-            <h2 class="fx-home-title" id="fx-home-templates">
-                {only.map_or("Templates", |at| CATEGORIES[at])}
-            </h2>
         </div>
         <div class="fx-home-controls" role="group" aria-label="Template choices">
             {crate::pickers::SHOW_DIY.then(|| view! {

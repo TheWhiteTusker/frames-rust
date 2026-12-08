@@ -689,3 +689,8 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-07:** new editor: clicking a case study opens a right panel (list of cases, add/duplicate/delete, pictures and videos, all
   words); words and pictures left the toolbar (CLAUDE.md panel rule updated). Wizard layouts: Welcome screens first. Editor tests,
   fmt, clippy (wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** server start failed with `PoolTimedOut`. Checked from here: the Neon address resolves and every IP answers on
+  5432. Login not tested (Docker off, no `psql`). Cause not found; asked the user to retry. No code or data changed.
+- **2026-12-08:** home pages have a left menu (Create, Dashboard, Templates, Your frames, Settings) and a Dashboard at `/frames`;
+  pages at `/frames/templates`, `/frames/yours`, `/frames/settings` (Brands); + New, Brands button, Back on Brands and the sidebar
+  collapse button removed. Wizard takes `?template=`. 30 editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.

@@ -26,7 +26,7 @@ pub enum TplAction {
     Delete,
 }
 
-fn main_of(item: &TemplateItem) -> Option<MainType> {
+pub(crate) fn main_of(item: &TemplateItem) -> Option<MainType> {
     match item.main_type.as_deref() {
         Some("timeline") => Some(MainType::Timeline),
         Some("showcase") => Some(MainType::Showcase),

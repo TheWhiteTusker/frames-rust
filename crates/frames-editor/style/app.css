@@ -32,33 +32,17 @@
   padding: var(--space-5) var(--space-4);
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
-  transition: width var(--transition);
   overflow: hidden;
 }
-.fx-collapsed .fx-sidebar { width: var(--sidebar-width-collapsed); }
 
-.fx-logo {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.fx-menu-title {
   padding: var(--space-2) var(--space-3) var(--space-5);
-  color: var(--text);
-  text-decoration: none;
   font-family: var(--font-display);
   font-stretch: var(--font-display-stretch);
   font-weight: 600;
   font-size: var(--text-page);
-  letter-spacing: -0.02em;
-  white-space: nowrap;
 }
-.fx-logo-mark { color: var(--accent); }
-
-.fx-nav-label {
-  padding: var(--space-3) var(--space-3);
-  color: var(--text-muted);
-  font-size: var(--text-label);
-  white-space: nowrap;
-}
+.fx-sidebar .fx-create { justify-content: center; margin-bottom: var(--space-5); text-decoration: none; }
 
 .fx-nav { display: flex; flex-direction: column; gap: var(--space-1); }
 .fx-nav-item {
@@ -76,27 +60,9 @@
 .fx-nav-item:hover { background: var(--surface-hover); color: var(--text); }
 .fx-nav-item[aria-current="page"] { background: var(--nav-active-bg); color: var(--nav-active-text); }
 
-.fx-collapsed .fx-label,
-.fx-collapsed .fx-nav-label,
-.fx-collapsed .fx-account-text,
-.fx-collapsed .fx-account .fx-chevron { display: none; }
-.fx-collapsed .fx-nav-item, .fx-collapsed .fx-account { justify-content: center; }
-.fx-collapsed .fx-logo { justify-content: center; padding-inline: 0; }
-
 .fx-spacer { flex: 1; }
 
-.fx-account {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-3);
-  background: none;
-  border: 0;
-  border-radius: var(--radius-md);
-  text-align: left;
-}
-.fx-account:hover { background: var(--surface-hover); }
+.fx-account { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); }
 .fx-avatar {
   flex: none;
   display: grid;
@@ -109,16 +75,7 @@
   font-weight: 600;
   font-size: var(--text-label);
 }
-.fx-account-text { min-width: 0; flex: 1; }
-.fx-account-name, .fx-account-email {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fx-account-name { font-weight: 600; font-size: var(--text-body); }
-.fx-account-email { color: var(--text-muted); font-size: var(--text-caption); }
-.fx-chevron { color: var(--text-muted); }
+.fx-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: var(--text-body); }
 
 .fx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 

@@ -2,7 +2,7 @@
 
 .fx-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); }
 
-.fx-page-back { margin-right: auto; }
+.fx-page-title { margin-right: auto; }
 .fx-home-heading { display: flex; align-items: center; gap: var(--space-3); }
 
 .fx-home { --thumb-height: var(--home-thumb-height); }
@@ -38,3 +38,4 @@ button.fx-home-type:hover { border-color: var(--accent); background: var(--surfa
 .fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }
 .fx-home .fx-card { border-radius: var(--card-radius); }
 .fx-home .fx-card-info { min-height: 0; }
+.fx-home-starters .fx-tpl { border-radius: var(--card-radius); }

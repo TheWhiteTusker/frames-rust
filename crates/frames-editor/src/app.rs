@@ -2,7 +2,7 @@ use crate::{
     brands::BrandPage,
     brands_tab::BrandsTab,
     editor::{EditPage, EditTemplatePage, SlidesPage},
-    home::{HomePage, TypePage},
+    home::{DashboardPage, TemplatesPage, TypePage, YoursPage},
     library::MediaPage,
     pages::{NotFound, OldCompanyAddress},
     shell::Shell,
@@ -21,11 +21,13 @@ pub fn FramesRoutes() -> impl IntoView {
     view! {
         <Routes fallback=NotFound>
             <Route path=path!("/") view=|| view! { <Redirect path="/frames" /> } />
-            <Route path=path!("/frames") view=HomePage />
-            <Route path=path!("/frames/templates") view=|| view! { <Redirect path="/frames" /> } />
+            <Route path=path!("/frames") view=DashboardPage />
+            <Route path=path!("/frames/templates") view=TemplatesPage />
+            <Route path=path!("/frames/yours") view=YoursPage />
+            <Route path=path!("/frames/settings") view=BrandsTab />
             <Route path=path!("/frames/templates/:type") view=TypePage />
             <Route path=path!("/frames/templates/:id/edit") view=EditTemplatePage />
-            <Route path=path!("/frames/brands") view=BrandsTab />
+            <Route path=path!("/frames/brands") view=|| view! { <Redirect path="/frames/settings" /> } />
             <Route path=path!("/frames/brands/:id") view=BrandPage />
             <Route path=path!("/frames/media") view=MediaPage />
             <Route path=path!("/new") view=WizardPage />
@@ -34,9 +36,9 @@ pub fn FramesRoutes() -> impl IntoView {
             <Route path=path!("/slides/:slug") view=SlidesPage />
             // Earlier addresses.
             <Route path=path!("/c/:company/*any") view=OldCompanyAddress />
-            <Route path=path!("/companies") view=|| view! { <Redirect path="/frames/brands" /> } />
-            <Route path=path!("/brands") view=|| view! { <Redirect path="/frames/brands" /> } />
-            <Route path=path!("/templates") view=|| view! { <Redirect path="/frames" /> } />
+            <Route path=path!("/companies") view=|| view! { <Redirect path="/frames/settings" /> } />
+            <Route path=path!("/brands") view=|| view! { <Redirect path="/frames/settings" /> } />
+            <Route path=path!("/templates") view=|| view! { <Redirect path="/frames/templates" /> } />
             <Route path=path!("/media") view=|| view! { <Redirect path="/frames/media" /> } />
         </Routes>
     }

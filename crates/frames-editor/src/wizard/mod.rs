@@ -53,6 +53,21 @@ pub fn WizardPage() -> impl IntoView {
     let wanted_brand = query
         .with_untracked(|q| q.get("brand"))
         .and_then(|b| b.parse::<uuid::Uuid>().ok());
+    // The Dashboard hands over a template: its layout and the template itself start chosen.
+    if let Some(id) = query
+        .with_untracked(|q| q.get("template"))
+        .and_then(|t| t.parse::<uuid::Uuid>().ok())
+    {
+        // Set now, so the first list of templates already includes a saved one.
+        w.brand.set(wanted_brand);
+        spawn_local(async move {
+            if let Ok(item) = api::template(id).await {
+                w.show.set(item.show_kind());
+                w.template.set(Some(id));
+                w.main_type.set(crate::templates::main_of(&item));
+            }
+        });
+    }
     if let Some((width, height)) = query
         .with_untracked(|q| q.get("size"))
         .and_then(|s| {
