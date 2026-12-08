@@ -1,6 +1,6 @@
-//! The Templates page (and the Dashboard's "Start from a template"): a card for each type of template (DIY templates are shown
-//! themselves), with the choices of what to preview them in. Each card opens its type's own page,
-//! which is the same section showing that type's templates.
+//! The Templates page (and the Dashboard's "Start from a template"): a heading for each type with
+//! its templates in one line under it, and the choices of what to preview them in. A type's own
+//! page is the same section showing only that type.
 
 use super::use_set_query;
 use crate::{
@@ -8,8 +8,8 @@ use crate::{
     dialogs::Modal,
     pickers::BrandOptions,
     templates::{
-        own_themes, parse_size, Looks, PreviewModal, RenameTemplate, TemplateGrid, TemplateThumb,
-        TplAction, UseDialog,
+        own_themes, parse_size, Looks, PreviewModal, RenameTemplate, TemplateGrid, TplAction,
+        UseDialog,
     },
     wizard::presets::PRESETS,
 };
@@ -64,42 +64,6 @@ fn category(item: &TemplateItem) -> Option<usize> {
             ShowKind::Feedback => 4,
         }),
         _ => None,
-    }
-}
-
-/// The template pictured on a type's card (a built-in with something in it, if there is one), and
-/// how many templates the type has. None when it has none.
-fn cover(list: &[TemplateItem], at: usize) -> Option<(TemplateItem, usize)> {
-    let of_type = || list.iter().filter(|t| category(t) == Some(at));
-    let shown = of_type()
-        .find(|t| t.builtin && !t.plain)
-        .or_else(|| of_type().next())?;
-    Some((shown.clone(), of_type().count()))
-}
-
-/// One type of template.
-#[component]
-fn TemplateCard(
-    label: &'static str,
-    count: usize,
-    item: TemplateItem,
-    looks: Signal<Looks>,
-    size: Signal<(u32, u32)>,
-    on_open: Callback<()>,
-) -> impl IntoView {
-    let templates = format!("{count} template{}", if count == 1 { "" } else { "s" });
-    view! {
-        <button type="button" class="fx-home-type" on:click=move |_| on_open.run(())>
-            <span class="fx-home-type-thumb" aria-hidden="true">
-                {move || {
-                    view! {
-                        <TemplateThumb item=item.clone() theme=looks.with(|l| l.of(&item)) size=size.get() />
-                    }
-                }}
-            </span>
-            <span class="fx-home-type-name">{label}</span>
-            <span class="fx-home-type-count">{templates}</span>
-        </button>
     }
 }
 
@@ -272,7 +236,8 @@ pub fn TemplatesSection(
     let ordered = Signal::derive(move || match templates.get() {
         // Your own come first, as the server orders them: the last used one leading.
         Some(Ok(mut list)) => {
-            list.sort_by_key(|t| t.builtin);
+            // Together by type, so Previous and Next in the preview follow the page.
+            list.sort_by_key(|t| (category(t), t.builtin));
             list.retain(|t| only.is_none_or(|at| category(t) == Some(at)));
             list
         }
@@ -289,15 +254,6 @@ pub fn TemplatesSection(
         } else {
             format!("{path}?{query}")
         }
-    };
-    let open_type = {
-        let navigate = use_navigate();
-        Callback::new(move |at: usize| {
-            navigate(
-                &with_choices(format!("/frames/templates/{}", SLUGS[at])),
-                NavigateOptions::default(),
-            )
-        })
     };
     let on_action = Callback::new(move |(action, t): (TplAction, TemplateItem)| match action {
         TplAction::Preview => {
@@ -363,7 +319,7 @@ pub fn TemplatesSection(
                 .into_any()
                 } else {
                     view! {
-                        <div class="fx-home-diy">
+                        <div class="fx-home-line">
                             <SmallPictures>
                                 <TemplateGrid items=ordered looks size=size_sig brands on_action />
                             </SmallPictures>
@@ -372,30 +328,32 @@ pub fn TemplatesSection(
                     .into_any()
                 }
             }
-            Some(Ok(_)) => view! {
-                <div class="fx-home-row">
-                    <SmallPictures>
-                        {CATEGORIES
-                            .into_iter()
-                            .enumerate()
-                            .filter_map(|(at, label)| {
-                                let (item, count) = ordered.with(|l| cover(l, at))?;
-                                Some(view! {
-                                    <TemplateCard
-                                        label
-                                        count
-                                        item
-                                        looks
-                                        size=size_sig
-                                        on_open=Callback::new(move |()| open_type.run(at))
-                                    />
-                                })
-                            })
-                            .collect_view()}
-                    </SmallPictures>
-                </div>
-            }
-            .into_any(),
+            Some(Ok(_)) => CATEGORIES
+                .into_iter()
+                .enumerate()
+                .filter(|(at, _)| ordered.with(|l| l.iter().any(|t| category(t) == Some(*at))))
+                .map(|(at, label)| {
+                    let items = Signal::derive(move || {
+                        ordered.with(|l| {
+                            l.iter()
+                                .filter(|t| category(t) == Some(at))
+                                .cloned()
+                                .collect::<Vec<_>>()
+                        })
+                    });
+                    view! {
+                        <div class="fx-home-group" role="group" aria-label=label>
+                            <h2 class="fx-home-subtitle">{label}</h2>
+                            <div class="fx-home-line">
+                                <SmallPictures>
+                                    <TemplateGrid items looks size=size_sig brands on_action />
+                                </SmallPictures>
+                            </div>
+                        </div>
+                    }
+                })
+                .collect_view()
+                .into_any(),
         }
     };
 
@@ -631,9 +589,7 @@ mod tests {
             item("Road", "timeline", "products", true, false),
             item("Guests", "showcase", "welcome", true, false),
         ];
-        let (shown, count) = cover(&list, 1).unwrap();
-        assert_eq!((shown.name.as_str(), count), ("Road", 3));
-        assert_eq!(cover(&list, 0).unwrap().1, 1);
-        assert!(cover(&list, 4).is_none());
+        let types: Vec<_> = list.iter().map(category).collect();
+        assert_eq!(types, [Some(1), Some(1), Some(1), Some(0)]);
     }
 }

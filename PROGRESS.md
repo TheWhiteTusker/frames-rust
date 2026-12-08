@@ -698,3 +698,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** corrected: the wizard keeps the left menu and breadcrumb; only its width limit is gone. Editor tests, fmt,
   clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** Templates page: a heading per type with its templates in one sideways-scrolling row (replaces the five type
+  cards; a card opens the preview). Type pages remain but nothing links to them. 30 editor tests, fmt, clippy (native, wasm)
+  pass; editor built. Not seen on screen.
