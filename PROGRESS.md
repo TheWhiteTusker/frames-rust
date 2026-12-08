@@ -721,3 +721,6 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-08:** brand logo at bottom left on every screen of templates and frames (was top right; welcome screens too, except the
   "Together" design, where it stays paired with the client logo). Render tests, fmt, clippy pass; both web apps built. Not seen on screen.
 - **2026-12-08:** Dashboard "Recent frames" shows one line only (as many as fit). Editor tests, fmt, clippy pass; editor built. Not seen on screen.
+- **2026-12-08:** slide editor: the frame name in the header can be typed over; "Frame" in the menu bar opens one right panel (brand and
+  logos, settings, duplicate/template/delete) instead of a menu; logos drag from it onto the slide. Editor tests, fmt, clippy
+  (native, wasm) pass; editor built. Not seen on screen.

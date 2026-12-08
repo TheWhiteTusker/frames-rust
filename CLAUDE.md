@@ -116,9 +116,10 @@ architecture doc for the design.
 - Heading and subtitle are anchored to a top corner, the logo to the bottom left; blocks arrange themselves; warn when
   free-placed elements may need fixing after a size change.
 - Header: back, name, undo, redo, save status, ⋯, Preview, Push to screen. Menu bar: Frame, Edit,
-  Insert, Slide, Arrange. Toolbar by selection (looks), ending with Link. Left: slide list only.
+  Insert, Slide, Arrange ("Frame" opens
+  the frame panel at the right: brand, settings, frame actions). Toolbar by selection (looks), ending with Link. Left: slide list only.
   No floating bar: actions are in menus, right-click and shortcuts.
-- Right panel hidden except: media slider, map, touchpoint, case study, Brand…, Settings…, media library.
+- Right panel hidden except: media slider, map, touchpoint, case study, Frame, media library.
 - Filter names and colours and wall speed: the block's toolbar. Section colour mode: Brand panel.
 - Touchpoints sit on pictures, videos and maps (on a slide or in a media slider), never on text,
   shapes, lines, cards or the slide. A map can be on a slide or in a media slider.

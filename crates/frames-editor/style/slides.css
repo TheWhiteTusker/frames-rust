@@ -4,7 +4,9 @@
 .sd-header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--space-3);
   padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border)}
 .sd-header>div{display:flex;align-items:center;gap:var(--space-2);min-width:0}
-.sd-header strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-name{min-width:0;width:26rem;max-width:100%;padding:var(--space-1) var(--space-2);border:1px solid transparent;
+  border-radius:var(--radius-sm);background:none;color:inherit;font:inherit;font-weight:700;text-overflow:ellipsis}
+.sd-name:hover,.sd-name:focus{border-color:var(--border)}
 .sd-header .sd-end{justify-content:flex-end}
 .sd-header .fx-icon-btn:disabled{opacity:.35;cursor:default}
 .sd-menubar{display:flex;gap:var(--space-1);padding:var(--space-1) var(--space-3);border-bottom:1px solid var(--border)}
@@ -71,6 +73,8 @@
 .sd-filter .fx-input{width:9rem}
 .sd-ask{display:flex;justify-content:flex-end;gap:var(--space-2)}
 .sd-panel{width:300px;flex:none;overflow-y:auto;padding:var(--space-3);border-left:1px solid var(--border);box-sizing:border-box}
+.sd-frame>.sd-tool{display:flex;justify-content:space-between;margin-bottom:var(--space-2)}
+.sd-frame-actions{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2)}
 .sd-panel-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .sd-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
 .sd-item{padding:2px;border:2px solid transparent;border-radius:var(--radius-sm);background:var(--surface-raised);cursor:pointer;min-width:0}

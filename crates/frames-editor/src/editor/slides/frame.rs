@@ -24,12 +24,14 @@ pub(super) struct Meta {
     pub main_type: MainType,
 }
 
-/// The right panel opened from the Frame menu.
+/// The right panel opened by "Frame" in the menu bar.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Side {
-    Brand,
-    Settings,
+    Frame,
 }
+
+/// What a logo dragged out of the panel carries.
+pub(super) const LOGO_DRAG: &str = "application/x-frames-logo";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dialog {
@@ -155,87 +157,99 @@ pub(super) fn dialogs(state: State) -> impl IntoView {
     }
 }
 
-/// The brand's logos, colours and fonts, and how sections are coloured.
-fn brand_panel(state: State) -> impl IntoView {
-    let close = move || state.side.set(None);
+/// The brand: which one, its logos, colours and fonts, and how sections are coloured.
+fn brand_part(state: State, brand_row: impl IntoView) -> impl IntoView {
     let logos = RwSignal::new(Vec::<(String, MediaId)>::new());
-    spawn_local(async move {
-        if let Ok(all) = api::brands().await {
-            let mine = state.brand.try_get_untracked().flatten();
-            if let Some(brand) = all.into_iter().find(|b| Some(b.id) == mine) {
-                let _ = logos.try_set(brand.logos.into_iter().map(|l| (l.name, l.media)).collect());
+    Effect::new(move |_| {
+        let mine = state.brand.get();
+        spawn_local(async move {
+            if let Ok(all) = api::brands().await {
+                if let Some(brand) = all.into_iter().find(|b| Some(b.id) == mine) {
+                    let _ =
+                        logos.try_set(brand.logos.into_iter().map(|l| (l.name, l.media)).collect());
+                }
             }
-        }
+        });
     });
     let shown = move || {
         logos
             .get()
             .into_iter()
             .map(|(name, media)| {
-                let place = format!("Place {name}");
+                let place = format!("Drag {name} onto the slide, or click to place it");
                 view! {
                     <button
                         type="button"
                         class="sd-logo"
                         title=place
+                        draggable="true"
+                        on:dragstart=move |e| {
+                            if let Some(data) = e.data_transfer() {
+                                let _ = data.set_data(LOGO_DRAG, &media.to_string());
+                            }
+                        }
                         on:click=move |_| {
                             state.insert(SlideKind::Image { media: Some(media) }, 14.0, 9.0);
                         }
                     >
-                        <img src=frames_render::api_url(&format!("/media/{media}")) alt=name />
+                        <img src=frames_render::api_url(&format!("/media/{media}")) alt=name draggable="false" />
                     </button>
                 }
             })
             .collect_view()
     };
-    let (colours, fonts, now) = state.deck.with_untracked(|d| {
-        let colours = d
-            .theme
-            .inks()
-            .into_iter()
-            .map(|(_, hex)| view! { <span class="sd-swatch" style=format!("background:{hex}") title=hex.clone()></span> })
-            .collect_view();
-        let fonts = format!(
-            "Headings: {} · Text: {}",
-            d.theme.heading_font, d.theme.body_font
-        );
-        (colours, fonts, d.item_colors)
-    });
+    let colours = move || {
+        state.deck.with(|d| {
+            d.theme
+                .inks()
+                .into_iter()
+                .map(|(_, hex)| view! { <span class="sd-swatch" style=format!("background:{hex}") title=hex.clone()></span> })
+                .collect_view()
+        })
+    };
+    let fonts = move || {
+        state.deck.with(|d| {
+            format!(
+                "Headings: {} · Text: {}",
+                d.theme.heading_font, d.theme.body_font
+            )
+        })
+    };
+    let now = state.deck.with_untracked(|d| d.item_colors);
     view! {
-        <aside class="sd-panel" aria-label="Brand">
-            {heading("Brand", close)}
-            <h3 class="fx-props-sub">"Logos"</h3>
-            <div class="sd-logos">{shown}</div>
-            <h3 class="fx-props-sub">"Colours"</h3>
-            <div class="sd-colours">{colours}</div>
-            <h3 class="fx-props-sub">"Fonts"</h3>
-            <p class="fx-hint">{fonts}</p>
-            <h3 class="fx-props-sub">"Section colours"</h3>
-            {choice(
-                "",
-                vec![
-                    (ItemColors::Single, "Single colour"),
-                    (ItemColors::Palette, "Brand palette"),
-                    (ItemColors::Tints, "Accent tints"),
-                    (ItemColors::Accent, "Accent"),
-                ],
-                now,
-                move |v| {
-                    state
-                        .change(|d, at| {
-                            d.item_colors = v;
-                            at
-                        })
-                },
-            )}
-        </aside>
+        <h3 class="fx-props-sub">"Brand"</h3>
+        {brand_row}
+        <h3 class="fx-props-sub">"Logos"</h3>
+        <div class="sd-logos">{shown}</div>
+        <h3 class="fx-props-sub">"Colours"</h3>
+        <div class="sd-colours">{colours}</div>
+        <h3 class="fx-props-sub">"Fonts"</h3>
+        <p class="fx-hint">{fonts}</p>
+        <h3 class="fx-props-sub">"Section colours"</h3>
+        {choice(
+            "",
+            vec![
+                (ItemColors::Single, "Single colour"),
+                (ItemColors::Palette, "Brand palette"),
+                (ItemColors::Tints, "Accent tints"),
+                (ItemColors::Accent, "Accent"),
+            ],
+            now,
+            move |v| {
+                state
+                    .change(|d, at| {
+                        d.item_colors = v;
+                        at
+                    })
+            },
+        )}
     }
 }
 
 const SIZES: [(u32, u32); 4] = [(1920, 1080), (1080, 1920), (3840, 2160), (2160, 3840)];
 
-/// Size, brand, the wait before starting over, and the welcome loop.
-fn settings_panel(state: State) -> impl IntoView {
+/// Everything about the frame: its brand first, then its settings and what can be done with it.
+fn frame_panel(state: State) -> impl IntoView {
     let close = move || state.side.set(None);
     let brands = RwSignal::new(Vec::<(Uuid, String)>::new());
     spawn_local(async move {
@@ -337,8 +351,10 @@ fn settings_panel(state: State) -> impl IntoView {
         (300, "5 minutes"),
     ];
     view! {
-        <aside class="sd-panel" aria-label="Settings">
-            {heading("Settings", close)}
+        <aside class="sd-panel sd-frame" aria-label="Frame">
+            {heading("Frame", close)}
+            {brand_part(state, brand_row)}
+            <h3 class="fx-props-sub">"Settings"</h3>
             <label class="sd-tool">
                 "Screen size"
                 <select
@@ -368,7 +384,6 @@ fn settings_panel(state: State) -> impl IntoView {
                     {rows}
                 </select>
             </label>
-            {brand_row}
             {choice("Start over after", waits, idle, move |v| {
                 state
                     .change(|d, at| {
@@ -384,14 +399,21 @@ fn settings_panel(state: State) -> impl IntoView {
                     });
                 state.side.set(None);
             }))}
+            <h3 class="fx-props-sub">"This frame"</h3>
+            <div class="sd-frame-actions">
+                <ui::Button small=true on:click=move |_| duplicate(state)>"Duplicate frame"</ui::Button>
+                <ui::Button small=true on:click=move |_| state.showing.set(Some(Dialog::Template))>
+                    "Save as template"
+                </ui::Button>
+                <ui::Button small=true on:click=move |_| delete(state)>"Delete frame"</ui::Button>
+            </div>
         </aside>
     }
 }
 
 pub(super) fn side_panel(state: State, side: Side) -> AnyView {
     match side {
-        Side::Brand => brand_panel(state).into_any(),
-        Side::Settings => settings_panel(state).into_any(),
+        Side::Frame => frame_panel(state).into_any(),
     }
 }
 
@@ -456,6 +478,43 @@ pub(super) fn table_typing(state: State, table: &Table) -> impl IntoView {
         <div class="sd-table-typing" style=grid on:pointerdown=|e| e.stop_propagation()>
             {cells}
         </div>
+    }
+}
+
+/// The frame's name in the header, to be typed over. An emptied box keeps the old name.
+pub(super) fn name_box(state: State) -> impl IntoView {
+    let node = NodeRef::<leptos::html::Input>::new();
+    view! {
+        <input
+            node_ref=node
+            type="text"
+            class="sd-name"
+            aria-label="Frame name"
+            title="Rename"
+            maxlength="120"
+            prop:value=state.name.get_value()
+            on:input=move |e| {
+                let typed = event_target_value(&e);
+                state::queue_name(&url(state), &typed);
+                if !typed.trim().is_empty() {
+                    state.name.set_value(typed.trim().to_string());
+                    state.keep_here();
+                }
+            }
+            on:change=move |_| state::send_name(&url(state))
+            on:blur=move |_| {
+                if let Some(input) = node.get() {
+                    input.set_value(&state.name.get_value());
+                }
+            }
+            on:keydown=move |e| {
+                if matches!(e.key().as_str(), "Enter" | "Escape") {
+                    if let Some(input) = node.get() {
+                        let _ = input.blur();
+                    }
+                }
+            }
+        />
     }
 }
 

@@ -354,12 +354,40 @@ impl State {
 
     /// A new element in the middle of the slide, selected.
     fn insert(self, kind: SlideKind, w: f32, h: f32) {
+        self.insert_at(kind, [(100.0 - w) / 2.0, (100.0 - h) / 2.0, w, h]);
+    }
+
+    /// A logo dragged from the panel, centred where it is let go.
+    fn drop_logo(self, e: &web_sys::DragEvent) {
+        let Some(media) = e
+            .data_transfer()
+            .and_then(|d| d.get_data(frame::LOGO_DRAG).ok())
+            .and_then(|id| id.parse::<Uuid>().ok())
+        else {
+            return;
+        };
+        e.prevent_default();
+        let Some(slide) = document()
+            .query_selector(".sd-canvas .sd-over")
+            .ok()
+            .flatten()
+        else {
+            return;
+        };
+        let r = slide.get_bounding_client_rect();
+        let (w, h) = (14.0, 9.0);
+        let along = |at: i32, from: f64, length: f64, size: f32| {
+            let middle = (f64::from(at) - from) / length.max(1.0) * 100.0;
+            (middle as f32 - size / 2.0).clamp(0.0, 100.0 - size)
+        };
+        let x = along(e.client_x(), r.left(), r.width(), w);
+        let y = along(e.client_y(), r.top(), r.height(), h);
+        self.insert_at(SlideKind::Image { media: Some(media) }, [x, y, w, h]);
+    }
+
+    fn insert_at(self, kind: SlideKind, bounds: [f32; 4]) {
         self.finish_typing();
-        let element = SlideElement::new(
-            Uuid::new_v4(),
-            [(100.0 - w) / 2.0, (100.0 - h) / 2.0, w, h],
-            kind,
-        );
+        let element = SlideElement::new(Uuid::new_v4(), bounds, kind);
         let id = element.id;
         let mut put = id;
         self.on_slide(|s| put = s.paste(&[element]).first().copied().unwrap_or(id));
@@ -731,23 +759,6 @@ fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> 
         .with_untracked(|d| d.can_delete(state.at.get_untracked()))
         .then(|| Callback::new(move |()| state.delete()));
     match menu {
-        "Frame" => {
-            let side = move |to: frame::Side| {
-                state.sel.set(Vec::new());
-                state.picking.set(None);
-                state.side.set(Some(to));
-            };
-            view! {
-                {act(open, "Brand…", true, move || side(frame::Side::Brand))}
-                {act(open, "Settings…", true, move || side(frame::Side::Settings))}
-                {act(open, "Duplicate frame", true, move || frame::duplicate(state))}
-                {act(open, "Save as template", true, move || {
-                    state.showing.set(Some(frame::Dialog::Template))
-                })}
-                {act(open, "Delete frame", true, move || frame::delete(state))}
-            }
-            .into_any()
-        }
         "Edit" => view! {
             {row(open, "Undo (Ctrl+Z)", on(State::undo))}
             {row(open, "Redo (Ctrl+Y)", on(State::redo))}
@@ -882,6 +893,10 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         side: RwSignal::new(None),
         showing: RwSignal::new(None),
     };
+    let frame_url = super::state::doc_url(false, meta.id);
+    super::state::follow_name(&frame_url, state.error);
+    // A name still waiting to be saved goes when the editor closes.
+    on_cleanup(move || super::state::leave_doc(&frame_url));
     // Opening a frame saves nothing.
     state.keep_here();
     super::state::follow(
@@ -1072,7 +1087,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             }}
         }
     };
-    let bar = ["Frame", "Edit", "Insert", "Slide", "Arrange"]
+    let menus = ["Edit", "Insert", "Slide", "Arrange"]
         .into_iter()
         .map(|id| {
             let rows = Callback::new(move |()| menu_rows(state, menu, id).into_any());
@@ -1093,6 +1108,23 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             }
         })
         .collect_view();
+    // "Frame" has no menu: it opens the frame's panel at the side.
+    let frame_button = view! {
+        <button
+            type="button"
+            class="fx-btn fx-btn-sm sd-menu"
+            on:click=move |_| {
+                menu.set(None);
+                state.finish_typing();
+                state.sel.set(Vec::new());
+                state.card.set(None);
+                state.picking.set(None);
+                state.side.set(Some(frame::Side::Frame));
+            }
+        >
+            "Frame"
+        </button>
+    };
     let more_rows = Callback::new(move |()| {
         let reset = Callback::new(move |()| frame::start_again(state, again));
         row(menu, "Start again from the original", Some(reset)).into_any()
@@ -1310,7 +1342,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     <a class="fx-icon-btn" href="/frames#fx-home-frames" title="Back to your frames" aria-label="Back to your frames">
                         <Icon name="back" />
                     </a>
-                    <strong>{name}</strong>
+                    {frame::name_box(state)}
                     {history("Undo (Ctrl+Z)", "undo", state.undo, State::undo)}
                     {history("Redo (Ctrl+Y)", "redo", state.redo, State::redo)}
                 </div>
@@ -1334,7 +1366,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     {frame::open_button(state)}
                 </div>
             </header>
-            <nav class="sd-menubar" aria-label="Menus">{bar}</nav>
+            <nav class="sd-menubar" aria-label="Menus">{frame_button}{menus}</nav>
             <div class="sd-tools" role="toolbar" aria-label="Looks">{tools::toolbar(state)}</div>
             <div class="sd-body">
                 <aside class="sd-list" class:narrow=move || narrow.get() aria-label="Slides">
@@ -1358,6 +1390,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                 <main class="sd-canvas">
                     <div
                         class="sd-stage"
+                        on:dragover=move |e| e.prevent_default()
+                        on:drop=move |e| state.drop_logo(&e)
                         on:pointerdown=move |_| {
                             state.finish_typing();
                             state.sel.set(Vec::new());
