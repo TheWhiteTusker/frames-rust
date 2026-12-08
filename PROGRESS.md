@@ -696,3 +696,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   collapse button removed. Wizard takes `?template=`. 30 editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** the new-frame wizard (`/new`) fills the window: no left menu or breadcrumb, no width limit. Editor tests, fmt,
   clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** corrected: the wizard keeps the left menu and breadcrumb; only its width limit is gone. Editor tests, fmt,
+  clippy (native, wasm) pass; editor built. Not seen on screen.
