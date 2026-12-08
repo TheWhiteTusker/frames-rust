@@ -282,8 +282,20 @@ pub(crate) fn parse_size(s: &str) -> Option<(u32, u32)> {
     Some((a.parse().ok()?, b.parse().ok()?))
 }
 
+/// The wizard with a template chosen, in the brand and size given.
+pub(crate) fn wizard_url(id: Uuid, brand: Option<Uuid>, size: Option<(u32, u32)>) -> String {
+    let mut url = format!("/new?type=interactive&template={id}");
+    if let Some(brand) = brand {
+        url.push_str(&format!("&brand={brand}"));
+    }
+    if let Some((width, height)) = size {
+        url.push_str(&format!("&size={width}x{height}"));
+    }
+    url
+}
+
 /// Hands a template, as it is drawn here, to the player. False if it can't be played.
-fn leave_draft(item: &TemplateItem, theme: Theme, size: (u32, u32)) -> bool {
+fn leave_draft(item: &TemplateItem, theme: Theme, brand: Option<Uuid>, size: (u32, u32)) -> bool {
     let Some(main) = main_of(item).filter(|_| item.kind != "design") else {
         return false;
     };
@@ -291,7 +303,13 @@ fn leave_draft(item: &TemplateItem, theme: Theme, size: (u32, u32)) -> bool {
     // Looked through by hand: no auto-play and no welcome loop.
     frame.interaction = Interaction::Touch;
     frame.idle.off = true;
-    let body = serde_json::json!({ "name": item.name, "kind": "interactive", "content": frame });
+    // "use_url" is where the preview tab's "Use template" button goes.
+    let body = serde_json::json!({
+        "name": item.name,
+        "kind": "interactive",
+        "content": frame,
+        "use_url": wizard_url(item.id, brand, Some(size)),
+    });
     web_sys::window()
         .and_then(|w| w.session_storage().ok().flatten())
         .is_some_and(|s| s.set_item("frames-draft", &body.to_string()).is_ok())
@@ -300,8 +318,13 @@ fn leave_draft(item: &TemplateItem, theme: Theme, size: (u32, u32)) -> bool {
 /// Opens a template, running, in a new tab: the only preview of a template. Call it from the click
 /// itself, or the browser blocks the tab. Nothing is saved: the new tab takes a copy of the draft
 /// left here.
-pub(crate) fn open_preview_window(item: &TemplateItem, theme: Theme, size: (u32, u32)) {
-    if !leave_draft(item, theme, size) {
+pub(crate) fn open_preview_window(
+    item: &TemplateItem,
+    theme: Theme,
+    brand: Option<Uuid>,
+    size: (u32, u32),
+) {
+    if !leave_draft(item, theme, brand, size) {
         return;
     }
     let Some(window) = web_sys::window() else {

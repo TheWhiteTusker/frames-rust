@@ -289,7 +289,7 @@ pub fn TemplateStep(w: Wizard) -> impl IntoView {
                     selected=w.template
                     on_select=Callback::new(move |id| w.template.set(Some(id)))
                     on_preview=Callback::new(move |t| {
-                        open_preview_window(&t, untrack(|| w.theme()), w.size.get_untracked())
+                        open_preview_window(&t, untrack(|| w.theme()), w.brand.get_untracked(), w.size.get_untracked())
                     })
                 />
             }

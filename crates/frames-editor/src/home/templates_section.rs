@@ -8,7 +8,8 @@ use crate::{
     dialogs::Modal,
     pickers::BrandOptions,
     templates::{
-        open_preview_window, own_themes, parse_size, Looks, RenameTemplate, TemplateGrid, TplAction,
+        open_preview_window, own_themes, parse_size, wizard_url, Looks, RenameTemplate,
+        TemplateGrid, TplAction,
     },
     wizard::presets::PRESETS,
 };
@@ -177,7 +178,7 @@ pub fn StarterTemplates(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView
     });
     let on_preview = Callback::new(move |t: TemplateItem| {
         let theme = looks.with_untracked(|l| l.of(&t));
-        open_preview_window(&t, theme, size.get_untracked());
+        open_preview_window(&t, theme, t.brand_id, size.get_untracked());
     });
     view! {
         <section class="fx-home-section fx-home-starters" aria-label="Start from a template">
@@ -194,18 +195,6 @@ pub fn StarterTemplates(groups: RwSignal<Vec<api::BrandGroup>>) -> impl IntoView
             </SmallPictures>
         </section>
     }
-}
-
-/// The wizard with a template chosen, in the brand and size given.
-fn wizard_url(id: Uuid, brand: Option<Uuid>, size: Option<(u32, u32)>) -> String {
-    let mut url = format!("/new?type=interactive&template={id}");
-    if let Some(brand) = brand {
-        url.push_str(&format!("&brand={brand}"));
-    }
-    if let Some((width, height)) = size {
-        url.push_str(&format!("&size={width}x{height}"));
-    }
-    url
 }
 
 enum Dialog {
@@ -346,7 +335,8 @@ pub fn TemplatesSection(
         }
         TplAction::Preview => {
             let theme = looks.with_untracked(|l| l.of(&t));
-            open_preview_window(&t, theme, size.get_untracked());
+            let picked = brand.get_untracked().filter(|_| t.builtin).or(t.brand_id);
+            open_preview_window(&t, theme, picked, size.get_untracked());
         }
         TplAction::Rename => dialog.set(Some(Dialog::Rename(t))),
         TplAction::Delete => dialog.set(Some(Dialog::Delete(t))),

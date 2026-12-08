@@ -10,6 +10,9 @@ struct PlayResponse {
     name: String,
     kind: FrameKind,
     content: serde_json::Value,
+    /// Only in a template preview: where "Use template" goes.
+    #[serde(default)]
+    use_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -195,10 +198,29 @@ fn Message(text: String) -> impl IntoView {
     }
 }
 
+/// The one control over a template preview. Frames on screens never have it.
+#[component]
+fn UseTemplate(url: String) -> impl IntoView {
+    view! {
+        <a
+            href=url
+            style="position:fixed;top:16px;right:16px;z-index:2147483647;padding:10px 18px;                   border-radius:8px;background:#101418;color:#f4f6f8;border:1px solid #f4f6f8;                   font:600 16px system-ui,sans-serif;text-decoration:none"
+        >
+            "Use template"
+        </a>
+    }
+}
+
 #[component]
 fn App() -> impl IntoView {
     let state = RwSignal::new(Load::Loading);
-    match slug_from_url() {
+    let slug = slug_from_url();
+    let use_template = (slug.as_deref() == Some("preview"))
+        .then(draft)
+        .flatten()
+        .and_then(|d| d.use_url)
+        .map(|url| view! { <UseTemplate url /> });
+    match slug {
         Some(slug) => spawn_local(async move {
             state.set(load(&slug).await.unwrap_or_else(Load::Failed));
         }),
@@ -207,7 +229,7 @@ fn App() -> impl IntoView {
         )),
     }
 
-    move || match state.get() {
+    let screen = move || match state.get() {
         Load::Loading => view! { <Message text="Loading…".to_string() /> }.into_any(),
         Load::Failed(text) => view! { <Message text /> }.into_any(),
         Load::Design { frame, kinds } => {
@@ -221,6 +243,10 @@ fn App() -> impl IntoView {
         Load::Ready { name, frame, kinds } => {
             view! { <Player frame=*frame title=name kinds /> }.into_any()
         }
+    };
+    view! {
+        {screen}
+        {use_template}
     }
 }
 

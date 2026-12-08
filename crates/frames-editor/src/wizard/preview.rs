@@ -160,7 +160,7 @@ pub fn Preview(
                         title="Preview"
                         on:click=move |_| {
                             if let Some(t) = untrack(chosen) {
-                                open_preview_window(&t, untrack(|| w.theme()), w.size.get_untracked())
+                                open_preview_window(&t, untrack(|| w.theme()), w.brand.get_untracked(), w.size.get_untracked())
                             }
                         }
                     ></button>

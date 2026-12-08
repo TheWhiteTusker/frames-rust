@@ -716,3 +716,5 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   popup and "Use template" dialog are removed; a click on a Templates card opens the wizard with that template. 30 editor tests,
   fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
 - **2026-12-08:** template preview opens in a new browser tab, not a window. 30 editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-08:** template preview tab has a "Use template" button at top right (opens the wizard in that tab with the template, brand
+  and size). 30 editor tests, fmt, clippy (native, wasm) pass; both web apps built. Not seen on screen.
