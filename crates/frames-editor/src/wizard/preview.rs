@@ -86,7 +86,7 @@ pub fn Preview(
         let chosen = w
             .main_type
             .get()
-            .filter(|_| w.kind.get() == Some(FrameKind::Interactive))
+            .filter(|_| w.kind.get() == Some(FrameKind::Interactive) && !w.blank.get())
             .zip(w.template.get());
         let content = chosen.and_then(|(main, id)| {
             w.templates.with(|t| match t {

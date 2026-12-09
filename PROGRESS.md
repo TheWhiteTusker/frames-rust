@@ -751,3 +751,7 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   section, built like the other sections, title from the first text, Back button, one undo step), "Open linked slide" and "Remove link"
   when it already links. Ungrouping a linked group removes the link. Core, editor tests, fmt, clippy (native, wasm) pass; editor
   build run. Not seen on screen.
+- **2026-12-09:** wizard Layout step: "Smart blocks" heading over the layouts, and a new "Start from scratch" heading with "Design it
+  yourself" (one empty slide, no Template or Extras step). New `Deck::blank`; `POST /api/frames` takes `blank` (saved as `content.deck`,
+  main type stored as timeline). No migration. Core, editor tests, fmt, clippy (native, wasm) pass; API tests not run (no local
+  database). Not seen on screen; the server must be restarted (the old one ignores `blank`).

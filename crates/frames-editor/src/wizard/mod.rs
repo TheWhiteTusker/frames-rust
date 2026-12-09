@@ -139,7 +139,7 @@ pub fn WizardPage() -> impl IntoView {
     });
 
     let index = RwSignal::new(0usize);
-    let steps = Memo::new(move |_| steps_for(w.kind.get()));
+    let steps = Memo::new(move |_| steps_for(w.kind.get(), w.blank.get()));
     let current = move || {
         let list = steps.get();
         list[index.get().min(list.len() - 1)]
@@ -190,7 +190,8 @@ pub fn WizardPage() -> impl IntoView {
             "width": width,
             "height": height,
             "interaction": w.interaction.get_untracked(),
-            "template_id": w.template.get_untracked().filter(|_| interactive),
+            "template_id": w.template.get_untracked().filter(|_| interactive && !w.blank.get_untracked()),
+            "blank": interactive && w.blank.get_untracked(),
             "extras": w.extras.get_untracked(),
         });
         creating.set(true);

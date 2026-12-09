@@ -200,7 +200,11 @@ pub fn TypeStep(w: Wizard) -> impl IntoView {
 pub fn MainTypeStep(w: Wizard) -> impl IntoView {
     let pick = move |main: MainType, show: ShowKind| {
         Callback::new(move |()| {
-            if w.main_type.get_untracked() != Some(main) || w.show.get_untracked() != show {
+            if w.main_type.get_untracked() != Some(main)
+                || w.show.get_untracked() != show
+                || w.blank.get_untracked()
+            {
+                w.blank.set(false);
                 w.show.set(show);
                 w.main_type.set(Some(main));
                 w.template.set(None);
@@ -208,9 +212,17 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
         })
     };
     let chosen = move |main: MainType, show: ShowKind| {
-        move || w.main_type.get() == Some(main) && w.show.get() == show
+        move || !w.blank.get() && w.main_type.get() == Some(main) && w.show.get() == show
     };
+    // "Design it yourself" is not a smart block: it is one empty slide to build on.
+    let diy = Callback::new(move |()| {
+        w.blank.set(true);
+        w.main_type.set(Some(MainType::Timeline));
+        w.show.set(ShowKind::Products);
+        w.template.set(None);
+    });
     view! {
+        <h3 class="fx-group-title">"Smart blocks"</h3>
         <div class="fx-choice-grid fx-choice-big">
             <Choice selected=chosen(MainType::Showcase, ShowKind::Welcome) on_select=pick(MainType::Showcase, ShowKind::Welcome)>
                 <span class="fx-choice-text">
@@ -245,6 +257,16 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
                     <strong>"Feedback"</strong>
                     <span>"A moving wall of what people said."</span>
                     <small>"With a QR code to add their own."</small>
+                </span>
+            </Choice>
+        </div>
+        <h3 class="fx-group-title">"Start from scratch"</h3>
+        <div class="fx-choice-grid fx-choice-big">
+            <Choice selected=move || w.blank.get() on_select=diy>
+                <span class="fx-choice-text">
+                    <strong>"Design it yourself"</strong>
+                    <span>"One empty slide."</span>
+                    <small>"Add text, pictures and shapes, and link slides together."</small>
                 </span>
             </Choice>
         </div>
@@ -458,7 +480,7 @@ pub fn NameStep(w: Wizard) -> impl IntoView {
         if w.kind.get() == Some(FrameKind::Interactive) {
             rows.push((
                 "Layout",
-                match w.main_type.get() {
+                match w.main_type.get().filter(|_| !w.blank.get()) {
                     Some(MainType::Timeline) => "Timeline",
                     Some(MainType::Showcase) => match w.show.get() {
                         ShowKind::Products => "Product showcase",
@@ -466,6 +488,7 @@ pub fn NameStep(w: Wizard) -> impl IntoView {
                         ShowKind::Feedback => "Feedback",
                         ShowKind::Welcome => "Welcome screen",
                     },
+                    None if w.blank.get() => "Design it yourself",
                     None => "—",
                 }
                 .to_string(),

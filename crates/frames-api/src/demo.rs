@@ -47,6 +47,7 @@ pub async fn run(state: &AppState) -> Result<Option<usize>, Box<dyn Error + Send
             height: 1080,
             interaction: Interaction::Touch,
             template_id: Some(t.id),
+            blank: false,
             extras: t.content.extras,
         };
         let _created = frames::create(State(state.clone()), Json(request))

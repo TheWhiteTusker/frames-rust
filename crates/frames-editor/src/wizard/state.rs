@@ -32,7 +32,7 @@ impl Step {
 }
 
 /// Design frames skip the interactive-only steps. The type step shows only when there is a choice.
-pub fn steps_for(kind: Option<FrameKind>) -> Vec<Step> {
+pub fn steps_for(kind: Option<FrameKind>, blank: bool) -> Vec<Step> {
     let mut steps = match kind {
         Some(FrameKind::Design) => vec![Step::Screen, Step::Type, Step::Brand, Step::Name],
         _ => vec![
@@ -46,6 +46,10 @@ pub fn steps_for(kind: Option<FrameKind>) -> Vec<Step> {
         ],
     };
     steps.retain(|s| crate::pickers::SHOW_DIY || *s != Step::Type);
+    // Designed from scratch: no template to pick, nothing to add.
+    if blank && kind != Some(FrameKind::Design) {
+        steps.retain(|s| !matches!(s, Step::Template | Step::Extras));
+    }
     steps
 }
 
@@ -85,6 +89,8 @@ pub struct Wizard {
     /// Which kind of showcase, where the main type is one.
     pub show: RwSignal<ShowKind>,
     pub template: RwSignal<Option<Uuid>>,
+    /// "Design it yourself": one empty slide instead of a layout.
+    pub blank: RwSignal<bool>,
     /// `None` while loading.
     pub templates: RwSignal<Option<Result<Vec<TemplateItem>, String>>>,
     pub extras: RwSignal<Extras>,
@@ -111,6 +117,7 @@ impl Wizard {
             main_type: RwSignal::new(None),
             show: RwSignal::new(ShowKind::Products),
             template: RwSignal::new(None),
+            blank: RwSignal::new(false),
             templates: RwSignal::new(None),
             extras: RwSignal::new(Extras::default()),
             uploads: RwSignal::new(Vec::new()),
@@ -192,6 +199,10 @@ pub fn watch_templates(w: Wizard) {
     Effect::new(move |_| {
         let (kind, main, brand) = (w.kind.get(), w.main_type.get(), w.brand.get());
         let show = w.show.get();
+        if w.blank.get() {
+            w.templates.set(None);
+            return;
+        }
         let Some(main) = main.filter(|_| kind == Some(FrameKind::Interactive)) else {
             w.templates.set(None);
             return;
@@ -239,11 +250,18 @@ mod tests {
     #[test]
     fn design_frames_skip_interactive_steps() {
         let type_step = usize::from(crate::pickers::SHOW_DIY);
-        assert_eq!(steps_for(Some(FrameKind::Design)).len(), 3 + type_step);
-        assert_eq!(steps_for(Some(FrameKind::Interactive)).len(), 6 + type_step);
-        assert!(!steps_for(Some(FrameKind::Design)).contains(&Step::Template));
+        assert_eq!(
+            steps_for(Some(FrameKind::Design), false).len(),
+            3 + type_step
+        );
+        assert_eq!(
+            steps_for(Some(FrameKind::Interactive), false).len(),
+            6 + type_step
+        );
+        assert!(!steps_for(Some(FrameKind::Design), false).contains(&Step::Template));
         // Before a type is chosen the full list shows, so the progress bar doesn't jump back.
-        assert_eq!(steps_for(None).len(), 6 + type_step);
+        assert_eq!(steps_for(None, false).len(), 6 + type_step);
+        assert!(!steps_for(Some(FrameKind::Interactive), true).contains(&Step::Template));
     }
 
     #[test]

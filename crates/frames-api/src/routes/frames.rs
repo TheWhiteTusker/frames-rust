@@ -34,6 +34,9 @@ pub struct CreateFrame {
     #[serde(default)]
     pub interaction: Interaction,
     pub template_id: Option<Uuid>,
+    /// Interactive only: one empty slide, no template ("Design it yourself").
+    #[serde(default)]
+    pub blank: bool,
     /// Attachment kinds items can carry (interactive frames only).
     #[serde(default)]
     pub extras: Extras,
@@ -234,6 +237,13 @@ pub async fn create(
             frame.extras = req.extras;
             frame.theme = theme;
             frame.validate();
+            if req.blank && req.template_id.is_none() {
+                frame.deck = Some(Box::new(frames_core::Deck::blank(
+                    req.width,
+                    req.height,
+                    frame.theme.clone(),
+                )));
+            }
             (serde_json::to_value(&frame)?, Some(main_type))
         }
         FrameKind::Design => {

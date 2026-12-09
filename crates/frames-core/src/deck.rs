@@ -538,6 +538,28 @@ fn place_touches(
 }
 
 impl Deck {
+    /// One empty slide: the start of a frame designed from scratch.
+    pub fn blank(width: u32, height: u32, theme: Theme) -> Deck {
+        Deck {
+            schema_version: DECK_VERSION,
+            width,
+            height,
+            theme,
+            item_colors: ItemColors::default(),
+            welcome_off: false,
+            idle_secs: IDLE_SECS,
+            slides: vec![Slide {
+                id: Uuid::new_v4(),
+                name: "Slide 1".into(),
+                welcome_loop: false,
+                background: None,
+                transition: Default::default(),
+                elements: Vec::new(),
+            }],
+            original: Value::Null,
+        }
+    }
+
     /// The old content as a deck, with a list of what could not be carried over. `original` is the
     /// content as it was stored.
     pub fn from_frame(
