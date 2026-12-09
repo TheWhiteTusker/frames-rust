@@ -6,6 +6,22 @@ set -eu
 crate="$1"
 out="$(pwd)/$2"
 
+# On Vercel, skip the whole build when nothing the app is made from has changed since its last
+# successful build: the pages built then are kept in .vercel/cache and copied back as they are.
+# The key covers the app's crate, the crates it uses, the workspace files and this script.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+pages_cache="$root/.vercel/cache/pages-$crate"
+key="$(cd "$root" && find "crates/$crate" crates/frames-core crates/frames-render \
+  Cargo.toml Cargo.lock rust-toolchain.toml web/build.sh \
+  -type f -not -path '*/dist/*' -not -path '*/target/*' -print0 \
+  | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
+if [ -n "${VERCEL:-}" ] && [ -f "$pages_cache/$key.ok" ]; then
+  echo "$crate: no changes since the last build ($key), reusing its pages."
+  rm -rf "$out" && mkdir -p "$out" && cp -R "$pages_cache/pages/." "$out/"
+  exit 0
+fi
+echo "$crate: building ($key)."
+
 if ! command -v cargo >/dev/null 2>&1; then
   [ -f "$HOME/.cargo/env" ] || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
   . "$HOME/.cargo/env"
@@ -40,3 +56,8 @@ fi
 
 cd "$(dirname "$0")/../crates/$crate"
 trunk build --release --dist "$out"
+
+if [ -n "${VERCEL:-}" ]; then
+  rm -rf "$pages_cache" && mkdir -p "$pages_cache/pages"
+  cp -R "$out/." "$pages_cache/pages/" && touch "$pages_cache/$key.ok"
+fi
