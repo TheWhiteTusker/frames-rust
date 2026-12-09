@@ -1,7 +1,7 @@
 //! Case studies (a wheel of cards and what each one says) and the feedback wall.
 
 use crate::{
-    edit::{edit_ctx, style_of, styled_text, EditText, Field, NodePath, ScreenText},
+    edit::{edit_ctx, EditText, Field, NodePath, ScreenText},
     items::Item,
     layer::FrameLook,
     mapview::{MapFull, MapPicture},
@@ -423,7 +423,7 @@ fn who(item: &Item, typing: bool, first: bool) -> AnyView {
         } else if value.trim().is_empty() {
             ().into_any()
         } else {
-            let words = styled_text(style_of(path), value.to_string());
+            let words = crate::edit::field_words(path, value.to_string());
             let part = crate::edit::part_of(path).filter(|_| first);
             view! { <div class=class data-part=part>{words}</div> }.into_any()
         }
@@ -447,7 +447,7 @@ fn said_words(item: &Item, typing: bool, first: bool) -> AnyView {
     if typing {
         view! { <EditText path value placeholder="Add feedback" class="fb-words" /> }.into_any()
     } else {
-        let words = styled_text(style_of(path), value);
+        let words = crate::edit::field_words(path, value);
         let part = crate::edit::part_of(path).filter(|_| first);
         view! { <span class="fb-words" data-part=part>{words}</span> }.into_any()
     }

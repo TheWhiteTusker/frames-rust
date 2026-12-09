@@ -3,7 +3,10 @@
 //! old model; the content it was made from stays inside it (`original`), so nothing is lost.
 //! Positions and sizes are percentages (0 to 100) of the screen.
 
-use crate::{contrast_text, FeedbackWall, MapView, Table, TextSize, Transition, Welcome};
+use crate::{
+    contrast_text, CardRuns, FeedbackWall, FontRole, MapView, Paragraph, RoleStyles, Table,
+    TextSize, Transition, Welcome,
+};
 use crate::{
     Attachment, Detail, Filter, FilterId, Ink, InteractiveFrame, ItemColors, LayerItem, LayerKind,
     LayerShape, MainView, Marker, MediaId, MediaRef, PictureFocus, ShowKind, ShowcaseStyle,
@@ -76,6 +79,50 @@ pub enum Link {
     Back,
 }
 
+/// The corners of a regular polygon with `sides` sides, as a CSS `polygon()` list in percent of
+/// its box, one corner at the top.
+pub fn polygon_points(sides: u8) -> String {
+    let n = f64::from(sides.clamp(3, 24));
+    (0..sides.clamp(3, 24))
+        .map(|i| {
+            let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * f64::from(i) / n;
+            format!(
+                "{:.2}% {:.2}%",
+                50.0 + 50.0 * a.cos(),
+                50.0 + 50.0 * a.sin()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+#[cfg(test)]
+mod polygon_tests {
+    use super::*;
+
+    #[test]
+    fn a_triangle_has_its_corner_on_top() {
+        let p = polygon_points(3);
+        assert_eq!(p.split(',').count(), 3);
+        assert!(p.starts_with("50.00% 0.00%"));
+    }
+
+    #[test]
+    fn sides_are_kept_in_range_and_old_shapes_have_none() {
+        assert_eq!(polygon_points(1).split(',').count(), 3);
+        assert_eq!(polygon_points(200).split(',').count(), 24);
+        let e: SlideElement = serde_json::from_str(
+            r#"{"id":"00000000-0000-0000-0000-000000000001","x":0,"y":0,"w":1,"h":1,"kind":{"kind":"shape"}}"#,
+        )
+        .unwrap();
+        assert_eq!(e.sides, 0);
+    }
+}
+
+fn is_zero_u8(n: &u8) -> bool {
+    *n == 0
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SlideElement {
     pub id: Uuid,
@@ -98,12 +145,21 @@ pub struct SlideElement {
     pub border_ink: Ink,
     #[serde(default)]
     pub radius: Option<u16>,
+    /// A shape with only its border (and no fill).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_fill: bool,
+    /// How a picture's edges are rounded (the picture is still shown whole).
+    #[serde(default, skip_serializing_if = "PictureCorners::is_square")]
+    pub corners: PictureCorners,
     #[serde(default)]
     pub weight: u8,
     #[serde(default)]
     pub dashed: bool,
     #[serde(default)]
     pub arrows: u8,
+    /// A shape drawn as a regular polygon with this many sides (3 or more); 0 is the plain shape.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub sides: u8,
     #[serde(default)]
     pub locked: bool,
     /// Set when its picture is a map.
@@ -115,6 +171,25 @@ pub struct SlideElement {
     /// Elements with the same group are selected and moved together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Uuid>,
+    /// Set on every item of a group that is a named section (the group's name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+}
+
+/// The corners of a picture: square (as it always was), rounded, or the brand's roundness.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureCorners {
+    #[default]
+    Square,
+    Rounded,
+    Brand,
+}
+
+impl PictureCorners {
+    pub fn is_square(&self) -> bool {
+        *self == PictureCorners::Square
+    }
 }
 
 /// What a piece of text is for; it sets its usual size.
@@ -151,6 +226,10 @@ pub struct ButtonLook {
     pub fill: Ink,
     pub shape: ButtonShape,
     pub size: TextSize,
+    /// The words' own style: a size in pixels, bold, italic and underline. Colour, alignment and
+    /// lists are not used on a button.
+    #[serde(skip_serializing_if = "TextStyle::is_plain")]
+    pub text: TextStyle,
 }
 
 /// A button's colours on a slide.
@@ -200,6 +279,14 @@ pub enum SlideKind {
         style: TextStyle,
         #[serde(default)]
         role: TextRole,
+        /// Paragraphs with styles inside them. Empty: the plain `text`, a paragraph per line.
+        /// When set, `text` is kept as the same words without the styles.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rich: Vec<Paragraph>,
+        /// Width stays as set and the words wrap; the height grows if they need room. Text boxes
+        /// made before this are drawn only as big as their words.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fixed: bool,
     },
     Image {
         #[serde(default)]
@@ -246,6 +333,16 @@ pub struct SliderItem {
     /// Touchpoints on this picture; their `x` and `y` are on the picture.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<LayerItem>,
+    /// Rounded edges, in pixels at 1080 high; 0 is square (as it always was).
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub radius: u16,
+    /// Percent see-through, 0 to 100.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub transparency: u8,
+}
+
+fn is_zero_u16(n: &u16) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -279,6 +376,10 @@ pub struct SmartBlock {
     pub wheel_right: bool,
     #[serde(default)]
     pub flat_wheel: bool,
+    /// Styles of a kind of text on every card of this block (all the titles), by field name. A
+    /// card's own `styles` come over them. Empty: the template's look.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub role_styles: RoleStyles,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -295,6 +396,12 @@ pub struct Card {
     pub cover: Option<MediaId>,
     #[serde(default)]
     pub rotate: u16,
+    /// The picture's rounded edges, in pixels at 1080 high; 0 is square.
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub radius: u16,
+    /// The picture's percent see-through, 0 to 100.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub transparency: u8,
     #[serde(default)]
     pub focus: PictureFocus,
     #[serde(default)]
@@ -305,6 +412,9 @@ pub struct Card {
     pub filters: Vec<FilterId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, TextStyle>,
+    /// Words of this card styled inside (one bold word), by field name. Empty: drawn plain.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub runs: CardRuns,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
     /// Strips and Folders open in place: what they open to stays on the card.
@@ -333,13 +443,17 @@ impl SlideElement {
             border: 0,
             border_ink: Ink::default(),
             radius: None,
+            no_fill: false,
+            corners: PictureCorners::Square,
             weight: 0,
             dashed: false,
             arrows: 0,
+            sides: 0,
             locked: false,
             map: None,
             touches: Vec::new(),
             group: None,
+            section: None,
         }
     }
 
@@ -364,6 +478,8 @@ impl SlideElement {
                     ..*style
                 },
                 role: TextRole::Plain,
+                rich: Vec::new(),
+                fixed: false,
             },
             LayerKind::Image { media } => SlideKind::Image { media: *media },
             LayerKind::Logo => SlideKind::Logo,
@@ -409,6 +525,8 @@ fn text(
             text: words.to_string(),
             style,
             role,
+            rich: Vec::new(),
+            fixed: false,
         },
     )
 }
@@ -425,6 +543,8 @@ fn picture_item(id: MediaId, title: &str, voice_over: Option<MediaId>) -> Slider
             map: None,
         },
         touches: Vec::new(),
+        radius: 0,
+        transparency: 0,
     }
 }
 
@@ -436,6 +556,8 @@ fn slider_items(d: &Detail, name: &str, notes: &mut Vec<String>) -> Vec<SliderIt
         .map(|m| SliderItem {
             media: m.clone(),
             touches: Vec::new(),
+            radius: 0,
+            transparency: 0,
         })
         .collect();
     for a in &d.attachments {
@@ -600,11 +722,14 @@ impl Deck {
                             },
                             cover: e.detail.media.first().map(|m| m.id),
                             rotate: e.detail.media.first().map_or(0, |m| m.rotate),
+                            radius: 0,
+                            transparency: 0,
                             focus: PictureFocus::default(),
                             marker: e.marker.clone(),
                             colour: Some(e.colour.unwrap_or(ix as u32)),
                             filters: e.filter.into_iter().collect(),
                             styles: BTreeMap::new(),
+                            runs: BTreeMap::new(),
                             link: None,
                             open: None,
                         },
@@ -625,11 +750,14 @@ impl Deck {
                             // Without a picture of its own, a card takes the section's first.
                             cover: i.cover.or_else(|| i.detail.media.first().map(|m| m.id)),
                             rotate: i.cover_rotate,
+                            radius: 0,
+                            transparency: 0,
                             focus: i.picture_focus,
                             marker: Marker::default(),
                             colour: None,
                             filters: i.filter.into_iter().chain(i.more_filters.clone()).collect(),
                             styles: BTreeMap::new(),
+                            runs: BTreeMap::new(),
                             link: None,
                             open: None,
                         },
@@ -948,6 +1076,7 @@ impl Deck {
             welcome: (kind == ShowKind::Welcome).then(|| Box::new(f.welcome.clone())),
             wheel_right: f.showcase.wheel_right,
             flat_wheel: f.showcase.flat_wheel,
+            role_styles: Default::default(),
         };
         let mut elements = vec![SlideElement::new(
             derived(main_id, 1),
@@ -1024,6 +1153,8 @@ impl Deck {
     pub fn settle_corners(&mut self) {
         for slide in &mut self.slides {
             slide.elements.iter_mut().for_each(settle);
+            slide.elements.iter_mut().for_each(settle_inks);
+            slide.convert_buttons(&self.theme, (self.width, self.height));
         }
     }
 
@@ -1159,6 +1290,36 @@ impl Deck {
             .iter()
             .position(|s| !s.welcome_loop)
             .unwrap_or(0)
+    }
+}
+
+/// "Auto" is only for the colour of text. Anywhere else what drew as Auto is now what it drew
+/// (the brand's accent; a text's font follows its role), so it looks the same and can be changed
+/// like any other.
+pub fn settle_inks(e: &mut SlideElement) {
+    let SlideElement {
+        kind, border_ink, ..
+    } = e;
+    let fix = |ink: &mut Ink| {
+        if *ink == Ink::Auto {
+            *ink = Ink::Accent;
+        }
+    };
+    match kind {
+        SlideKind::Shape { ink, .. } => {
+            fix(ink);
+            fix(border_ink);
+        }
+        SlideKind::Button { look, .. } => fix(&mut look.fill),
+        SlideKind::Icon { ink, .. } => fix(ink),
+        SlideKind::Text { style, role, .. } if style.font == FontRole::Auto => {
+            style.font = if matches!(role, TextRole::Heading | TextRole::Title) {
+                FontRole::Heading
+            } else {
+                FontRole::Body
+            };
+        }
+        _ => {}
     }
 }
 
@@ -1348,5 +1509,81 @@ mod button_tests {
             let on = paint.fill.unwrap_or_else(|| theme.background.clone());
             assert!(crate::contrast_ratio(&paint.words, &on).unwrap() >= 4.5);
         }
+    }
+    #[test]
+    fn old_see_through_and_auto_colours_load_and_look_the_same() {
+        let old = r##"{"id":"00000000-0000-0000-0000-000000000001","x":10,"y":10,"w":20,"h":20,
+            "transparency":25,"kind":{"kind":"shape","shape":"rect"}}"##;
+        let mut shape: SlideElement = serde_json::from_str(old).unwrap();
+        // Auto was what it saved as: it drew the brand's accent.
+        assert!(matches!(
+            shape.kind,
+            SlideKind::Shape { ink: Ink::Auto, .. }
+        ));
+        assert_eq!(shape.border_ink, Ink::Auto);
+        let theme = Theme::default();
+        let drawn_before = theme.ink(Ink::Auto).unwrap_or(&theme.accent).to_string();
+        settle_inks(&mut shape);
+        match &shape.kind {
+            SlideKind::Shape { ink, .. } => {
+                assert_eq!(*ink, Ink::Accent);
+                assert_eq!(theme.ink(*ink), Some(drawn_before.as_str()));
+            }
+            _ => panic!("a shape"),
+        }
+        assert_eq!(shape.border_ink, Ink::Accent);
+        // Its see-through value is a percent already: nothing to map.
+        assert_eq!(shape.transparency, 25);
+        // And a second pass changes nothing.
+        let once = serde_json::to_string(&shape).unwrap();
+        settle_inks(&mut shape);
+        assert_eq!(once, serde_json::to_string(&shape).unwrap());
+        // A button and an icon on Auto become the accent too.
+        let mut button = SlideElement::new(
+            Uuid::new_v4(),
+            [0.0, 0.0, 10.0, 5.0],
+            SlideKind::Button {
+                label: "Go".into(),
+                look: ButtonLook::default(),
+            },
+        );
+        settle_inks(&mut button);
+        assert!(matches!(button.kind, SlideKind::Button { look, .. } if look.fill == Ink::Accent));
+    }
+
+    #[test]
+    fn old_auto_fonts_and_pictures_load_as_they_looked() {
+        let theme = Theme::default();
+        let text = |role| SlideKind::Text {
+            text: "Hi".into(),
+            style: TextStyle::default(),
+            role,
+            rich: Vec::new(),
+            fixed: false,
+        };
+        let mut heading = SlideElement::new(Uuid::new_v4(), [0.0; 4], text(TextRole::Heading));
+        let mut plain = SlideElement::new(Uuid::new_v4(), [0.0; 4], text(TextRole::Plain));
+        settle_inks(&mut heading);
+        settle_inks(&mut plain);
+        let font = |e: &SlideElement| match &e.kind {
+            SlideKind::Text { style, .. } => style.font,
+            _ => FontRole::Auto,
+        };
+        assert_eq!(font(&heading), FontRole::Heading);
+        assert_eq!(font(&plain), FontRole::Body);
+        // Text colour stays Auto, and Auto still reads on a dark and a light background.
+        assert_eq!(
+            theme.picked_ink(Ink::Auto, "#000000"),
+            contrast_text("#000000")
+        );
+        assert_eq!(
+            theme.picked_ink(Ink::Auto, "#ffffff"),
+            contrast_text("#ffffff")
+        );
+        // A picture saved before corners existed is square.
+        let old = r##"{"id":"00000000-0000-0000-0000-000000000001","x":1.0,"y":1.0,"w":5.0,"h":5.0,"kind":{"kind":"image","media":null}}"##;
+        let e: SlideElement = serde_json::from_str(old).unwrap();
+        assert_eq!(e.corners, PictureCorners::Square);
+        assert!(!serde_json::to_string(&e).unwrap().contains("corners"));
     }
 }

@@ -24,6 +24,8 @@ impl SliderItem {
                 map: None,
             },
             touches: Vec::new(),
+            radius: 0,
+            transparency: 0,
         }
     }
 
@@ -198,6 +200,47 @@ mod tests {
             panic!("not a touchpoint");
         };
         assert_eq!(t.pin.as_ref().unwrap().to, element.pin_name());
+    }
+
+    #[test]
+    fn old_slider_items_load_unchanged() {
+        let id = Uuid::from_u128(1);
+        let old = format!(r#"{{"id":"{id}","rotate":90,"caption":"x"}}"#);
+        let item: SliderItem = serde_json::from_str(&old).unwrap();
+        // The old turn (in degrees) is the new Rotation; nothing else appears.
+        assert_eq!(
+            (item.media.rotate, item.radius, item.transparency),
+            (90, 0, 0)
+        );
+        let again = serde_json::to_string(&item).unwrap();
+        assert!(!again.contains("radius") && !again.contains("transparency"));
+    }
+
+    #[test]
+    fn a_turned_picture_keeps_its_corners() {
+        let mut item = SliderItem::new(Uuid::from_u128(1));
+        item.media.rotate = 30;
+        item.radius = 24;
+        item.transparency = 40;
+        let back: SliderItem =
+            serde_json::from_str(&serde_json::to_string(&item).unwrap()).unwrap();
+        assert_eq!(
+            (back.media.rotate, back.radius, back.transparency),
+            (30, 24, 40)
+        );
+        let mut e = SlideElement::new(
+            Uuid::from_u128(2),
+            [0.0, 0.0, 10.0, 10.0],
+            SlideKind::Image {
+                media: Some(Uuid::from_u128(1)),
+            },
+        );
+        e.rotate = 30;
+        e.corners = crate::PictureCorners::Rounded;
+        e.radius = Some(24);
+        let e: SlideElement = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!((e.rotate, e.radius), (30, Some(24)));
+        assert!(!e.corners.is_square());
     }
 
     #[test]

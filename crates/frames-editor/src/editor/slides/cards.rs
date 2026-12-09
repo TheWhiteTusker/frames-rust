@@ -3,8 +3,7 @@
 
 use super::{
     frame::Dialog,
-    measure,
-    tools::{choice, icon_grid, link_tool, toggle},
+    tools::{choice, icon_grid, number_control, toggle},
     Pick, State,
 };
 use crate::{dialogs::Modal, ui};
@@ -13,7 +12,7 @@ use frames_core::{
     SmartBlock, WallSpeed, WelcomeDesign,
 };
 use frames_render::MarkerIcon;
-use leptos::{html, prelude::*, web_sys};
+use leptos::{prelude::*, web_sys};
 use uuid::Uuid;
 
 impl State {
@@ -104,8 +103,47 @@ impl State {
         let Some(words) = self.words_now(id, field) else {
             return;
         };
+        // The words as paragraphs, so what is styled inside them stays.
+        let paras = match self.block_now().and_then(|b| b.card(id).cloned()) {
+            Some(card) => card.paragraphs(field),
+            None => frames_core::paragraphs_of(&words),
+        };
         self.draft.set(words);
+        let at_slide = self.at.get_untracked();
+        self.origin
+            .set_value(Some((self.deck.get_untracked(), at_slide)));
+        self.rich
+            .set(Some(super::rich::Rich::card(id, field, paras)));
         self.part.set(Some((id, field, at)));
+        // The words of a card are a text of their own: the Text panel acts on them.
+        if !id.is_nil() {
+            self.part_sel.set(Some((id, field)));
+        }
+    }
+
+    /// The card's words the Text panel is for, while their card is the selected one.
+    pub(super) fn card_text(self) -> Option<(Uuid, CardField)> {
+        let (id, field) = self.part_sel.get_untracked()?;
+        (self.card.get_untracked() == Some(id)).then_some((id, field))
+    }
+
+    /// The words being typed in a card go into the deck as they are typed (no step of undo yet),
+    /// so the card's other text and the cards beside it are laid out as they will be.
+    pub(super) fn live_card(self) {
+        let Some((id, field, paras)) = self.rich.with_untracked(|r| {
+            r.as_ref()
+                .and_then(|r| Some((r.id, r.field?, r.paras.clone())))
+        }) else {
+            return;
+        };
+        if id.is_nil() {
+            return;
+        }
+        let at = self.at.get_untracked();
+        let mut deck = self.deck.get_untracked();
+        deck.set_card_rich(at, id, field, paras);
+        self.deck.set(deck);
+        self.keep_here();
     }
 
     /// Where a field is drawn, or else a strip across the bottom of its card.
@@ -128,13 +166,34 @@ impl State {
             return;
         };
         self.part.set(None);
-        let words = self.draft.get_untracked();
-        let same = self.words_now(id, field).is_none_or(|now| now == words);
-        if !same {
-            self.change(|d, at| {
-                d.set_card_words(at, id, field, words);
+        let typed = self
+            .rich
+            .try_update(Option::take)
+            .flatten()
+            .filter(|t| t.id == id && t.field == Some(field));
+        let origin = self.origin.try_update_value(Option::take).flatten();
+        let Some(typed) = typed else {
+            return;
+        };
+        if !typed.changed() {
+            return;
+        }
+        match origin {
+            // A card's words are already in the deck: they become one step of undo, and are saved.
+            Some(before) if !id.is_nil() => {
+                self.undo.update(|u| {
+                    u.push(before);
+                    if u.len() > super::UNDO_MAX {
+                        u.remove(0);
+                    }
+                });
+                self.redo.update(Vec::clear);
+                self.keep();
+            }
+            _ => self.change(|d, at| {
+                d.set_card_rich(at, id, field, typed.paras);
                 at
-            });
+            }),
         }
     }
 
@@ -216,12 +275,14 @@ pub(super) fn boxes(
                 let pick = move || {
                     state.finish_typing();
                     state.sel.set(Vec::new());
+                    state.part_sel.set(None);
                     state.card.set(Some(id));
                 };
                 view! {
                     <div
                         class="sd-box sd-card"
                         class:on=move || state.card.get() == Some(id)
+                        class:lit=move || state.lit.with(|l| l.contains(&id))
                         class:onto=move || state.moving.get() && state.onto.get() == Some(id)
                         style=boxed(at)
                         title=goes
@@ -381,9 +442,10 @@ pub(super) fn over(state: State) -> impl IntoView {
         })
     };
     let typing = move || {
-        state.part.get().map(|(id, field, [x, y, w, h])| {
-            typing_box(state, id, field, [x, y, w.max(18.0), h.max(5.0)])
-        })
+        state
+            .part
+            .get()
+            .map(|(id, field, [x, y, w, h])| typing_box(state, id, field, [x, y, w, h]))
     };
     view! {
         {words}
@@ -396,58 +458,25 @@ pub(super) fn over(state: State) -> impl IntoView {
 fn typing_box(state: State, id: Uuid, field: CardField, at: [f32; 4]) -> impl IntoView {
     let limit = field.limit();
     let behind = state.deck.with_untracked(|d| d.theme.background.clone());
-    let area = NodeRef::<html::Textarea>::new();
-    Effect::new(move |_| {
-        if let Some(a) = area.get() {
-            let behind = behind.clone();
-            request_animation_frame(move || {
-                if let Some(css) =
-                    measure::part_element(id, field).and_then(|el| measure::copied(&el, &behind))
-                {
-                    let _ = a.set_attribute("style", &css);
-                }
-                let _ = a.focus();
-            });
-        }
-    });
-    let look = state.deck.with_untracked(|d| {
-        format!(
-            "font-size:2.4cqmin;font-family:'{}';background:{};color:{}",
-            frames_core::nearest_font(&d.theme.body_font),
-            d.theme.background,
-            frames_core::contrast_text(&d.theme.background),
-        )
-    });
+    // As typing makes the words grow, their box follows where they are drawn.
+    let place = move || {
+        let at = state
+            .parts
+            .with(|p| p.iter().find(|x| x.0 == id && x.1 == field).map(|x| x.2))
+            .unwrap_or(at);
+        boxed(at)
+    };
     view! {
-        <div class="sd-box on" style=boxed(at) on:pointerdown=|e| e.stop_propagation()>
-            <textarea
-                class="sd-typing"
-                style=look
-                maxlength=limit.to_string()
-                node_ref=area
-                prop:value=state.draft.get_untracked()
-                on:input=move |e| state.draft.set(event_target_value(&e))
-                on:blur=move |_| {
-                    // A box replaced by another must not end that one's typing.
-                    let mine = state
-                        .part
-                        .try_get_untracked()
-                        .flatten()
-                        .is_some_and(|p| p.0 == id && p.1 == field);
-                    if mine {
-                        state.finish_card_typing();
-                    }
-                }
-                on:keydown=move |e| {
-                    let done = e.key() == "Escape" || (e.key() == "Enter" && !field.multiline());
-                    if done {
-                        e.prevent_default();
-                        e.stop_propagation();
-                        state.finish_card_typing();
-                    }
-                }
-            ></textarea>
-            <span class="sd-count">{move || format!("{}/{limit}", state.draft.with(|d| d.chars().count()))}</span>
+        <div class="sd-box on" style=place on:pointerdown=|e| e.stop_propagation()>
+            {super::rich::surface(
+                state,
+                id,
+                limit,
+                String::new(),
+                behind,
+                Some(field),
+                field.multiline(),
+            )}
         </div>
     }
 }
@@ -588,7 +617,9 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
     });
     let with_picture = card.cover.map(|_| {
         view! {
-            {button("Rotate ↻", move || state.change_card(id, |c| c.rotate = (c.rotate + 90) % 360))}
+            {card_number(state, id, "Rotation", 359, "°", i64::from(card.rotate), |c, to| c.rotate = to as u16)}
+            {card_number(state, id, "Corner radius", 200, "px", i64::from(card.radius), |c, to| c.radius = to as u16)}
+            {card_number(state, id, "Transparency", 100, "%", i64::from(card.transparency), |c, to| c.transparency = to as u8)}
             {button("Remove picture", move || state.change_card(id, |c| c.cover = None))}
         }
     });
@@ -647,10 +678,10 @@ pub(super) fn card_tools(state: State) -> impl IntoView {
             }
         })
         .collect_view();
-    let link = match state.link_target() {
-        Some(now) => link_tool(state, now).into_any(),
-        None if block.can_open() => "Opens in place".into_any(),
-        None => ().into_any(),
+    let link = if state.link_target().is_none() && block.can_open() {
+        "Opens in place".into_any()
+    } else {
+        ().into_any()
     };
     view! {
         {opening}
@@ -916,4 +947,31 @@ mod tests {
         let column = [[10.0, 10.0, 20.0, 20.0], [10.0, 40.0, 20.0, 20.0]];
         assert_eq!(gaps(&column)[0], (1, 20.0, 35.0));
     }
+}
+
+/// A slider (with a typed number) for one number of a card's picture.
+fn card_number(
+    state: State,
+    id: Uuid,
+    label: &'static str,
+    max: i64,
+    unit: &'static str,
+    now: i64,
+    set: fn(&mut Card, i64),
+) -> impl IntoView {
+    number_control(label, now, max, unit, move |to, again| {
+        let apply = |s: &mut frames_core::Slide| {
+            if let Some(card) = s
+                .block_mut()
+                .and_then(|b| b.cards.iter_mut().find(|c| c.id == id))
+            {
+                set(card, to);
+            }
+        };
+        if again {
+            state.on_slide_again(apply);
+        } else {
+            state.on_slide(apply);
+        }
+    })
 }

@@ -3,7 +3,7 @@
 
 use super::{case_panel, frame};
 use super::{
-    tools::{choice, swatches},
+    tools::{choice, number_control, swatches},
     Pick, State,
 };
 use crate::{
@@ -347,14 +347,6 @@ pub(super) fn over(state: State) -> impl IntoView {
     }
 }
 
-fn button(words: &'static str, run: impl Fn() + 'static) -> impl IntoView {
-    view! {
-        <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| run()>
-            {words}
-        </button>
-    }
-}
-
 const STYLES: [(TouchStyle, &str); 6] = [
     (TouchStyle::Dot, "Dot"),
     (TouchStyle::Pulse, "Pulsing dot"),
@@ -433,9 +425,9 @@ pub(super) fn touch_tools(state: State, host: Uuid) -> Option<AnyView> {
             .map_or(across, |s| s.1)
     };
     let size = view! {
-        <label class="sd-tool sd-size">
+        <label class="sd-tool sd-slide-tool">
             "Size"
-            <span>
+            <span class="sd-slide-row">
                 <input
                     type="range"
                     min=TOUCH_PX.0.to_string()
@@ -460,7 +452,7 @@ pub(super) fn touch_tools(state: State, host: Uuid) -> Option<AnyView> {
     };
     Some(
         view! {
-            <span class="sd-tool">"Type" {kinds}</span>
+            <span class="sd-tool">"Type" <span class="sd-row">{kinds}</span></span>
             {icon}
             {size}
             {swatches("Colour", inks, ink, None, move |i| set(Box::new(move |t| t.ink = i)))}
@@ -469,41 +461,16 @@ pub(super) fn touch_tools(state: State, host: Uuid) -> Option<AnyView> {
     )
 }
 
-/// The toolbar of a selected slider: its shown item, or the selected touchpoint.
-pub(super) fn tools(state: State, slider: Uuid) -> AnyView {
-    if let Some(bar) = touch_tools(state, slider) {
-        return bar;
-    }
-    let at = state.item.get();
-    let Some(item) = state.items(slider).get(at).cloned() else {
-        return button("+ Picture", move || {
-            state.picking.set(Some(Pick::SliderPicture(slider)))
-        })
-        .into_any();
-    };
-    let map = item.media.map.is_some();
-    let change = (!map).then(|| {
-        view! {
-            {button("Replace", move || state.picking.set(Some(Pick::SliderReplace(slider, at))))}
-            {button("Rotate ↻", move || state.change_item(slider, at, SliderItem::turn))}
-        }
-    });
-    view! {
-        {change}
-        {add_touch_button(state)}
-    }
-    .into_any()
-}
-
 /// What the right panel is showing; it is rebuilt only when this changes.
 #[derive(Clone, PartialEq)]
 enum Panel {
     Library(Pick),
     Frame(frame::Side),
+    Insert(super::insert::View),
     Case(Uuid),
     Touch(Uuid, Uuid),
     Slider(Uuid),
-    Text(Uuid),
+    Selection,
 }
 
 pub(super) fn heading(words: &'static str, close: impl Fn() + 'static) -> impl IntoView {
@@ -533,10 +500,50 @@ fn library(state: State, pick: Pick, kinds: RwSignal<MediaKinds>) -> impl IntoVi
     };
     view! {
         <aside class="sd-panel fx-pane-rail" aria-label="Media library">
-            {heading("Media library", move || state.picking.set(None))}
+            {move || {
+                // From the Insert panel there is a way back to its tiles.
+                let from_insert = matches!(pick, Pick::Picture | Pick::Video)
+                    && state.insert.get() == Some(super::insert::View::Tiles);
+                if from_insert {
+                    super::insert::back_heading(
+                        "Media library",
+                        move || state.picking.set(None),
+                        move || {
+                            state.picking.set(None);
+                            state.insert.set(None);
+                        },
+                    )
+                    .into_any()
+                } else {
+                    heading("Media library", move || state.picking.set(None)).into_any()
+                }
+            }}
             <MediaLibrary kinds accept search=true on_pick=Callback::new(move |id| state.picked(pick, id)) />
         </aside>
     }
+}
+
+/// A slider (with a typed number) for one item of a media slider.
+fn item_number(
+    state: State,
+    slider: Uuid,
+    at: usize,
+    (label, max, unit): (&'static str, i64, &'static str),
+    now: i64,
+    set: fn(&mut SliderItem, i64),
+) -> impl IntoView {
+    number_control(label, now, max, unit, move |to, again| {
+        let apply = |s: &mut frames_core::Slide| {
+            if let Some(item) = s.slider_mut(slider).and_then(|v| v.get_mut(at)) {
+                set(item, to);
+            }
+        };
+        if again {
+            state.on_slide_again(apply);
+        } else {
+            state.on_slide(apply);
+        }
+    })
 }
 
 fn items_panel(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> impl IntoView {
@@ -635,13 +642,32 @@ fn items_panel(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> impl 
                     </div>
                 }
             });
-            let edit_map = map.then(|| {
+            // Replace (Edit map for a map), then how it looks, then touchpoints.
+            let first = if map {
                 view! {
                     <ui::Button small=true on:click=move |_| state.mapping.set(Some((slider, Some(at))))>
                         "Edit map"
                     </ui::Button>
                 }
-            });
+                .into_any()
+            } else {
+                view! {
+                    <ui::Button small=true on:click=move |_| state.picking.set(Some(Pick::SliderReplace(slider, at)))>
+                        "Replace"
+                    </ui::Button>
+                }
+                .into_any()
+            };
+            let (turn_now, radius_now, clear_now) = now()
+                .map(|i| (i.media.rotate % 360, i.radius, i.transparency))
+                .unwrap_or_default();
+            let look = view! {
+                {add_touch_button(state)}
+                {item_number(state, slider, at, ("Rotation", 359, "°"), i64::from(turn_now), |i, v| i.media.rotate = v as u16)}
+                {item_number(state, slider, at, ("Transparency", 100, "%"), i64::from(clear_now), |i, v| i.transparency = v as u8)}
+                {item_number(state, slider, at, ("Corner radius", 200, "px"), i64::from(radius_now), |i, v| i.radius = v as u16)}
+                <div class="fx-button-row">{first}</div>
+            };
             view! {
                 <div class="fx-props-group">
                     <label class="fx-field">
@@ -670,8 +696,8 @@ fn items_panel(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> impl 
                         ></textarea>
                     </label>
                     {voice}
+                    {look}
                     <div class="fx-button-row">
-                        {edit_map}
                         <ui::Button small=true on:click=move |_| {
                             state.change_items(slider, |items| {
                                 if at < items.len() {
@@ -703,11 +729,12 @@ fn items_panel(state: State, slider: Uuid, kinds: RwSignal<MediaKinds>) -> impl 
         })
     };
     view! {
-        <aside class="sd-panel fx-pane-props" aria-label="Media slider">
+        <aside class="sd-panel fx-pane-props sd-media-panel" aria-label="Media slider">
             {heading("Media slider", move || state.sel.set(Vec::new()))}
             <div class="sd-items">{thumbs}</div>
             {add}
             {detail}
+            {move || state.link_target().map(|now| super::tools::link_tool(state, now))}
         </aside>
     }
 }
@@ -749,7 +776,7 @@ fn touch_panel(
     let theme = Signal::derive(move || state.deck.with(|d| d.theme.clone()));
     let size = state.deck.with_untracked(|d| (d.width, d.height));
     view! {
-        <aside class="sd-panel fx-pane-props" aria-label="Touchpoint">
+        <aside class="sd-panel fx-pane-props sd-touch-panel" aria-label="Touchpoint">
             {heading("Touchpoint", move || state.touch.set(None))}
             <TouchSettings
                 value
@@ -777,6 +804,7 @@ fn touch_panel(
                 label_first=true
                 screen=false
             />
+            <div class="sd-touch-look">{move || touch_tools(state, host)}</div>
             <ui::Button small=true on:click=move |_| state.remove_touch()>"Delete touchpoint"</ui::Button>
         </aside>
     }
@@ -794,29 +822,44 @@ pub(super) fn panel(state: State, kinds: RwSignal<MediaKinds>) -> impl IntoView 
         if let Some(card) = case_panel::selected(state) {
             return Some(Panel::Case(card));
         }
-        let sel = state.sel.get();
-        let [id] = sel.as_slice() else { return None };
-        let slide = state.slide()?;
-        if matches!(slide.element(*id)?.kind, SlideKind::Text { .. }) {
-            return Some(Panel::Text(*id));
+        // What is selected has its own panel; with nothing selected, the Insert panel stays.
+        let selected = || {
+            let sel = state.sel.get();
+            let [id] = sel.as_slice() else { return None };
+            let slide = state.slide()?;
+            let slider = slide.slider(*id).is_some();
+            if !slider && !slide.element(*id)?.takes_touches() {
+                return None;
+            }
+            match state.touch.get() {
+                Some(touch) => Some(Panel::Touch(*id, touch)),
+                None => slider.then_some(Panel::Slider(*id)),
+            }
+        };
+        // The Insert panel stays while nothing is selected; otherwise the selection's own panel.
+        let insert = state.insert.get();
+        if let Some(sel) = selected() {
+            return Some(sel);
         }
-        let slider = slide.slider(*id).is_some();
-        if !slider && !slide.element(*id)?.takes_touches() {
-            return None;
+        if state.held.get() || (state.sel.with(|s| s.is_empty()) && state.card.get().is_none()) {
+            if let Some(view) = insert {
+                return Some(Panel::Insert(view));
+            }
         }
-        match state.touch.get() {
-            Some(touch) => Some(Panel::Touch(*id, touch)),
-            None => slider.then_some(Panel::Slider(*id)),
-        }
+        Some(Panel::Selection)
     });
     move || {
         which.get().map(|panel| match panel {
             Panel::Library(pick) => library(state, pick, kinds).into_any(),
             Panel::Frame(side) => frame::side_panel(state, side),
+            Panel::Insert(super::insert::View::Tiles) => super::insert::panel(state).into_any(),
+            Panel::Insert(super::insert::View::Icons) => {
+                super::insert::icon_panel(state).into_any()
+            }
             Panel::Case(card) => case_panel::panel(state, card, kinds).into_any(),
             Panel::Touch(slider, touch) => touch_panel(state, slider, touch, kinds).into_any(),
             Panel::Slider(slider) => items_panel(state, slider, kinds).into_any(),
-            Panel::Text(id) => super::tools::text_panel(state, id).into_any(),
+            Panel::Selection => super::tools::selection_panel(state, kinds).into_any(),
         })
     }
 }

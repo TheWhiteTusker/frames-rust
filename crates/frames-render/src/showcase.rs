@@ -144,8 +144,9 @@ fn words(item: &Item) -> AnyView {
 
 fn picture(item: &Item) -> Option<AnyView> {
     let turn = item.cover_turn();
+    let (corner, opacity) = (item.cover_corner(), item.cover_opacity());
     item.cover.map(|id| {
-        view! { <div class="sc-pic"><Turned id rotate=turn class="sc-img" /></div> }.into_any()
+        view! { <div class="sc-pic"><Turned id rotate=turn class="sc-img" corner=corner opacity=opacity /></div> }.into_any()
     })
 }
 
@@ -666,9 +667,10 @@ fn strips(
                 }
             };
             let turn = item.cover_turn();
+    let (corner, opacity) = (item.cover_corner(), item.cover_opacity());
             let cover = item.cover.map(|id| {
                 let style = format!("object-position:{}", focus_css(item.focus));
-                view! { <div class="strip-pic" style=style><Turned id rotate=turn class="strip-img" /></div> }
+                view! { <div class="strip-pic" style=style><Turned id rotate=turn class="strip-img" corner=corner opacity=opacity /></div> }
             });
             let inside = view! {
                 <div class="strip-head">
@@ -879,13 +881,29 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
         let path = NodePath::ItemField(item.id, Field::Points);
         Some(view! { <EditText path value=left placeholder="Add points" class="folder-points folder-typed" /> }.into_any())
     } else {
-        let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::Points));
-        let rows: Vec<_> = left
-            .lines()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .map(|p| view! { <li>{crate::edit::styled_text(css.clone(), p.to_string())}</li> })
-            .collect();
+        let path = NodePath::ItemField(item.id, Field::Points);
+        let css = crate::edit::style_of(path);
+        let theme = use_context::<FrameLook>().map(|l| l.theme.clone());
+        let rows: Vec<AnyView> = match crate::edit::field_paragraphs(path, &left).zip(theme) {
+            // Styled words inside: a point for each paragraph.
+            Some((paras, theme)) => paras
+                .iter()
+                .filter(|p| !p.runs.is_empty())
+                .map(|p| {
+                    view! { <li style=css.clone()>{crate::rich::runs_view(p, &theme)}</li> }
+                        .into_any()
+                })
+                .collect(),
+            None => left
+                .lines()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    view! { <li>{crate::edit::styled_text(css.clone(), p.to_string())}</li> }
+                        .into_any()
+                })
+                .collect(),
+        };
         let part = crate::edit::part_of(NodePath::ItemField(item.id, Field::Points));
         (!rows.is_empty())
             .then(|| view! { <ul class="folder-points" data-part=part>{rows}</ul> }.into_any())
@@ -895,24 +913,34 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
         view! { <EditText path value=right placeholder="Add a description" class="folder-words" /> }
             .into_any()
     } else {
-        let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::More));
-        let part = crate::edit::part_of(NodePath::ItemField(item.id, Field::More));
-        right
-            .split("\n\n")
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .map(|p| view! { <p data-part=part.clone()>{crate::edit::styled_text(css.clone(), p.to_string())}</p> })
-            .collect_view()
-            .into_any()
+        let path = NodePath::ItemField(item.id, Field::More);
+        let css = crate::edit::style_of(path);
+        let part = crate::edit::part_of(path);
+        let theme = use_context::<FrameLook>().map(|l| l.theme.clone());
+        match crate::edit::field_paragraphs(path, &right).zip(theme) {
+            Some((paras, theme)) => paras
+                .iter()
+                .filter(|p| !p.runs.is_empty())
+                .map(|p| view! { <p data-part=part.clone() style=css.clone()>{crate::rich::runs_view(p, &theme)}</p> })
+                .collect_view()
+                .into_any(),
+            None => right
+                .split("\n\n")
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(|p| view! { <p data-part=part.clone()>{crate::edit::styled_text(css.clone(), p.to_string())}</p> })
+                .collect_view()
+                .into_any(),
+        }
     };
     let line = if editing {
         let path = NodePath::ItemField(item.id, Field::Text);
         view! { <EditText path value=short_line(&item) placeholder="Add a short line" class="folder-line" /> }
             .into_any()
     } else {
-        let css = crate::edit::style_of(NodePath::ItemField(item.id, Field::Text));
-        let part = crate::edit::part_of(NodePath::ItemField(item.id, Field::Text));
-        view! { <p class="folder-line" data-part=part>{crate::edit::styled_text(css, short_line(&item))}</p> }
+        let path = NodePath::ItemField(item.id, Field::Text);
+        let part = crate::edit::part_of(path);
+        view! { <p class="folder-line" data-part=part>{crate::edit::field_words(path, short_line(&item))}</p> }
             .into_any()
     };
     let id = item.id;
@@ -926,6 +954,7 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
         }
     });
     let turn = item.cover_turn();
+    let (corner, opacity) = (item.cover_corner(), item.cover_opacity());
     view! {
         <div class="folder-page" style=format!("height:{height:.0}px")>
             {points}
@@ -933,7 +962,7 @@ fn FolderPage(item: Item, ix: usize, height: f64, on_open: Callback<usize>) -> i
                 {match item.cover {
                     Some(picture) => Some(view! {
                         <div class="folder-pic" data-item=editing.then(|| id.to_string())>
-                            <Turned id=picture rotate=turn class="sc-img" />
+                            <Turned id=picture rotate=turn class="sc-img" corner=corner opacity=opacity />
                         </div>
                     }
                     .into_any()),

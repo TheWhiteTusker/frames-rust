@@ -3,7 +3,7 @@
 //! content underneath scrolls. Colours are named places in the brand's look, never loose values, so
 //! a brand update reaches them.
 
-use crate::{contrast_ratio, contrast_text, touch::Touch, Align, MediaId, Theme};
+use crate::{contrast_ratio, contrast_text, touch::Touch, Align, ListStyle, MediaId, Theme};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -75,6 +75,21 @@ pub struct TextStyle {
     pub ink: Ink,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
+    /// A size in the frame's own pixels. `None` keeps the old three-step `size`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub px: Option<u16>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    /// How the lines are marked (a paragraph may have its own).
+    #[serde(skip_serializing_if = "ListStyle::is_none")]
+    pub list: ListStyle,
+}
+
+impl TextStyle {
+    /// Nothing set: the text looks as it does by itself.
+    pub fn is_plain(&self) -> bool {
+        *self == TextStyle::default()
+    }
 }
 
 /// A colour of the brand's look.
@@ -152,6 +167,9 @@ pub struct LayerItem {
     /// A rectangle's corner radius; the brand's when not set.
     #[serde(default)]
     pub radius: Option<u16>,
+    /// A shape drawn with its border only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_fill: bool,
     /// A line's weight: 0 medium, 1 thin, 2 thick.
     #[serde(default)]
     pub weight: u8,
@@ -191,6 +209,7 @@ impl LayerItem {
             border: 0,
             border_ink: Ink::default(),
             radius: None,
+            no_fill: false,
             weight: 0,
             dashed: false,
             arrows: 0,

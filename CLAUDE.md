@@ -75,9 +75,7 @@ architecture doc for the design.
 - Brand comes from the database. Never hard-code brand colours, fonts or logos in rendering.
   Exception: the Frames app's own UI theme matches Nex (dark, lime accent) and lives only in the
   theme file.
-- Text is always readable: pick text colour from the colour behind it; contrast at least 4.5:1.
-  Exception (owner's choice): a colour picked for a slide's text in the new editor is kept even if
-  hard to read; "Auto" still follows the rule.
+- Auto text colour is always readable (at least 4.5:1). A colour the user picks is their choice: allowed, with a hover note if it's hard to read.
 - Never crop pictures. Show them whole; fill leftover space with the surface colour (or a blurred copy
   on full-screen slides). One exception: in the showcase "Strips" style pictures fill their strip,
   and each section has a focus choice (Left / Centre / Right).
@@ -110,20 +108,22 @@ architecture doc for the design.
 
 ### New editor (Interactive, from stage 1; replaces the old editor rules at stage 10)
 
-- A frame is a deck of slides. A "section" is an ordinary slide that a card links to. Smart blocks
+- A frame is a deck of slides. A section is a named group of items on a slide; linking it is optional, via Link (which can create a new slide). Smart-block cards are also sections. Sections are listed in the Sections panel. Smart blocks
   (timeline, showcase, case-study wheel, feedback wall, guest list, media slider) are elements.
+- No button item: a button is a shape + text box grouped, with a link on the group.
 - Any element can link to a slide, "Previous slide", "Next slide" or "Back" (where you came from).
 - Strips, Folders and the case-study wheel open in place; open the card on the canvas to edit it.
 - No style switching: each style is its own template. "+" between cards adds one; drag to reorder.
 - Heading and subtitle are anchored to a top corner, the logo to the bottom left; blocks arrange themselves; warn when
   free-placed elements may need fixing after a size change.
-- Header: back, name, undo, redo, save status, ⋯, Preview, Push to screen. Menu bar: Frame, Edit,
-  Insert, Slide, Arrange ("Frame" opens
-  the frame panel at the right: brand, settings, frame actions). Toolbar by selection (looks), ending with Link. Left: slide list only.
+- Header: back, name, undo, redo, save status, ⋯, Preview, Push to screen. Menu bar: Frame, Slide, Section, Insert, Arrange (no Edit menu: edit actions are in right-click and shortcuts; undo/redo in the header) ("Frame" opens
+  the frame panel at the right: brand, settings, frame actions). No toolbar: the right panel (see below). Left: slide list only.
   No floating bar: actions are in menus, right-click and shortcuts.
-- A selected text's looks and Link are in the right panel, not the toolbar.
-- Right panel hidden except: text, media slider, map, touchpoint, case study, Frame, media library.
-- Filter names and colours and wall speed: the block's toolbar. No highlight or section colour choice in
+- No toolbar. The right panel is always shown and holds every control for the current selection (nothing selected = Slide). Link sits at the bottom of each panel that can link.
+- Right panel shows: Slide (nothing selected), Text, Shape/Line, Picture/Video/Map, Button, Table, Icon, smart block or card, media slider, touchpoint, case study, "N selected" (Link only), and Frame, Sections, Insert and the media library, which replace the selection's panel. While Insert is open, inserting does not switch panels; clicking an item on the slide does.
+- Right-click menus: link/section actions first, then arrange, then Cut, Copy, Paste, Duplicate, Delete last. Arrange keeps only Bring to front and Send to back.
+- Actions for a multi-selection or section appear in both right-click and the panel (same actions, same order).
+- Filter names and colours and wall speed: the block's panel. No highlight or section colour choice in
   the Frame panel (colours for text and section shapes will be picked on them later).
 - Touchpoints sit on pictures, videos and maps (on a slide or in a media slider), never on text,
   shapes, lines, cards or the slide. A map can be on a slide or in a media slider.

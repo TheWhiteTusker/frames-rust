@@ -233,13 +233,48 @@ pub(crate) fn style_of(path: NodePath) -> String {
         .unwrap_or_default()
 }
 
-/// The CSS of a typed field's style. A chosen colour is used only where it can be read.
-fn field_css(path: NodePath, style: TextStyle, theme: &Theme) -> String {
+/// The words a card has styled inside, when they still say `value`.
+fn styled_inside(path: NodePath, value: &str) -> Option<Vec<frames_core::Paragraph>> {
+    let look = use_context::<FrameLook>()?;
+    let paras = look.runs.get(&path.style_key()?)?;
+    (frames_core::words_of(paras).trim() == value.trim() && !frames_core::is_plain(paras))
+        .then(|| paras.clone())
+}
+
+/// The paragraphs of a card's text that has styled words inside, to draw instead of the plain
+/// value; `None` for a text that has none (the usual case).
+pub(crate) fn field_paragraphs(path: NodePath, value: &str) -> Option<Vec<frames_core::Paragraph>> {
+    styled_inside(path, value)
+}
+
+/// A card's words as drawn: in the style the card or its kind has, with the styled words inside.
+pub(crate) fn field_words(path: NodePath, value: String) -> AnyView {
+    let Some(paras) = styled_inside(path, &value) else {
+        return styled_text(style_of(path), value);
+    };
+    let Some(look) = use_context::<FrameLook>() else {
+        return styled_text(style_of(path), value);
+    };
+    let css = style_of(path);
+    let style = path
+        .style_key()
+        .and_then(|k| look.styles.get(&k).copied())
+        .unwrap_or_default();
+    let one_line = paras.len() == 1 && paras[0].list.is_none() && paras[0].align.is_none();
+    if one_line {
+        view! { <span style=css>{crate::rich::runs_view(&paras[0], &look.theme)}</span> }.into_any()
+    } else {
+        view! { <div style=css>{crate::rich::paragraphs_view(&paras, &style, &look.theme)}</div> }
+            .into_any()
+    }
+}
+
+/// The CSS of a typed field's style. A colour that was picked is the user's choice and is used
+/// whether or not it reads (the panel says when it is hard to read).
+fn field_css(_path: NodePath, style: TextStyle, theme: &Theme) -> String {
     let mut css = text_css(style);
     if let Some(colour) = theme.ink(style.ink) {
-        if readable(path, theme, style.ink) {
-            css.push_str(&format!("color:{};", crate::stage::css_safe(colour)));
-        }
+        css.push_str(&format!("color:{};", crate::stage::css_safe(colour)));
     }
     css
 }
@@ -398,7 +433,7 @@ pub fn EditText(
         if value.trim().is_empty() {
             return ().into_any();
         }
-        return view! { <div class=class data-part=part_of(path)>{styled_text(style_of(path), value)}</div> }
+        return view! { <div class=class data-part=part_of(path)>{field_words(path, value)}</div> }
             .into_any();
     };
 
@@ -612,6 +647,49 @@ pub fn EditText(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cards_styled_words_show_only_while_they_still_match() {
+        use frames_core::{Paragraph, Run, RunStyle};
+        use leptos::tachys::view::RenderHtml;
+        let owner = Owner::new();
+        owner.set();
+        let id = Uuid::new_v4();
+        let mut runs = std::collections::BTreeMap::new();
+        runs.insert(
+            format!("{id}.title"),
+            vec![Paragraph {
+                runs: vec![
+                    Run::plain("Hello "),
+                    Run {
+                        text: "world".into(),
+                        style: RunStyle {
+                            bold: Some(true),
+                            ..RunStyle::default()
+                        },
+                    },
+                ],
+                ..Paragraph::default()
+            }],
+        );
+        provide_context(
+            FrameLook::new(&Theme::default(), 1920, 1080, Default::default()).with_runs(runs),
+        );
+        let path = NodePath::ItemField(id, Field::Title);
+        let styled = field_words(path, "Hello world".into()).to_html();
+        assert!(
+            styled.contains("font-weight:700") && styled.contains("world"),
+            "{styled}"
+        );
+        // The words were changed some other way: drawn plain, as an old card is.
+        assert_eq!(field_words(path, "Changed".into()).to_html(), "Changed");
+        // Another card has none of it.
+        let other = NodePath::ItemField(Uuid::new_v4(), Field::Title);
+        assert_eq!(
+            field_words(other, "Hello world".into()).to_html(),
+            "Hello world"
+        );
+    }
 
     #[test]
     fn typed_text_is_never_read_as_markup() {

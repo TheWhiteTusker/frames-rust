@@ -176,18 +176,7 @@ impl Slide {
         let mut groups: Vec<(Uuid, Uuid)> = Vec::new();
         let mut ids = Vec::new();
         for item in items {
-            let mut copy = item.clone();
-            copy.id = Uuid::new_v4();
-            copy.locked = false;
-            copy.group = item.group.map(|old| {
-                if let Some((_, new)) = groups.iter().find(|g| g.0 == old) {
-                    *new
-                } else {
-                    let new = Uuid::new_v4();
-                    groups.push((old, new));
-                    new
-                }
-            });
+            let mut copy = fresh_copy(item, &mut groups);
             while self
                 .elements
                 .iter()
@@ -196,6 +185,43 @@ impl Slide {
                 copy.x += 2.0;
                 copy.y += 2.0;
             }
+            ids.push(copy.id);
+            self.elements.push(copy);
+        }
+        ids
+    }
+
+    /// Adds copies in front, all moved by (`dx`, `dy`) percent of the slide, so a pasted group keeps
+    /// its shape. The move is held back where it would carry the copies off the slide. A smart
+    /// block is left out when the slide already has one. Returns the new ids.
+    pub fn paste_by(&mut self, items: &[SlideElement], dx: f32, dy: f32) -> Vec<Uuid> {
+        let has_block = self.block().is_some();
+        let items: Vec<&SlideElement> = items
+            .iter()
+            .filter(|e| !(has_block && matches!(e.kind, SlideKind::Block(_))))
+            .collect();
+        let edge = |lo: f32, hi: f32, d: f32| {
+            // Only held back by an edge the copies are not already past.
+            if d > 0.0 {
+                d.min((100.0 - hi).max(0.0))
+            } else {
+                d.max(-lo.max(0.0))
+            }
+        };
+        let left = items.iter().map(|e| e.x).fold(f32::MAX, f32::min);
+        let right = items.iter().map(|e| e.x + e.w).fold(f32::MIN, f32::max);
+        let top = items.iter().map(|e| e.y).fold(f32::MAX, f32::min);
+        let bottom = items.iter().map(|e| e.y + e.h).fold(f32::MIN, f32::max);
+        if items.is_empty() {
+            return Vec::new();
+        }
+        let (dx, dy) = (edge(left, right, dx), edge(top, bottom, dy));
+        let mut groups: Vec<(Uuid, Uuid)> = Vec::new();
+        let mut ids = Vec::new();
+        for item in items {
+            let mut copy = fresh_copy(item, &mut groups);
+            copy.x += dx;
+            copy.y += dy;
             ids.push(copy.id);
             self.elements.push(copy);
         }
@@ -257,6 +283,7 @@ impl Slide {
                 // A group that led somewhere stops leading there when it is taken apart.
                 if group.is_none() && e.group.is_some() {
                     e.link = None;
+                    e.section = None;
                 }
                 e.group = group;
             }
@@ -278,6 +305,7 @@ impl Slide {
             .find_map(|e| match &e.kind {
                 SlideKind::Shape { shape, ink }
                     if *shape != LayerShape::Line
+                        && !e.no_fill
                         && e.transparency < 50
                         && (e.x..=e.x + e.w).contains(&cx)
                         && (e.y..=e.y + e.h).contains(&cy) =>
@@ -296,10 +324,32 @@ impl Slide {
     }
 }
 
+/// A copy with ids of its own (and its cards'), its group matched to the others pasted with it.
+fn fresh_copy(item: &SlideElement, groups: &mut Vec<(Uuid, Uuid)>) -> SlideElement {
+    let mut copy = item.clone();
+    copy.id = Uuid::new_v4();
+    copy.locked = false;
+    copy.group = item.group.map(|old| {
+        if let Some((_, new)) = groups.iter().find(|g| g.0 == old) {
+            *new
+        } else {
+            let new = Uuid::new_v4();
+            groups.push((old, new));
+            new
+        }
+    });
+    if let SlideKind::Block(block) = &mut copy.kind {
+        for card in &mut block.cards {
+            card.id = Uuid::new_v4();
+        }
+    }
+    copy
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Ink;
+    use crate::{contrast_ratio, Ink};
 
     fn shape(x: f32, y: f32) -> SlideElement {
         SlideElement::new(
@@ -348,5 +398,104 @@ mod tests {
         assert!((dx - 0.3).abs() < 0.001 && (dy + 0.3).abs() < 0.001);
         assert_eq!((across, down), (Some(50.0), Some(20.0)));
         assert_eq!(snap([13.0, 33.0, 4.0, 4.0], &[]), (0.0, 0.0, None, None));
+    }
+
+    #[test]
+    fn a_picked_text_colour_stays_and_auto_stays_readable() {
+        let theme = Theme::default();
+        let text = SlideElement::new(
+            Uuid::new_v4(),
+            [10.0, 10.0, 20.0, 10.0],
+            SlideKind::Text {
+                text: "Hi".into(),
+                style: crate::TextStyle {
+                    ink: Ink::Text,
+                    ..Default::default()
+                },
+                role: crate::TextRole::Plain,
+                rich: Vec::new(),
+                fixed: false,
+            },
+        );
+        let id = text.id;
+        let mut slide = Slide {
+            id: Uuid::new_v4(),
+            name: String::new(),
+            welcome_loop: false,
+            background: None,
+            transition: Default::default(),
+            elements: vec![text],
+        };
+        // A shape in the text's own colour goes behind it: the picked colour is kept.
+        let under = SlideElement::new(
+            Uuid::new_v4(),
+            [0.0, 0.0, 100.0, 100.0],
+            SlideKind::Shape {
+                shape: LayerShape::Rect,
+                ink: Ink::Text,
+            },
+        );
+        slide.elements.insert(0, under);
+        let SlideKind::Text { style, .. } = &slide.element(id).unwrap().kind else {
+            panic!()
+        };
+        assert_eq!(style.ink, Ink::Text);
+        // Auto still picks a colour that reads on what is behind.
+        let behind = slide.behind(id, &theme);
+        let auto = theme.picked_ink(Ink::Auto, &behind);
+        assert!(contrast_ratio(&auto, &behind).unwrap() >= 4.5);
+    }
+
+    fn blank() -> Slide {
+        Slide {
+            transition: Default::default(),
+            id: Uuid::new_v4(),
+            name: String::new(),
+            welcome_loop: false,
+            background: None,
+            elements: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn copy_then_paste_moves_a_shape_and_keeps_a_group_together() {
+        let mut slide = blank();
+        slide.elements = vec![shape(10.0, 10.0), shape(30.0, 40.0)];
+        let ids: Vec<Uuid> = slide.elements.iter().map(|e| e.id).collect();
+        slide.group(&ids, true);
+        slide.set_link(&ids, Some(Link::Next));
+        let copies = slide.copies(&ids[..1]);
+        let one = slide.paste_by(&copies, 1.0, 2.0);
+        let moved = slide.element(one[0]).unwrap();
+        assert_eq!((moved.x, moved.y), (11.0, 12.0));
+        assert_ne!(moved.id, ids[0]);
+        // The group: new ids, the link, one group of its own, the same arrangement.
+        let copies = slide.copies(&ids);
+        let both = slide.paste_by(&copies, 5.0, 5.0);
+        let (a, b) = (
+            slide.element(both[0]).unwrap(),
+            slide.element(both[1]).unwrap(),
+        );
+        assert!(a.group.is_some() && a.group == b.group);
+        assert_ne!(a.group, slide.element(ids[0]).unwrap().group);
+        assert_eq!(a.link, Some(Link::Next));
+        assert_eq!((b.x - a.x, b.y - a.y), (20.0, 30.0));
+        // Repeated pastes keep moving; one near the edge is held on the slide.
+        let held = slide.copies(&ids);
+        let edge = slide.paste_by(&held, 90.0, 0.0);
+        assert!(slide.element(edge[1]).unwrap().x + 10.0 <= 100.0);
+    }
+
+    #[test]
+    fn a_copy_pastes_onto_another_slide() {
+        let mut from = blank();
+        from.elements = vec![shape(20.0, 20.0)];
+        let ids: Vec<Uuid> = from.elements.iter().map(|e| e.id).collect();
+        let held = from.copies(&ids);
+        let mut to = blank();
+        let new = to.paste_by(&held, 1.0, 1.0);
+        assert_eq!(to.elements.len(), 1);
+        assert_eq!(to.element(new[0]).unwrap().x, 21.0);
+        assert_eq!(from.elements.len(), 1);
     }
 }

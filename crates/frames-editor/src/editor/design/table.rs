@@ -334,6 +334,7 @@ pub fn CellEditor(ed: DEd, id: Uuid, cell: (usize, usize), scale: Memo<f64>) -> 
                         frames_core::Align::Left => "left",
                         frames_core::Align::Center => "center",
                         frames_core::Align::Right => "right",
+                        frames_core::Align::Justify => "justify",
                     },
                     size * 0.2,
                     size * 0.5,

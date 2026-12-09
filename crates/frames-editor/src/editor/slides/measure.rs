@@ -38,7 +38,7 @@ fn drawn(el: &web_sys::Element) -> Sides {
     [left, top, left + w, top + h]
 }
 
-fn all(find: &str) -> Vec<web_sys::Element> {
+pub(super) fn all(find: &str) -> Vec<web_sys::Element> {
     let Ok(list) = document().query_selector_all(find) else {
         return Vec::new();
     };
@@ -105,6 +105,39 @@ pub(super) fn part_element(id: Uuid, field: CardField) -> Option<web_sys::Elemen
         })
 }
 
+/// Every piece the words of a card's field are drawn in (a folder's paragraphs are several).
+pub(super) fn part_elements(id: Uuid, field: CardField) -> Vec<web_sys::Element> {
+    all(".sd-stage .dk-block [data-part]")
+        .into_iter()
+        .filter(|el| {
+            el.get_attribute("data-part").is_some_and(|v| {
+                v.split_once(':')
+                    .is_some_and(|(i, f)| i.parse() == Ok(id) && CardField::named(f) == Some(field))
+            })
+        })
+        .collect()
+}
+
+/// What a card's words look like as drawn, in the frame's own pixels: the size and whether they
+/// are bold, italic or underlined (a template's style included).
+pub(super) fn drawn_look(id: Uuid, field: CardField) -> Option<(u16, bool, bool, bool)> {
+    let el = part_elements(id, field).into_iter().next()?;
+    let stage = el.closest(".stage").ok()??;
+    let wide = stage.dyn_ref::<web_sys::HtmlElement>()?.offset_width();
+    let scale = stage.get_bounding_client_rect().width() / f64::from(wide.max(1));
+    let own = window().get_computed_style(&el).ok()??;
+    let get = |name: &str| own.get_property_value(name).unwrap_or_default();
+    let px: f64 = get("font-size").trim_end_matches("px").parse().ok()?;
+    let weight = get("font-weight");
+    let bold = weight == "bold" || weight.parse::<u32>().is_ok_and(|w| w >= 600);
+    Some((
+        (px / scale.max(0.01)).round().max(1.0) as u16,
+        bold,
+        get("font-style").starts_with("italic"),
+        get("text-decoration-line").contains("underline"),
+    ))
+}
+
 /// The words or button of an element, as drawn.
 pub(super) fn element_words(id: Uuid) -> Option<web_sys::Element> {
     all(&format!(
@@ -123,25 +156,7 @@ pub(super) fn copied(el: &web_sys::Element, behind: &str) -> Option<String> {
     let look = |of: &web_sys::Element| window().get_computed_style(of).ok().flatten();
     let own = look(el)?;
     let get = |name: &str| own.get_property_value(name).unwrap_or_default();
-    // A length as it is on the window; "normal" stays.
-    let sized = |value: String| match value.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) {
-        Some(px) => format!("{:.2}px", px * scale),
-        None => value,
-    };
-    let mut css = String::new();
-    for name in [
-        "font-family",
-        "font-weight",
-        "font-style",
-        "text-align",
-        "text-transform",
-        "color",
-    ] {
-        css.push_str(&format!("{name}:{};", get(name)));
-    }
-    for name in ["font-size", "line-height", "letter-spacing"] {
-        css.push_str(&format!("{name}:{};", sized(get(name))));
-    }
+    let mut css = text_css(&get, scale);
     let mut at = Some(el.clone());
     let mut fill = None;
     while let Some(e) = at.filter(|e| *e != stage) {
@@ -157,12 +172,171 @@ pub(super) fn copied(el: &web_sys::Element, behind: &str) -> Option<String> {
     if el.class_list().contains("dk-button") {
         css.push_str(&format!(
             "text-align:center;align-content:center;white-space:pre;border:{} solid {};border-radius:{};",
-            sized(get("border-top-width")),
+            sized(&get("border-top-width"), scale),
             get("border-top-color"),
-            sized(get("border-top-left-radius")),
+            sized(&get("border-top-left-radius"), scale),
         ));
     }
     Some(css)
+}
+
+/// A length as it is on the window; "normal" stays.
+fn sized(value: &str, scale: f64) -> String {
+    match value.strip_suffix("px").and_then(|v| v.parse::<f64>().ok()) {
+        Some(px) => format!("{:.2}px", px * scale),
+        None => value.to_string(),
+    }
+}
+
+/// The text style a typing surface takes from the drawn words: font, size, line height, spacing,
+/// alignment, colour, the padding around the words, and how they wrap. `get` reads one computed
+/// property of the drawn element.
+fn text_css(get: &dyn Fn(&str) -> String, scale: f64) -> String {
+    let mut css = String::new();
+    for name in [
+        "font-family",
+        "font-weight",
+        "font-style",
+        "text-align",
+        "text-transform",
+        "text-decoration-line",
+        "color",
+        "white-space",
+        "overflow-wrap",
+        "word-break",
+        "align-content",
+    ] {
+        let v = get(name);
+        if !v.is_empty() {
+            css.push_str(&format!("{name}:{v};"));
+        }
+    }
+    for name in [
+        "font-size",
+        "line-height",
+        "letter-spacing",
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left",
+    ] {
+        css.push_str(&format!("{name}:{};", sized(&get(name), scale)));
+    }
+    // The drawn box is the surface's box: no minimum height, no clipping of its own.
+    css.push_str("min-height:0;");
+    css
+}
+
+/// Where a typing surface sits: exactly over the drawn words, as percentages of the box it is in
+/// (`drawn` and `parent` are `[left, top, right, bottom]` on the window).
+/// `grow`: the surface grows with its words (a typing div), instead of keeping the drawn height
+/// (a textarea).
+fn place_css(drawn: Sides, parent: Sides, grow: bool) -> String {
+    // Nothing drawn yet (an empty box): the surface takes the whole box.
+    if drawn[3] - drawn[1] < 1.0 {
+        let tall = if grow {
+            "height:auto;min-height:100%"
+        } else {
+            "height:100%"
+        };
+        return format!("inset:auto;left:0;top:0;width:100%;{tall};");
+    }
+    let (w, h) = (
+        (parent[2] - parent[0]).max(1.0),
+        (parent[3] - parent[1]).max(1.0),
+    );
+    // Words at the top of their box: the surface is as tall as the box, however few the words.
+    let top_anchored = grow && drawn[1] - parent[1] < 2.0;
+    let tall = if top_anchored { h } else { drawn[3] - drawn[1] };
+    format!(
+        "inset:auto;left:{:.4}%;top:{:.4}%;width:{:.4}%;{}:{:.4}%;",
+        (drawn[0] - parent[0]) / w * 100.0,
+        (drawn[1] - parent[1]) / h * 100.0,
+        (drawn[2] - drawn[0]) / w * 100.0,
+        if grow {
+            "height:auto;min-height"
+        } else {
+            "height"
+        },
+        tall / h * 100.0,
+    )
+}
+
+/// The position of a typing surface so that it covers the drawn words exactly.
+pub(super) fn placed(
+    drawn: &web_sys::Element,
+    typing: &web_sys::Element,
+    grow: bool,
+) -> Option<String> {
+    let parent = typing.parent_element()?;
+    // Percentages count from the padding box, inside the parent's border.
+    let r = parent.get_bounding_client_rect();
+    let [mut left, mut top, mut right, mut bottom] = sides(&r);
+    if let Some(p) = parent.dyn_ref::<web_sys::HtmlElement>() {
+        let scale = r.width() / f64::from(p.offset_width().max(1));
+        left += f64::from(p.client_left()) * scale;
+        top += f64::from(p.client_top()) * scale;
+        right = left + f64::from(p.client_width()) * scale;
+        bottom = top + f64::from(p.client_height()) * scale;
+    }
+    Some(place_css(
+        sides(&drawn.get_bounding_client_rect()),
+        [left, top, right, bottom],
+        grow,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn surface_takes_the_drawn_text_style() {
+        let drawn = |name: &str| {
+            match name {
+                "font-family" => "Inter",
+                "font-weight" => "700",
+                "text-align" => "center",
+                "color" => "rgb(1, 2, 3)",
+                "font-size" => "40px",
+                "line-height" => "54px",
+                "padding-top" => "10px",
+                "padding-left" => "20px",
+                _ => "",
+            }
+            .to_string()
+        };
+        let css = text_css(&drawn, 0.5);
+        for want in [
+            "font-family:Inter;",
+            "font-weight:700;",
+            "text-align:center;",
+            "color:rgb(1, 2, 3);",
+            "font-size:20.00px;",
+            "line-height:27.00px;",
+            "padding-top:5.00px;",
+            "padding-left:10.00px;",
+            "min-height:0;",
+        ] {
+            assert!(css.contains(want), "{want} missing in {css}");
+        }
+    }
+
+    #[test]
+    fn surface_sits_exactly_over_the_drawn_text() {
+        // A card's text, 100 wide and 20 tall, inside a box that is 200 by 100.
+        let css = place_css([60.0, 30.0, 160.0, 50.0], [10.0, 10.0, 210.0, 110.0], true);
+        assert_eq!(
+            css,
+            "inset:auto;left:25.0000%;top:20.0000%;width:50.0000%;height:auto;min-height:20.0000%;"
+        );
+        // A text box whose words fill it: the surface is the box.
+        let css = place_css([0.0, 0.0, 80.0, 40.0], [0.0, 0.0, 80.0, 40.0], false);
+        assert!(css.contains("left:0.0000%;top:0.0000%;width:100.0000%;height:100.0000%"));
+        // Nothing drawn (an empty box): the whole box, and it can still grow.
+        let css = place_css([5.0, 5.0, 5.0, 5.0], [0.0, 0.0, 80.0, 40.0], true);
+        assert!(css.contains("width:100%;height:auto;min-height:100%"));
+    }
 }
 
 pub(super) fn take(state: State) {
@@ -186,7 +360,18 @@ pub(super) fn take(state: State) {
         let Some(pin) = el.get_attribute("data-pin").filter(|_| shown(&el)) else {
             continue;
         };
-        let sides = sides(&el.get_bounding_client_rect());
+        // A timeline slot can be far bigger than its words (a hexagon's text slot): the card's
+        // box is its words and its marker, not the slot.
+        let own = el
+            .query_selector(".tlx-words")
+            .ok()
+            .flatten()
+            .filter(|w| {
+                let r = w.get_bounding_client_rect();
+                r.width() > 0.0 && r.height() > 0.0
+            })
+            .unwrap_or_else(|| el.clone());
+        let sides = sides(&own.get_bounding_client_rect());
         if let Some(id) = pin.strip_prefix("mark:").and_then(|v| v.parse().ok()) {
             join(&mut marks, id, sides);
         } else if let Some(id) = pin.strip_prefix("item:").and_then(|v| v.parse().ok()) {
@@ -277,8 +462,14 @@ pub(super) fn take(state: State) {
         .into_iter()
         .map(|(id, at)| (id, clipped(at)))
         .collect();
-    // Only a change redraws the boxes.
-    if state.fits.try_with_untracked(|f| *f != fits) == Some(true) {
+    // Only a change redraws the boxes. While a drag moves the drawn items, what they were is kept
+    // (the outline is worked out from it).
+    let dragging = state
+        .drag
+        .try_get_value()
+        .flatten()
+        .is_some_and(|d| d.moved);
+    if !dragging && state.fits.try_with_untracked(|f| *f != fits) == Some(true) {
         state.fits.set(fits);
     }
     if state.cards.try_with_untracked(|c| *c != cards) == Some(true) {

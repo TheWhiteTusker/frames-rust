@@ -331,7 +331,7 @@ impl Builder {
             let slack = 6.0;
             let line = Rect {
                 x: match b.style.align {
-                    Align::Left => x,
+                    Align::Left | Align::Justify => x,
                     Align::Center => x - slack / 2.0,
                     Align::Right => x - slack,
                 },

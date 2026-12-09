@@ -9,7 +9,10 @@ pub const MIN_SIDE: u32 = 200;
 pub const MAX_SIDE: u32 = 7680;
 
 mod brand;
+mod buttons;
+pub use buttons::*;
 mod builtin;
+mod card_text;
 mod cases;
 mod deck;
 mod deck_cards;
@@ -25,6 +28,10 @@ pub use welcome::{Welcome, WelcomeDesign, GUESTS_MAX, GUEST_MAX, HEADLINE_MAX, W
 mod design;
 mod layer;
 pub use layer::*;
+mod richedit;
+pub use richedit::*;
+mod richtext;
+pub use richtext::*;
 mod scale;
 pub use scale::*;
 mod map;

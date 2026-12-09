@@ -5,7 +5,7 @@
 use crate::{
     items::Item,
     layer::{FrameLook, Layer},
-    mapview::MapPicture,
+    mapview::{MapPicture, MapTurned},
     media::{media_url, MediaKinds, MediaView, Turned},
     pan::{Playing, TrackReach},
     remote::{close_full_screen, focus_first, is_back, map_is_open, move_focus, Dir},
@@ -16,9 +16,9 @@ use crate::{
 };
 use frames_core::{
     Align, BlockView, ButtonLook, ButtonShape, Card, Deck, Detail, FeedbackWall, FilterId,
-    FontRole, ItemColors, LayerItem, LayerKind, Link, MediaRef, ShowKind, ShowcaseLook, Slide,
-    SlideElement, SlideKind, SliderItem, SmartBlock, TextRole, TextStyle, Theme, TimelineLayout,
-    Transition, Welcome,
+    FontRole, ItemColors, LayerItem, LayerKind, LayerShape, Link, MediaRef, ShowKind, ShowcaseLook,
+    Slide, SlideElement, SlideKind, SliderItem, SmartBlock, TextRole, TextStyle, Theme,
+    TimelineLayout, Transition, Welcome,
 };
 use leptos::{context::Provider, prelude::*};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -99,6 +99,10 @@ fn styles_of(deck: &Deck) -> BTreeMap<String, TextStyle> {
             }
             SlideKind::Block(block) => {
                 for card in &block.cards {
+                    // A kind of text styled for the whole block, then what this card has itself.
+                    for (field, style) in &block.role_styles {
+                        styles.insert(format!("{}.{field}", card.id), *style);
+                    }
                     for (field, style) in &card.styles {
                         styles.insert(format!("{}.{field}", card.id), *style);
                     }
@@ -108,6 +112,26 @@ fn styles_of(deck: &Deck) -> BTreeMap<String, TextStyle> {
         }
     }
     styles
+}
+
+/// The words cards have styled inside, under the names the shared views look them up by.
+fn runs_of(deck: &Deck) -> BTreeMap<String, Vec<frames_core::Paragraph>> {
+    let mut runs = BTreeMap::new();
+    for card in deck
+        .slides
+        .iter()
+        .flat_map(|s| &s.elements)
+        .filter_map(|e| match &e.kind {
+            SlideKind::Block(block) => Some(block),
+            _ => None,
+        })
+        .flat_map(|b| &b.cards)
+    {
+        for (field, paras) in &card.runs {
+            runs.insert(format!("{}.{field}", card.id), paras.clone());
+        }
+    }
+    runs
 }
 
 fn item_of(card: &Card, ix: usize) -> Item {
@@ -125,6 +149,8 @@ fn item_of(card: &Card, ix: usize) -> Item {
         more_filters: card.filters.iter().skip(1).copied().collect(),
         focus: card.focus,
         turn: card.rotate,
+        radius: card.radius,
+        transparency: card.transparency,
         detail,
         marker: card.marker.clone(),
         text: card.text.clone(),
@@ -244,22 +270,46 @@ fn words_style(theme: &Theme, style: TextStyle, role: TextRole, behind: &str, fi
     let align = match style.align {
         Some(Align::Center) => "center",
         Some(Align::Right) => "right",
+        Some(Align::Justify) => "justify",
         _ => "left",
     };
     let bold = style.bold.unwrap_or(big || role == TextRole::Label);
+    // A size set in pixels is the frame's own pixels; the old three sizes follow the role.
+    let font_size = match style.px {
+        Some(px) => format!("{px}px"),
+        None => format!("calc({size} * {})", style.size.factor() * fit),
+    };
     let mut css = format!(
-        "font-size:calc({size} * {});color:{colour};text-align:{align};font-weight:{};font-family:var(--font-{});",
-        style.size.factor() * fit,
+        "font-size:{font_size};color:{colour};text-align:{align};font-weight:{};font-family:var(--font-{});",
         if bold { 700 } else { 400 },
         if heading { "heading" } else { "body" },
     );
     if style.italic {
         css.push_str("font-style:italic;");
     }
+    if style.underline {
+        css.push_str("text-decoration:underline;");
+    }
     if let Some(em) = style.spacing.em() {
         css.push_str(&format!("letter-spacing:{em}em;"));
     }
     css
+}
+
+#[cfg(test)]
+pub(crate) fn words_style_for_test(
+    theme: &Theme,
+    style: TextStyle,
+    role: TextRole,
+    behind: &str,
+    fit: f64,
+) -> String {
+    words_style(theme, style, role, behind, fit)
+}
+
+#[cfg(test)]
+pub(crate) fn button_style_for_test(theme: &Theme, look: ButtonLook, behind: &str) -> String {
+    button_style(theme, look, behind)
 }
 
 fn button_style(theme: &Theme, look: ButtonLook, behind: &str) -> String {
@@ -269,18 +319,44 @@ fn button_style(theme: &Theme, look: ButtonLook, behind: &str) -> String {
         ButtonShape::Rounded => "calc(var(--fu,1px)*16)",
         ButtonShape::Text => "0",
     };
-    format!(
-        "font-size:calc(var(--fu,1px)*{:.1});background:{};color:{};border-color:{};border-radius:{radius}",
-        28.0 * look.size.factor(),
+    let size = match look.text.px {
+        Some(px) => format!("{px}px"),
+        None => format!("calc(var(--fu,1px)*{:.1})", 28.0 * look.size.factor()),
+    };
+    let mut css = format!(
+        "font-size:{size};background:{};color:{};border-color:{};border-radius:{radius}",
         paint.fill.as_deref().unwrap_or("transparent"),
         paint.words,
         paint.border.as_deref().unwrap_or("transparent"),
-    )
+    );
+    if let Some(bold) = look.text.bold {
+        css.push_str(if bold {
+            ";font-weight:700"
+        } else {
+            ";font-weight:400"
+        });
+    }
+    if look.text.italic {
+        css.push_str(";font-style:italic");
+    }
+    if look.text.underline {
+        css.push_str(";text-decoration:underline");
+    }
+    css
+}
+
+/// The rounding of a picture's edges as a CSS length.
+fn picture_corner(e: &SlideElement) -> String {
+    match e.corners {
+        frames_core::PictureCorners::Brand => "var(--radius)".to_string(),
+        _ => format!("calc(var(--fu, 1px) * {})", e.radius.unwrap_or(24)),
+    }
 }
 
 /// The pictures, videos and maps, with their touchpoints.
 fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView {
     let touches: Vec<LayerItem> = media.iter().flat_map(|m| m.touches.clone()).collect();
+    let looks = crate::views::ItemLooks(media.iter().map(|m| (m.radius, m.transparency)).collect());
     let pictures: Vec<MediaRef> = media.into_iter().map(|m| m.media).collect();
     let item = Item {
         id,
@@ -290,6 +366,8 @@ fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView 
         more_filters: Vec::new(),
         focus: Default::default(),
         turn: 0,
+        radius: 0,
+        transparency: 0,
         detail: Detail {
             media: pictures,
             ..Detail::default()
@@ -309,7 +387,9 @@ fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView 
     view! {
         <div class="dk-media">
             <Provider value=shown>
-                <ItemDetail item attach=RwSignal::new(None) on_close=Callback::new(|()| {}) />
+                <Provider value=looks>
+                    <ItemDetail item attach=RwSignal::new(None) on_close=Callback::new(|()| {}) />
+                </Provider>
             </Provider>
         </div>
         {(!touches.is_empty())
@@ -319,11 +399,14 @@ fn slider(id: uuid::Uuid, media: Vec<SliderItem>, look: &Look) -> impl IntoView 
 
 /// `behind` is the colour its words are over.
 fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
+    // A text box that keeps its width: the words wrap, and it grows taller if they need room.
+    let grows = matches!(e.kind, SlideKind::Text { fixed: true, .. });
     let place = format!(
-        "left:{}%;top:{}%;width:{}%;height:{}%;opacity:{};",
+        "left:{}%;top:{}%;width:{}%;{}:{}%;opacity:{};",
         e.x,
         e.y,
         e.w,
+        if grows { "min-height" } else { "height" },
         e.h,
         1.0 - f64::from(e.transparency) / 100.0
     );
@@ -341,7 +424,11 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
     });
     // Text is drawn only as big as its words, so only that much can be pressed.
     let hug = match &e.kind {
-        SlideKind::Text { style, .. } => Some(match style.align {
+        SlideKind::Text {
+            fixed: false,
+            style,
+            ..
+        } => Some(match style.align {
             Some(Align::Center) => "center",
             Some(Align::Right) => "right",
             _ => "left",
@@ -358,8 +445,14 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
         return view! { <div style=at data-slider=id>{slider(e.id, media, look)}</div> }.into_any();
     }
     let inside = match e.kind {
-        SlideKind::Text { text, style, role } => {
-            let shown = if text.is_empty() && role == TextRole::Heading {
+        SlideKind::Text {
+            text,
+            style,
+            role,
+            rich,
+            fixed,
+        } => {
+            let shown = if text.is_empty() && role == TextRole::Heading && rich.is_empty() {
                 look.name.clone()
             } else {
                 text
@@ -371,20 +464,67 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
                 TextRole::Body => scale.subheading * 1.15,
                 _ => scale.subheading,
             };
-            let fit = frames_core::fit_text(
-                &shown,
-                f64::from(e.w) / 100.0 * f64::from(look.width),
-                f64::from(e.h) / 100.0 * f64::from(look.height),
-                size * style.size.factor(),
-            );
+            // Only text of the old kind is made smaller to fit; a size that was set is kept, and
+            // a box that keeps its width grows instead.
+            let fit = if fixed || style.px.is_some() {
+                1.0
+            } else {
+                frames_core::fit_text(
+                    &shown,
+                    f64::from(e.w) / 100.0 * f64::from(look.width),
+                    f64::from(e.h) / 100.0 * f64::from(look.height),
+                    size * style.size.factor(),
+                )
+            };
             let css = words_style(theme, style, role, behind, fit);
-            view! { <div class="dk-words" style=css>{shown}</div> }.into_any()
+            if rich.is_empty() && style.list.is_none() {
+                view! { <div class="dk-words" style=css>{shown}</div> }.into_any()
+            } else {
+                let paragraphs = frames_core::shown_paragraphs(&shown, &rich);
+                let inner = crate::rich::paragraphs_view(&paragraphs, &style, theme);
+                view! { <div class="dk-words dk-rich" style=css>{inner}</div> }.into_any()
+            }
         }
         SlideKind::Image { media } => match (media, e.map.clone()) {
-            (Some(id), Some(map)) => view! { <MapPicture id map=*map class="dk-fit" /> }.into_any(),
-            (media, _) => media
-                .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" /> })
-                .into_any(),
+            (Some(id), Some(map)) if e.rotate.is_multiple_of(360) && e.corners.is_square() => {
+                view! { <MapPicture id map=*map class="dk-fit" /> }.into_any()
+            }
+            (Some(id), Some(map)) => {
+                let aspect = f64::from(e.w) * f64::from(look.width)
+                    / (f64::from(e.h) * f64::from(look.height)).max(1.0);
+                let corner = if e.corners.is_square() {
+                    String::new()
+                } else {
+                    picture_corner(&e)
+                };
+                view! { <MapTurned id map=*map rotate=e.rotate corner aspect /> }.into_any()
+            }
+            (media, _) if !e.corners.is_square() && e.rotate.is_multiple_of(360) => {
+                // The picture's own edges are rounded; it is still shown whole.
+                let corner = picture_corner(&e);
+                media
+                    .map(|id| {
+                        view! {
+                            <div class="dk-round" style=format!("--corner:{corner}")>
+                                <MediaView id />
+                            </div>
+                        }
+                    })
+                    .into_any()
+            }
+            (media, _) => {
+                let aspect = f64::from(e.w) * f64::from(look.width)
+                    / (f64::from(e.h) * f64::from(look.height)).max(1.0);
+                // Rotated: rounded edges follow the picture, not its box.
+                let corner = if e.corners.is_square() {
+                    String::new()
+                } else {
+                    picture_corner(&e)
+                };
+                media
+                    .map(|id| view! { <Turned id rotate=e.rotate class="dk-fit" aspect corner /> })
+                    .into_any()
+            }
         },
         // On the left half it sits against its left edge, in line with the words.
         SlideKind::Logo => {
@@ -405,12 +545,31 @@ fn element(e: SlideElement, look: &Look, nav: Nav, behind: &str) -> AnyView {
             item.border = e.border;
             item.border_ink = e.border_ink;
             item.radius = e.radius;
+            item.no_fill = e.no_fill;
             item.weight = e.weight;
             item.dashed = e.dashed;
             item.arrows = e.arrows;
             let screen = theme.background.clone();
-            view! { <Layer items=vec![item] screen width=look.width height=look.height /> }
+            let turn = format!(
+                "position:absolute;inset:0;transform:rotate({}deg)",
+                e.rotate % 360
+            );
+            if e.sides >= 3 && shape == LayerShape::Rect {
+                // A regular polygon, as wide and tall as its box.
+                let fill = crate::stage::css_safe(theme.ink(ink).unwrap_or(&theme.accent));
+                let style = format!(
+                    "{turn};background:{fill};clip-path:polygon({})",
+                    frames_core::polygon_points(e.sides)
+                );
+                view! { <div style=style></div> }.into_any()
+            } else {
+                view! {
+                    <div style=turn>
+                        <Layer items=vec![item] screen width=look.width height=look.height />
+                    </div>
+                }
                 .into_any()
+            }
         }
         SlideKind::Button { label, look } => {
             let css = button_style(theme, look, behind);
@@ -501,12 +660,10 @@ fn slide_view(
 /// What the shared views look for.
 fn provide_views(deck: &Deck, kinds: MediaKinds) {
     provide_context(kinds);
-    provide_context(FrameLook::new(
-        &deck.theme,
-        deck.width,
-        deck.height,
-        styles_of(deck),
-    ));
+    provide_context(
+        FrameLook::new(&deck.theme, deck.width, deck.height, styles_of(deck))
+            .with_runs(runs_of(deck)),
+    );
     provide_context(ShowKind::Products);
     provide_context(FeedbackWall::default());
     provide_context(Welcome::default());
@@ -833,8 +990,11 @@ button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;
   line-height:1.2;font-family:var(--font-body)}
 .dk-hug{pointer-events:none}
 .dk-hugged{display:inline-block;vertical-align:top;max-width:100%;max-height:100%;overflow:hidden;pointer-events:auto}
-.dk-words{white-space:pre-wrap;line-height:1.35}
+.dk-words{white-space:pre-wrap;line-height:1.35;overflow-wrap:anywhere}
+.dk-rich{white-space:normal}
 .dk-fit{width:100%;height:100%;object-fit:contain;display:block}
+.dk-round{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.dk-round>img,.dk-round>video{width:auto;height:auto;max-width:100%;max-height:100%;display:block;border-radius:var(--corner)}
 .dk-left{object-position:left bottom}
 .dk-block.dk-own .cs-logo{left:72px;right:auto;top:auto;bottom:24px}
 .dk-block.dk-own .fb-head .frame-logo{position:absolute;left:72px;bottom:24px;margin:0}
@@ -858,3 +1018,58 @@ button.dk-link{background:none;border:0;padding:0;color:inherit;text-align:left;
 .dk-over{position:absolute;inset:0;pointer-events:none}
 .dk-over button,.dk-over .tp-veil{pointer-events:auto}
 "#;
+
+#[cfg(test)]
+mod role_style_tests {
+    use super::styles_of;
+    use frames_core::{builtin_templates, Deck, InteractiveFrame, SlideKind, TextStyle, Theme};
+    use uuid::Uuid;
+
+    fn deck() -> Deck {
+        let media = |_: &str| Some(Uuid::from_u128(7));
+        builtin_templates(&Theme::default(), &media)
+            .into_iter()
+            .find_map(|t| {
+                let content = serde_json::to_value(&t.content).ok()?;
+                let f: InteractiveFrame = serde_json::from_value(content.clone()).ok()?;
+                let (deck, _) = Deck::from_frame(&f, content, &|_| false).ok()?;
+                deck.slides
+                    .iter()
+                    .any(|s| s.block().is_some_and(|b| b.cards.len() > 2))
+                    .then_some(deck)
+            })
+            .expect("a template with cards")
+    }
+
+    #[test]
+    fn a_role_style_reaches_every_card_and_a_cards_own_wins() {
+        let mut deck = deck();
+        let big = TextStyle {
+            px: Some(40),
+            ..TextStyle::default()
+        };
+        let mine = TextStyle {
+            px: Some(18),
+            ..TextStyle::default()
+        };
+        let mut first = None;
+        for e in deck.slides.iter_mut().flat_map(|s| &mut s.elements) {
+            if let SlideKind::Block(b) = &mut e.kind {
+                if b.cards.len() > 2 {
+                    b.role_styles.insert("title".into(), big);
+                    b.cards[0].styles.insert("title".into(), mine);
+                    first = Some(b.cards.iter().map(|c| c.id).collect::<Vec<_>>());
+                }
+            }
+        }
+        let ids = first.unwrap();
+        let styles = styles_of(&deck);
+        assert_eq!(styles[&format!("{}.title", ids[0])].px, Some(18));
+        for id in &ids[1..] {
+            assert_eq!(styles[&format!("{id}.title")].px, Some(40));
+        }
+        // Without a role style nothing is added: cards keep the template's look.
+        let plain = styles_of(&self::deck());
+        assert!(plain.keys().all(|k| !k.ends_with(".title")));
+    }
+}

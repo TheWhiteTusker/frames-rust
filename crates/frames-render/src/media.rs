@@ -75,24 +75,72 @@ impl MediaKinds {
 /// `MediaView` turned by `rotate` degrees, still shown whole. `class` goes on the box it fills,
 /// which has to get its size from the layout around it.
 #[component]
-pub fn Turned(id: MediaId, rotate: u16, #[prop(into)] class: String) -> impl IntoView {
-    if rotate.is_multiple_of(360) {
+pub fn Turned(
+    id: MediaId,
+    rotate: u16,
+    #[prop(into)] class: String,
+    /// Width over height of the box it fills, so a slanted picture is made small enough to stay whole.
+    #[prop(optional)]
+    aspect: Option<f64>,
+    /// Rounded edges (a CSS length): the picture's own edges, not its box's.
+    #[prop(optional, into)]
+    corner: String,
+    /// How see-through it is, 0 (solid) to 1.
+    #[prop(default = 1.0)]
+    opacity: f64,
+) -> impl IntoView {
+    if rotate.is_multiple_of(360) && corner.is_empty() && opacity >= 1.0 {
         return view! { <MediaView id class /> }.into_any();
     }
+    let mut style = format!(
+        "--turn:{rotate}deg;--fit:{:.4}",
+        fit_scale(rotate, aspect.unwrap_or(1.0))
+    );
+    if !corner.is_empty() {
+        style.push_str(&format!(";--corner:{corner}"));
+    }
+    if opacity < 1.0 {
+        style.push_str(&format!(";opacity:{opacity}"));
+    }
     view! {
-        <div class=format!("{class} {}", turn_class(rotate)) style=format!("--turn:{rotate}deg")>
+        <div class=format!("{class} {}", turn_classes(rotate, !corner.is_empty())) style=style>
             <MediaView id />
         </div>
     }
     .into_any()
 }
 
+/// The classes of a box whose picture is turned, and maybe has rounded edges.
+pub(crate) fn turn_classes(rotate: u16, round: bool) -> String {
+    let base = match rotate % 360 {
+        90 | 270 => "turned turned-side",
+        _ => "turned",
+    };
+    if round {
+        format!("{base} turned-round")
+    } else {
+        base.to_string()
+    }
+}
+
+/// How much smaller a picture turned by `rotate` degrees must be drawn to stay inside a box that
+/// is `aspect` times as wide as tall. Quarter turns are handled by swapping the sides instead.
+pub(crate) fn fit_scale(rotate: u16, aspect: f64) -> f64 {
+    if rotate.is_multiple_of(90) {
+        return 1.0;
+    }
+    let (s, c) = f64::from(rotate % 360).to_radians().sin_cos();
+    let (s, c) = (s.abs(), c.abs());
+    let a = aspect.max(0.01);
+    (a / (a * c + s)).min(1.0 / (a * s + c)).min(1.0)
+}
+
 /// The classes of a box whose picture or video is turned.
 pub(crate) fn turn_class(rotate: u16) -> &'static str {
     match rotate % 360 {
         0 => "",
-        180 => "turned",
-        _ => "turned turned-side",
+        90 | 270 => "turned turned-side",
+        _ => "turned",
     }
 }
 
@@ -132,5 +180,21 @@ pub fn MediaView(id: MediaId, #[prop(optional, into)] class: String) -> impl Int
             <img class=class src=src alt="" draggable="false" loading=small.then_some("lazy") />
         }
         .into_any()
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::fit_scale;
+
+    #[test]
+    fn a_slanted_picture_fits_inside_its_box() {
+        assert_eq!(fit_scale(0, 2.0), 1.0);
+        // 45 degrees, square box: the corners reach 1.414 times as far.
+        assert!((fit_scale(45, 1.0) - std::f64::consts::FRAC_1_SQRT_2).abs() < 0.001);
+        // A wide box and a slight turn: both sides must still fit.
+        let f = fit_scale(20, 2.0);
+        let (s, c) = 20f64.to_radians().sin_cos();
+        assert!(f * (2.0 * c + s) <= 2.0 + 1e-9 && f * (2.0 * s + c) <= 1.0 + 1e-9);
     }
 }

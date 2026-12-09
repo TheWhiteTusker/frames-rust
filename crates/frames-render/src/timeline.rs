@@ -203,13 +203,13 @@ fn Card(
                         ctx.on_select.run(Some(NodePath::Item(id)));
                     }
                 >
-                    <Turned id=media rotate=item.cover_turn() class="tl2-media" />
+                    <Turned id=media rotate=item.cover_turn() class="tl2-media" corner=item.cover_corner() opacity=item.cover_opacity() />
                 </div>
             }
             .into_any(),
             (Some(media), None) => view! {
                 <div class="tl2-img">
-                    <Turned id=media rotate=item.cover_turn() class="tl2-media" />
+                    <Turned id=media rotate=item.cover_turn() class="tl2-media" corner=item.cover_corner() opacity=item.cover_opacity() />
                 </div>
             }
             .into_any(),

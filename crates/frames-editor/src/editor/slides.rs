@@ -6,9 +6,13 @@ mod canvas;
 mod cards;
 mod case_panel;
 mod frame;
+mod insert;
 mod measure;
+mod rich;
+mod sections;
 mod slider;
 mod tools;
+mod words;
 
 use super::overlays::PreviewFrame;
 use crate::{
@@ -18,8 +22,7 @@ use crate::{
 };
 use frames_core::{
     AlignTo, BlockView, Card, CardField, Deck, InteractiveFrame, LayerShape, Link, Marker, Order,
-    ShowKind, ShowcaseStyle, Slide, SlideElement, SlideKind, SliderItem, Table, TextRole,
-    Transition,
+    ShowKind, ShowcaseStyle, Slide, SlideElement, SlideKind, SliderItem, TextRole, Transition,
 };
 use frames_render::{MediaKinds, SlideStill};
 use leptos::{ev, prelude::*, task::spawn_local, wasm_bindgen::JsCast, web_sys};
@@ -165,8 +168,13 @@ struct State {
     sel: RwSignal<Vec<Uuid>>,
     /// The element being typed in, and the words so far.
     typing: RwSignal<Option<Uuid>>,
+    /// The text being typed in a text box, as paragraphs; `rich_rev` says it must be drawn again.
+    rich: RwSignal<Option<rich::Rich>>,
+    rich_rev: RwSignal<u32>,
     draft: RwSignal<String>,
     clipboard: RwSignal<Vec<SlideElement>>,
+    /// How many times the copied items have been pasted since the copy, each a step further.
+    pasted: RwSignal<u32>,
     picking: RwSignal<Option<Pick>>,
     /// The list of places the selected element can lead to is open.
     linking: RwSignal<bool>,
@@ -175,6 +183,11 @@ struct State {
     drag: StoredValue<Option<canvas::Drag>>,
     /// The box being drawn over empty space to select what it touches.
     lasso: RwSignal<Option<canvas::Lasso>>,
+    /// Items outlined by the Sections panel (not a selection).
+    lit: RwSignal<Vec<Uuid>>,
+    /// "Make this a section" asking for a title: where the box goes, and what is being made one.
+    naming: RwSignal<Option<([f64; 3], Vec<Uuid>)>>,
+    name_draft: RwSignal<String>,
     /// Where the dragged elements are now; the deck changes when they are let go.
     live: RwSignal<Vec<(Uuid, [f32; 4])>>,
     /// The selected card of the smart block.
@@ -189,6 +202,11 @@ struct State {
     markers: RwSignal<Vec<(Uuid, [f32; 4])>>,
     /// The words of a card being typed in, and where.
     part: RwSignal<Option<(Uuid, CardField, [f32; 4])>>,
+    /// The card's words that are selected (typing or not): the Text panel acts on them. Counts
+    /// only while their card is the selected one.
+    part_sel: RwSignal<Option<(Uuid, CardField)>>,
+    /// The deck as it was when typing in a card began: the one step of undo for what is typed.
+    origin: StoredValue<Option<(Deck, usize)>>,
     /// The strip or folder shown open.
     opened: RwSignal<Option<Uuid>>,
     /// How far along a long track the canvas is.
@@ -221,9 +239,14 @@ struct State {
     error: RwSignal<Option<String>>,
     /// The panel and dialog opened from the Frame menu or the header.
     side: RwSignal<Option<frame::Side>>,
+    /// The Insert panel, open until its × is clicked; what is selected shows its own panel over it.
+    insert: RwSignal<Option<insert::View>>,
     showing: RwSignal<Option<frame::Dialog>>,
     /// The next selection leaves the panel open: it was placed from the panel.
     keep_side: StoredValue<bool>,
+    /// Something was just inserted while the Insert panel was open: the panel stays until an item
+    /// on the slide is clicked.
+    held: RwSignal<bool>,
 }
 
 impl State {
@@ -294,15 +317,33 @@ impl State {
         });
     }
 
+    /// Like `on_slide`, but joins the step already on the undo list (a slider being dragged).
+    fn on_slide_again(self, f: impl FnOnce(&mut Slide)) {
+        let at = self.at.get_untracked();
+        let mut deck = self.deck.get_untracked();
+        if let Some(slide) = deck.slides.get_mut(at) {
+            f(slide);
+        }
+        self.deck.set(deck);
+        self.keep();
+    }
+
     fn start_typing(self, id: Uuid) {
         let words = self.slide_now().and_then(|s| match &s.element(id)?.kind {
             SlideKind::Text { text, .. } => Some(text.clone()),
-            SlideKind::Button { label, .. } => Some(label.clone()),
             _ => None,
         });
         if let Some(words) = words {
             self.sel.set(vec![id]);
             self.draft.set(words);
+            // A text is typed as paragraphs, so styled words keep their styles.
+            let paras = self.slide_now().and_then(|s| match &s.element(id)?.kind {
+                SlideKind::Text { text, rich, .. } => {
+                    Some(frames_core::shown_paragraphs(text, rich))
+                }
+                _ => None,
+            });
+            self.rich.set(paras.map(|p| rich::Rich::new(id, p)));
             self.typing.set(Some(id));
         }
     }
@@ -314,7 +355,32 @@ impl State {
             return;
         };
         self.typing.set(None);
+        let typed = self.rich.try_update(Option::take).flatten();
         let words = self.draft.get_untracked();
+        if let Some(typed) = typed.filter(|t| t.id == id) {
+            let words = frames_core::words_of(&typed.paras);
+            let paras = typed.paras;
+            let now = self.slide_now().and_then(|s| match &s.element(id)?.kind {
+                SlideKind::Text { text, rich, .. } => Some((text.clone(), rich.clone())),
+                _ => None,
+            });
+            let rich_now = if frames_core::is_plain(&paras) {
+                Vec::new()
+            } else {
+                paras
+            };
+            if now.is_some_and(|(text, rich)| text != words || rich != rich_now) {
+                self.on_slide(|s| {
+                    if let Some(SlideKind::Text { text, rich, .. }) =
+                        s.element_mut(id).map(|e| &mut e.kind)
+                    {
+                        *text = words;
+                        *rich = rich_now;
+                    }
+                });
+            }
+            return;
+        }
         let table = self.slide_now().and_then(|s| match &s.element(id)?.kind {
             SlideKind::Table(t) => Some(t.clone()),
             _ => None,
@@ -339,17 +405,18 @@ impl State {
             .slide_now()
             .and_then(|s| match &s.element(id)?.kind {
                 SlideKind::Text { text, .. } => Some(*text != words),
-                SlideKind::Button { label, .. } => Some(*label != words),
                 _ => None,
             })
             .unwrap_or(false);
         if changed {
             self.on_slide(|s| {
                 if let Some(e) = s.element_mut(id) {
-                    match &mut e.kind {
-                        SlideKind::Text { text, .. } => *text = words,
-                        SlideKind::Button { label, .. } => *label = words,
-                        _ => {}
+                    if let SlideKind::Text { text, rich, .. } = &mut e.kind {
+                        // Styled words keep their paragraphs' looks through the retyping.
+                        if !rich.is_empty() {
+                            *rich = frames_core::retext(rich, &words);
+                        }
+                        *text = words;
                     }
                 }
             });
@@ -392,10 +459,14 @@ impl State {
 
     fn insert_at(self, kind: SlideKind, bounds: [f32; 4]) {
         self.finish_typing();
-        let element = SlideElement::new(Uuid::new_v4(), bounds, kind);
+        let mut element = SlideElement::new(Uuid::new_v4(), bounds, kind);
+        frames_core::settle_inks(&mut element);
         let id = element.id;
         let mut put = id;
         self.on_slide(|s| put = s.paste(&[element]).first().copied().unwrap_or(id));
+        // What was inserted opens its own panel (Insert returns when it is closed).
+        self.held.set(false);
+        self.keep_side.set_value(true);
         self.sel.set(vec![put]);
     }
 
@@ -409,6 +480,9 @@ impl State {
                 text: String::new(),
                 style: Default::default(),
                 role: TextRole::Plain,
+                rich: Vec::new(),
+                // Its width stays as set; the words wrap and the box grows if they need room.
+                fixed: true,
             },
             30.0,
             10.0,
@@ -554,11 +628,100 @@ impl State {
         self.open_links();
     }
 
-    fn make_section(self) {
+    /// Asks for the new section's title, in a box at `at`.
+    fn ask_section_title(self, at: [f64; 3]) {
         self.finish_typing();
         let sel = self.sel.get_untracked();
-        self.change(|d, at| d.make_section(at, &sel).unwrap_or(at));
-        self.sel.set(Vec::new());
+        if sel.is_empty() {
+            return;
+        }
+        let guess = self
+            .deck
+            .with_untracked(|d| d.section_title_guess(self.at.get_untracked(), &sel));
+        self.name_draft.set(guess);
+        self.naming.set(Some((at, sel)));
+    }
+
+    /// Makes the section, naming it `title` (never empty). It leads nowhere until it is linked.
+    fn make_section_named(self, title: &str) {
+        let title = title.trim().to_string();
+        let Some((_, sel)) = self.naming.get_untracked() else {
+            return;
+        };
+        if title.is_empty() {
+            return;
+        }
+        self.naming.set(None);
+        self.change(|d, at| {
+            d.make_section_titled(at, &sel, &title);
+            at
+        });
+        // The section stays selected: its panel opens.
+        self.sel.set(sel);
+    }
+
+    /// The name of the section the selection is, if it is one.
+    fn section_name(self) -> Option<String> {
+        if self.card.get_untracked().is_some() {
+            return None;
+        }
+        let sel = self.sel.get_untracked();
+        let at = self.at.get_untracked();
+        self.deck.with_untracked(|d| d.section_name(at, &sel))
+    }
+
+    /// Renames the section holding `items` (not the slide it leads to).
+    fn rename_section(self, items: &[Uuid], name: &str) {
+        if name.trim().is_empty() {
+            return;
+        }
+        let name = name.to_string();
+        self.change(|d, at| {
+            d.rename_section(at, items, &name);
+            at
+        });
+    }
+
+    /// Takes the section holding `items` apart: no name, no group, no link. One undo step.
+    fn ungroup_section(self, items: &[Uuid]) {
+        self.finish_typing();
+        self.linking.set(false);
+        self.change(|d, at| {
+            d.ungroup_section(at, items);
+            at
+        });
+        self.lit.set(Vec::new());
+    }
+
+    /// Link, "New slide": a slide named for the section, after the last section slide, linked.
+    fn link_new_slide(self) {
+        self.linking.set(false);
+        let sel = self.sel.get_untracked();
+        self.change(|d, at| {
+            d.link_new_slide(at, &sel);
+            at
+        });
+    }
+
+    fn rename_slide(self, id: Uuid, name: &str) {
+        if name.trim().is_empty() {
+            return;
+        }
+        let name = name.to_string();
+        self.change(|d, at| {
+            d.rename_slide(id, &name);
+            at
+        });
+    }
+
+    fn open_slide(self, id: Uuid) {
+        let at = self
+            .deck
+            .with_untracked(|d| d.slides.iter().position(|s| s.id == id));
+        if let Some(at) = at {
+            self.sel.set(Vec::new());
+            self.at.set(at);
+        }
     }
 
     fn open_linked(self) {
@@ -577,6 +740,8 @@ impl State {
     fn open_links(self) {
         if self.link_target().is_some() {
             self.finish_typing();
+            self.held.set(false);
+            self.side.set(None);
             set_timeout(move || self.linking.set(true), std::time::Duration::ZERO);
         }
     }
@@ -586,10 +751,11 @@ impl State {
         let card = self.card.get_untracked();
         let sel = self.sel.get_untracked();
         self.on_slide(|s| {
+            // What is grouped leads one way: the same link on every member.
+            if card.is_none() {
+                s.set_link(&sel, link);
+            }
             for e in &mut s.elements {
-                if card.is_none() && sel.contains(&e.id) {
-                    e.link = link;
-                }
                 if let SlideKind::Block(block) = &mut e.kind {
                     for c in &mut block.cards {
                         if Some(c.id) == card {
@@ -601,6 +767,25 @@ impl State {
         });
     }
 
+    /// Shows the Slide panel (nothing selected) and brings one of its sections into view.
+    fn show_slide_panel(self, section: &'static str) {
+        self.finish_typing();
+        self.sel.set(Vec::new());
+        self.card.set(None);
+        self.touch.set(None);
+        self.picking.set(None);
+        self.side.set(None);
+        self.insert.set(None);
+        set_timeout(
+            move || {
+                if let Some(el) = document().get_element_by_id(section) {
+                    el.scroll_into_view();
+                }
+            },
+            std::time::Duration::from_millis(30),
+        );
+    }
+
     fn selected(self) -> bool {
         !self.sel.with_untracked(Vec::is_empty)
     }
@@ -610,6 +795,7 @@ impl State {
         if let Some(copies) = self.slide_now().map(|s| s.copies(&sel)) {
             if !copies.is_empty() {
                 self.clipboard.set(copies);
+                self.pasted.set(0);
             }
         }
     }
@@ -637,8 +823,38 @@ impl State {
         self.sel.set(ids);
     }
 
+    /// Pastes the copied items a step (about 20 px) right and down from where they were copied;
+    /// each paste goes one step further.
     fn paste(self) {
-        self.put(&self.clipboard.get_untracked());
+        let (w, h) = self
+            .deck
+            .with_untracked(|d| (d.width.max(1) as f32, d.height.max(1) as f32));
+        let n = self.pasted.get_untracked() + 1;
+        self.pasted.set(n);
+        let step = n as f32 * 20.0;
+        self.put_by(step / w * 100.0, step / h * 100.0);
+    }
+
+    /// Pastes the copied items with their top left corner at (`x`, `y`), percent of the slide.
+    fn paste_at(self, x: f32, y: f32) {
+        let items = self.clipboard.get_untracked();
+        let left = items.iter().map(|e| e.x).fold(f32::MAX, f32::min);
+        let top = items.iter().map(|e| e.y).fold(f32::MAX, f32::min);
+        if !items.is_empty() {
+            self.put_by(x - left, y - top);
+        }
+    }
+
+    fn put_by(self, dx: f32, dy: f32) {
+        let items = self.clipboard.get_untracked();
+        if items.is_empty() {
+            return;
+        }
+        let mut ids = Vec::new();
+        self.on_slide(|s| ids = s.paste_by(&items, dx, dy));
+        if !ids.is_empty() {
+            self.sel.set(ids);
+        }
     }
 
     fn copy_here(self) {
@@ -789,17 +1005,75 @@ fn act(
     row(open, words, can.then(|| Callback::new(move |()| run())))
 }
 
+/// "Paste": greyed only while nothing has been copied (checked live, not when the menu was built).
+fn paste_row(state: State, open: RwSignal<Option<&'static str>>) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            role="menuitem"
+            disabled=move || state.clipboard.with(Vec::is_empty)
+            on:click=move |_| {
+                open.set(None);
+                state.paste();
+            }
+        >
+            "Paste (Ctrl+V)"
+        </button>
+    }
+}
+
 /// What can be done with the selection; the Edit and Arrange menus and right-click share these.
 fn clipboard_rows(state: State, open: RwSignal<Option<&'static str>>) -> impl IntoView {
     let has = state.selected();
-    let held = !state.clipboard.with_untracked(Vec::is_empty);
     let card = state.card.get_untracked().is_some();
     view! {
         {act(open, "Cut (Ctrl+X)", has, move || state.cut())}
         {act(open, "Copy (Ctrl+C)", has, move || state.copy())}
-        {act(open, "Paste (Ctrl+V)", held, move || state.paste())}
+        {paste_row(state, open)}
         {act(open, "Duplicate (Ctrl+D)", has || card, move || state.copy_here())}
         {act(open, "Delete (Del)", has || card, move || state.remove())}
+    }
+}
+
+/// "Make this a section" (not for a section) or "Ungroup section" (sections only): shared by
+/// right-click and the panels.
+fn section_rows(state: State, open: RwSignal<Option<&'static str>>, at: [f64; 3]) -> impl IntoView {
+    match state.section_name() {
+        Some(_) => {
+            let items = state.sel.get_untracked();
+            act(open, "Ungroup section", true, move || {
+                state.ungroup_section(&items)
+            })
+            .into_any()
+        }
+        None => act(open, "Make this a section", state.selected(), move || {
+            state.ask_section_title(at)
+        })
+        .into_any(),
+    }
+}
+
+/// Where a box opened from the right panel goes: beside the panel, near its top.
+fn panel_at() -> [f64; 3] {
+    let width = leptos::web_sys::window()
+        .and_then(|w| w.inner_width().ok())
+        .and_then(|w| w.as_f64())
+        .unwrap_or(1200.0);
+    [(width - 400.0).max(0.0), 160.0, 160.0]
+}
+
+/// The actions for a selection of several items or a section, as in right-click (the link rows
+/// are the panel's own Link section): the same rows, in the same order, between the same dividers.
+fn selection_actions(state: State, at: [f64; 3]) -> impl IntoView {
+    let shut = RwSignal::new(None::<&'static str>);
+    view! {
+        <div class="sd-actions fx-menu">
+            {section_rows(state, shut, at)}
+            <div class="fx-menu-sep" role="separator"></div>
+            {order_rows(state, shut)}
+            <div class="fx-menu-sep" role="separator"></div>
+            {clipboard_rows(state, shut)}
+        </div>
     }
 }
 
@@ -807,74 +1081,15 @@ fn order_rows(state: State, open: RwSignal<Option<&'static str>>) -> impl IntoVi
     let has = state.selected();
     let lock = if state.locked() { "Unlock" } else { "Lock" };
     view! {
-        {act(open, "Bring forward", has, move || state.arrange(Order::Forward))}
         {act(open, "Bring to front", has, move || state.arrange(Order::Front))}
-        {act(open, "Send backward", has, move || state.arrange(Order::Backward))}
         {act(open, "Send to back", has, move || state.arrange(Order::Back))}
         {act(open, lock, has, move || state.toggle_lock())}
     }
 }
 
-fn menu_rows(state: State, open: RwSignal<Option<&'static str>>, menu: &str) -> impl IntoView {
-    let on = |f: fn(State)| Some(Callback::new(move |()| f(state)));
-    let later =
-        |words: &'static [&'static str]| words.iter().map(|w| row(open, w, None)).collect_view();
-    let delete = state
-        .deck
-        .with_untracked(|d| d.can_delete(state.at.get_untracked()))
-        .then(|| Callback::new(move |()| state.delete()));
-    match menu {
-        "Edit" => view! {
-            {row(open, "Undo (Ctrl+Z)", on(State::undo))}
-            {row(open, "Redo (Ctrl+Y)", on(State::redo))}
-            {clipboard_rows(state, open)}
-            {act(open, "Select all (Ctrl+A)", true, move || state.select_all())}
-        }
-        .into_any(),
-        "Insert" => {
-            let logo = state.deck.with_untracked(|d| d.theme.logo.is_some());
-            view! {
-                {act(open, "Text", true, move || state.insert_text())}
-                {act(open, "Picture", true, move || state.picking.set(Some(Pick::Picture)))}
-                {act(open, "Video", true, move || state.picking.set(Some(Pick::Video)))}
-                {act(open, "Map", true, move || state.mapping.set(Some((Uuid::nil(), None))))}
-                {act(open, "Rectangle", true, move || state.insert_shape(LayerShape::Rect))}
-                {act(open, "Circle", true, move || state.insert_shape(LayerShape::Circle))}
-                {act(open, "Line", true, move || state.insert_shape(LayerShape::Line))}
-                {act(open, "Logo", logo, move || state.insert(SlideKind::Logo, 14.0, 9.0))}
-                {act(open, "Table", true, move || {
-                    let size = state
-                        .deck
-                        .with_untracked(|d| 28 * d.width.min(d.height) / 1080);
-                    state.insert(SlideKind::Table(Box::new(Table::new(3, 3, size))), 50.0, 30.0);
-                })}
-                {act(open, "Icon…", true, move || state.showing.set(Some(frame::Dialog::Icon(None))))}
-                {row(open, "Media slider", on(slider::insert))}
-                {act(open, "Link (Ctrl+K)", state.link_target().is_some(), move || state.open_links())}
-            }
-            .into_any()
-        }
-        "Slide" => {
-            let welcome = if state.in_welcome() {
-                "Remove from welcome loop"
-            } else {
-                "Add to welcome loop"
-            };
-            view! {
-                {row(open, "New slide", on(State::add))}
-                {row(open, "Duplicate slide", on(State::duplicate))}
-                {row(open, "Delete slide", delete)}
-                {act(open, "Background", true, move || state.picking.set(Some(Pick::Background)))}
-                {act(open, "Transition: none", true, move || state.transition(Transition::None))}
-                {act(open, "Transition: fade", true, move || state.transition(Transition::Fade))}
-                {act(open, "Transition: slide", true, move || state.transition(Transition::Slide))}
-                {later(&["Layout"])}
-                {frames_core::SHOW_WELCOME_LOOP
-                    .then(|| row(open, welcome, on(State::toggle_welcome)))}
-            }
-            .into_any()
-        }
-        _ => {
+fn menu_rows(state: State, open: RwSignal<Option<&'static str>>) -> impl IntoView {
+    {
+        {
             let has = state.selected();
             let several = state.sel.with_untracked(|s| s.len() > 1);
             let aligns = [
@@ -922,13 +1137,19 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         name: StoredValue::new(name.clone()),
         sel: RwSignal::new(Vec::new()),
         typing: RwSignal::new(None),
+        rich: RwSignal::new(None),
+        rich_rev: RwSignal::new(0),
         draft: RwSignal::new(String::new()),
         clipboard: RwSignal::new(Vec::new()),
+        pasted: RwSignal::new(0),
         picking: RwSignal::new(None),
         linking: RwSignal::new(false),
         context: RwSignal::new(None),
         drag: StoredValue::new(None),
         lasso: RwSignal::new(None),
+        lit: RwSignal::new(Vec::new()),
+        naming: RwSignal::new(None),
+        name_draft: RwSignal::new(String::new()),
         live: RwSignal::new(Vec::new()),
         card: RwSignal::new(None),
         fits: RwSignal::new(Vec::new()),
@@ -937,6 +1158,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         parts: RwSignal::new(Vec::new()),
         markers: RwSignal::new(Vec::new()),
         part: RwSignal::new(None),
+        part_sel: RwSignal::new(None),
+        origin: StoredValue::new(None),
         opened: RwSignal::new(None),
         pan: RwSignal::new(0.0),
         track: RwSignal::new((0.0, 0.0, false)),
@@ -957,8 +1180,10 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         save: RwSignal::new(super::state::Save::Saved),
         error: RwSignal::new(None),
         side: RwSignal::new(None),
+        insert: RwSignal::new(None),
         showing: RwSignal::new(None),
         keep_side: StoredValue::new(false),
+        held: RwSignal::new(false),
     };
     let frame_url = super::state::doc_url(false, meta.id);
     super::state::follow_name(&frame_url, state.error);
@@ -984,6 +1209,9 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         state.linking.set(false);
         state.card.set(None);
         state.part.set(None);
+        state.part_sel.set(None);
+        state.rich.set(None);
+        state.origin.set_value(None);
         state.opened.set(None);
         state.pan.set(0.0);
         state.ask.set(None);
@@ -1006,8 +1234,11 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         state.placing.set(false);
         state.picking.set(None);
         let keep = state.keep_side.try_update_value(std::mem::take) == Some(true);
-        if !keep && selection.with_untracked(|s| !s.is_empty()) {
-            state.side.set(None);
+        if !keep {
+            state.held.set(false);
+            if selection.with_untracked(|s| !s.is_empty()) {
+                state.side.set(None);
+            }
         }
     });
     // A card and elements are never selected together.
@@ -1058,13 +1289,22 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
     let previewing = RwSignal::new(false);
     let dragging = RwSignal::new(None::<usize>);
     let context = RwSignal::new(None::<[f64; 3]>);
+    // Right-click on empty slide: where the menu goes, and the point on the slide in percent.
+    let blank_menu = RwSignal::new(None::<([f64; 3], (f32, f32))>);
     let close_menu = Callback::new(move |()| menu.set(None));
 
     let keys = window_event_listener(ev::keydown, move |e| {
         let typing = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
-            .is_some_and(|el| matches!(el.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
+            .is_some_and(|el| {
+                let tag = el.tag_name();
+                // A slider, tick box or button has no words to edit, so Delete still removes.
+                let plain = el
+                    .dyn_ref::<web_sys::HtmlInputElement>()
+                    .is_some_and(|i| matches!(i.type_().as_str(), "range" | "checkbox" | "radio"));
+                matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT") && !plain
+            });
         if e.key() == "Escape" && previewing.get_untracked() {
             previewing.set(false);
             return;
@@ -1110,8 +1350,16 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             (true, "d") if on_list => state.duplicate(),
             (true, "g") => state.group(!e.shift_key()),
             (true, "k") => state.link_selection(),
+            (true, "b") if state.words_selected() => words::toggle_words(state, words::Face::Bold),
+            (true, "i") if state.words_selected() => {
+                words::toggle_words(state, words::Face::Italic)
+            }
+            (true, "u") if state.words_selected() => {
+                words::toggle_words(state, words::Face::Underline)
+            }
             (false, "delete" | "backspace") if has || card => state.remove(),
             (false, "delete") if on_list => state.delete(),
+            (false, "escape") if state.card_text().is_some() => state.part_sel.set(None),
             (false, "escape") if has => state.sel.set(Vec::new()),
             (false, "escape") if state.opened.get_untracked().is_some() => state.opened.set(None),
             (false, "escape") => state.card.set(None),
@@ -1155,44 +1403,127 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             }}
         }
     };
-    let menus = ["Edit", "Insert", "Slide", "Arrange"]
-        .into_iter()
-        .map(|id| {
-            let rows = Callback::new(move |()| menu_rows(state, menu, id).into_any());
-            view! {
-                <div class="fx-menu-wrap">
-                    <button
-                        type="button"
-                        class="fx-btn fx-btn-sm sd-menu"
-                        aria-haspopup="menu"
-                        on:click=move |_| {
-                            menu.update(|m| *m = if *m == Some(id) { None } else { Some(id) })
-                        }
-                    >
-                        {id}
-                    </button>
-                    {dropdown(id, rows)}
-                </div>
+    // A menu opened by moving onto its name stays open when that name is then clicked.
+    let by_hover = RwSignal::new(false);
+    let hover_menu = move |to: Option<&'static str>| {
+        let now = menu.get_untracked();
+        if now.is_some() && now != to {
+            menu.set(to);
+            by_hover.set(to.is_some());
+        }
+    };
+    let click_menu = move |id: &'static str| {
+        if by_hover.get_untracked() && menu.get_untracked() == Some(id) {
+            by_hover.set(false);
+        } else {
+            by_hover.set(false);
+            menu.update(|m| *m = if *m == Some(id) { None } else { Some(id) });
+        }
+    };
+    let make_menus = |ids: [&'static str; 1]| {
+        ids.into_iter()
+            .map(|id| {
+                let rows = Callback::new(move |()| menu_rows(state, menu).into_any());
+                view! {
+                    <div class="fx-menu-wrap">
+                        <button
+                            type="button"
+                            class="fx-btn fx-btn-sm sd-menu"
+                            aria-haspopup="menu"
+                            on:pointerenter=move |_| hover_menu(Some(id))
+                            on:click=move |_| click_menu(id)
+                        >
+                            {id}
+                        </button>
+                        {dropdown(id, rows)}
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+    // "Insert" has no menu either: it opens its tiles at the side, and closes them again.
+    let insert_button = view! {
+        <button
+            type="button"
+            class="fx-btn fx-btn-sm sd-menu"
+            on:pointerenter=move |_| hover_menu(None)
+            on:click=move |_| {
+                menu.set(None);
+                state.finish_typing();
+                state.picking.set(None);
+                state.side.set(None);
+                let opening = state.insert.get_untracked().is_none();
+                state
+                    .insert
+                    .update(|v| *v = if v.is_some() { None } else { Some(insert::View::Tiles) });
+                // The panel shows over what is selected, so a click on Insert lets go of it.
+                if opening {
+                    state.sel.set(Vec::new());
+                    state.card.set(None);
+                    state.touch.set(None);
+                }
             }
-        })
-        .collect_view();
+        >
+            "Insert"
+        </button>
+    };
     // "Frame" has no menu: it opens the frame's panel at the side.
     let frame_button = view! {
         <button
             type="button"
             class="fx-btn fx-btn-sm sd-menu"
+            on:pointerenter=move |_| hover_menu(None)
             on:click=move |_| {
                 menu.set(None);
                 state.finish_typing();
                 state.sel.set(Vec::new());
                 state.card.set(None);
                 state.picking.set(None);
+                state.insert.set(None);
                 state.side.set(Some(frame::Side::Frame));
             }
         >
             "Frame"
         </button>
     };
+    // "Section" has no menu: it opens the slide's sections at the side, and closes them again.
+    let section_button = view! {
+        <button
+            type="button"
+            class="fx-btn fx-btn-sm sd-menu"
+            on:pointerenter=move |_| hover_menu(None)
+            on:click=move |_| {
+                menu.set(None);
+                state.finish_typing();
+                if state.side.get_untracked() == Some(frame::Side::Sections) {
+                    state.side.set(None);
+                } else {
+                    state.sel.set(Vec::new());
+                    state.card.set(None);
+                    state.picking.set(None);
+                    state.insert.set(None);
+                    state.side.set(Some(frame::Side::Sections));
+                }
+            }
+        >
+            "Section"
+        </button>
+    };
+    // "Slide" has no menu either: it opens the slide's panel at the side.
+    let slide_button = view! {
+        <button
+            type="button"
+            class="fx-btn fx-btn-sm sd-menu"
+            on:pointerenter=move |_| hover_menu(None)
+            on:click=move |_| {
+                menu.set(None);
+                state.show_slide_panel("");
+            }
+        >
+            "Slide"
+        </button>
+    };
+    let arrange_menu = { make_menus(["Arrange"]) };
     let more_rows = Callback::new(move |()| {
         let reset = Callback::new(move |()| frame::start_again(state, again));
         row(menu, "Start again from the original", Some(reset)).into_any()
@@ -1340,61 +1671,64 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             });
             view! {
                 <ui::Menu on_close=close at>
-                    {state
-                        .card
-                        .get_untracked()
-                        .is_none()
-                        .then(|| {
+                    {move || {
+                        let card = state.card.get_untracked();
+                        let link = state.selection_link();
+                        let linkable = state.link_target().is_some();
+                        let first = if card.is_some() {
                             view! {
-                                {clipboard_rows(state, shut)}
-                                {order_rows(state, shut)}
+                                {act(shut, "Link (Ctrl+K)", linkable, move || state.open_links())}
                             }
-                        })}
-                    {state
-                        .card
-                        .get_untracked()
-                        .map(|id| {
-                            let opens = state.block_now().is_some_and(|b| b.can_open());
-                            view! {
-                                {opens
-                                    .then(|| {
-                                        act(shut, "Open or close", true, move || state.toggle_open(id))
-                                    })}
-                                {act(shut, "Add card after", true, move || state.add_card_after())}
-                                {act(shut, "Duplicate (Ctrl+D)", true, move || state.duplicate_card())}
-                                {act(shut, "Delete (Del)", true, move || state.remove_card())}
-                            }
-                        })}
-                    {state
-                        .card
-                        .get_untracked()
-                        .is_some()
-                        .then(|| {
-                            act(shut, "Link (Ctrl+K)", state.link_target().is_some(), move || {
-                                state.open_links()
-                            })
-                        })}
-                    {state
-                        .selection_link()
-                        .map(|link| match link {
-                            Some(link) => {
+                                .into_any()
+                        } else {
+                            link.map(|link| {
                                 view! {
-                                    {matches!(link, Link::Slide(_))
+                                    {act(shut, "Link… (Ctrl+K)", true, move || state.link_selection())}
+                                    {section_rows(state, shut, at)}
+                                    {matches!(link, Some(Link::Slide(_)))
                                         .then(|| {
                                             act(shut, "Open linked slide", true, move || state.open_linked())
                                         })}
-                                    {act(shut, "Remove link", true, move || state.set_link(None))}
+                                    {link
+                                        .is_some()
+                                        .then(|| act(shut, "Remove link", true, move || state.set_link(None)))}
                                 }
                                     .into_any()
-                            }
-                            None => {
+                            })
+                                .unwrap_or_else(|| ().into_any())
+                        };
+                        let middle = match card {
+                            None => view! { {order_rows(state, shut)} }.into_any(),
+                            Some(id) => {
+                                let opens = state.block_now().is_some_and(|b| b.can_open());
                                 view! {
-                                    {act(shut, "Link… (Ctrl+K)", true, move || state.link_selection())}
-                                    {act(shut, "Make this a section", true, move || state.make_section())}
+                                    {opens
+                                        .then(|| {
+                                            act(shut, "Open or close", true, move || state.toggle_open(id))
+                                        })}
+                                    {act(shut, "Add card after", true, move || state.add_card_after())}
                                 }
                                     .into_any()
                             }
-                        })}
+                        };
+                        let last = match card {
+                            None => view! { {clipboard_rows(state, shut)} }.into_any(),
+                            Some(_) => {
+                                view! {
+                                    {act(shut, "Duplicate (Ctrl+D)", true, move || state.duplicate_card())}
+                                    {act(shut, "Delete (Del)", true, move || state.remove_card())}
+                                }
+                                    .into_any()
+                            }
+                        };
+                        view! {
+                            {first}
+                            <div class="fx-menu-sep" role="separator"></div>
+                            {middle}
+                            <div class="fx-menu-sep" role="separator"></div>
+                            {last}
+                        }
+                    }}
                 </ui::Menu>
             }
         })
@@ -1414,6 +1748,65 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     {row(shut, "New slide", run(State::add))}
                     {row(shut, "Duplicate", run(State::duplicate))}
                     {row(shut, "Delete", run(State::delete))}
+                </ui::Menu>
+            }
+        })
+    };
+    let empty_menu = move || {
+        blank_menu.get().map(|(at, (x, y))| {
+            let close = Callback::new(move |()| blank_menu.set(None));
+            view! {
+                <ui::Menu on_close=close at>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        disabled=move || state.clipboard.with(Vec::is_empty)
+                        on:click=move |_| {
+                            blank_menu.set(None);
+                            state.paste_at(x, y);
+                        }
+                    >
+                        "Paste (Ctrl+V)"
+                    </button>
+                </ui::Menu>
+            }
+        })
+    };
+    let naming_box = move || {
+        state.naming.get().map(|(at, _)| {
+            let close = Callback::new(move |()| state.naming.set(None));
+            view! {
+                <ui::Menu on_close=close at>
+                    <div class="sd-name-box">
+                        <label class="sd-tool">
+                            "Section title"
+                            <input
+                                class="fx-input"
+                                maxlength="60"
+                                prop:value=state.name_draft.get_untracked()
+                                on:input=move |e| state.name_draft.set(event_target_value(&e))
+                                on:keydown=move |e| {
+                                    if e.key() == "Enter" {
+                                        e.prevent_default();
+                                        state.make_section_named(&state.name_draft.get_untracked());
+                                    }
+                                }
+                            />
+                        </label>
+                        <div class="fx-button-row">
+                            <button
+                                type="button"
+                                class="fx-btn fx-btn-sm"
+                                disabled=move || state.name_draft.with(|d| d.trim().is_empty())
+                                on:click=move |_| state.make_section_named(&state.name_draft.get_untracked())
+                            >
+                                "Create"
+                            </button>
+                            <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.naming.set(None)>
+                                "Cancel"
+                            </button>
+                        </div>
+                    </div>
                 </ui::Menu>
             }
         })
@@ -1461,8 +1854,9 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                     {frame::open_button(state)}
                 </div>
             </header>
-            <nav class="sd-menubar" aria-label="Menus">{frame_button}{menus}</nav>
-            <div class="sd-tools" role="toolbar" aria-label="Looks">{tools::toolbar(state)}</div>
+            <nav class="sd-menubar" aria-label="Menus">
+                {frame_button}{slide_button}{section_button}{insert_button}{arrange_menu}
+            </nav>
             <div class="sd-body">
                 <aside class="sd-list" class:narrow=move || narrow.get() aria-label="Slides">
                     <button
@@ -1497,6 +1891,23 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                             state.picking.set(None);
                             state.side.set(None);
                         }
+                        on:contextmenu=move |e| {
+                            // Elements and cards have their own menu; this is the empty slide.
+                            e.prevent_default();
+                            state.finish_typing();
+                            state.sel.set(Vec::new());
+                            state.card.set(None);
+                            let (cx, cy): (f64, f64) = (e.client_x().into(), e.client_y().into());
+                            let over = document().query_selector(".sd-over").ok().flatten();
+                            let point = over.map_or((0.0, 0.0), |o| {
+                                let r = o.get_bounding_client_rect();
+                                (
+                                    (((cx - r.left()) / r.width().max(1.0)) * 100.0).clamp(0.0, 100.0) as f32,
+                                    (((cy - r.top()) / r.height().max(1.0)) * 100.0).clamp(0.0, 100.0) as f32,
+                                )
+                            });
+                            blank_menu.set(Some(([cx, cy, cy], point)));
+                        }
                         on:wheel=move |e| {
                             let (x, y) = (e.delta_x(), e.delta_y());
                             state.pan_by(if x.abs() > y.abs() { x } else { y });
@@ -1518,6 +1929,8 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             </div>
             {context_menu}
             {selection_menu}
+            {empty_menu}
+            {naming_box}
             {slider::map_dialog(state, kinds)}
             {cards::question(state)}
             {frame::dialogs(state)}

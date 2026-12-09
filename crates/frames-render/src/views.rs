@@ -4,7 +4,7 @@ use crate::{
     attachments::{attachment_kind, screen_ready, AttachmentView},
     edit::{edit_ctx, style_of, styled_text, EditText, Field, NodePath, ScreenText},
     items::Item,
-    mapview::{MapFull, MapPicture},
+    mapview::{MapFull, MapPicture, MapTurned},
     media::{turn_class, MediaView, Turned},
     showcase::{
         add_button, blocks, short_line, Block, ChevronArrow, Extras, FilterMenu, Showcase,
@@ -458,6 +458,7 @@ pub fn Browse(
 #[component]
 fn CardBody(item: Item) -> impl IntoView {
     let turn = item.cover_turn();
+    let (corner, opacity) = (item.cover_corner(), item.cover_opacity());
     let (title, line) = (item.detail.title.clone(), short_line(&item));
     let part = |field| crate::edit::part_of(NodePath::ItemField(item.id, field));
     let (title_part, line_part) = (part(Field::Title), part(Field::Text));
@@ -479,7 +480,7 @@ fn CardBody(item: Item) -> impl IntoView {
             {item
                 .cover
                 .map(|id| {
-                                        view! { <Turned id rotate=turn class="cover" /> }
+                                        view! { <Turned id rotate=turn class="cover" corner=corner opacity=opacity /> }
                 })}
             <div class="card-body">
                 <h3 data-part=title_part>{title}</h3>
@@ -519,6 +520,11 @@ pub(crate) fn on_video_controls(e: &leptos::ev::PointerEvent) -> bool {
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
         .is_some_and(|el| el.closest(".vid-bar").ok().flatten().is_some())
 }
+
+/// Provided around a media slider: for each of its items, the corner radius (pixels at 1080 high)
+/// and the transparency (percent).
+#[derive(Clone, Default)]
+pub(crate) struct ItemLooks(pub Vec<(u16, u8)>);
 
 /// One item: its text on the left, its pictures, videos and maps on the right, one at a time.
 /// Provided by the editor around its canvas: the picture selected in its panels.
@@ -637,16 +643,32 @@ pub fn ItemDetail(
     };
     let kinds = use_context::<crate::media::MediaKinds>().unwrap_or_default();
     let is_video = move |id: MediaId| kinds.is_video(id);
+    let looks = use_context::<ItemLooks>().unwrap_or_default();
+    // Rounded edges (a CSS length) and opacity of a slider item, when it has any.
+    let look_of = move |at: usize| {
+        let (radius, transparency) = looks.0.get(at).copied().unwrap_or((0, 0));
+        (
+            if radius > 0 {
+                format!("calc(var(--fu, 1px) * {radius})")
+            } else {
+                String::new()
+            },
+            1.0 - f64::from(transparency.min(100)) / 100.0,
+        )
+    };
     let hero = {
         let media = media.clone();
         move || match (media.get(selected.get()), edit) {
             (Some(m), None) if m.map.is_some() => {
                 let words = under(m);
                 let at = selected.get();
+                let (corner, opacity) = look_of(at);
+                let style = (opacity < 1.0).then(|| format!("opacity:{opacity}"));
                 view! {
                     <button
                         type="button"
                         class="hero map-open"
+                        style=style
                         aria-label="Open the map"
                         on:click=move |_| {
                             if !swiped.get_value() {
@@ -654,7 +676,13 @@ pub fn ItemDetail(
                             }
                         }
                     >
-                        {m.map.clone().map(|map| view! { <MapPicture id=m.id map /> })}
+                        {m.map.clone().map(|map| {
+                            if m.rotate.is_multiple_of(360) && corner.is_empty() {
+                                view! { <MapPicture id=m.id map /> }.into_any()
+                            } else {
+                                view! { <MapTurned id=m.id map rotate=m.rotate corner /> }.into_any()
+                            }
+                        })}
                     </button>
                     {words}
                 }
@@ -662,13 +690,15 @@ pub fn ItemDetail(
             }
             (Some(m), None) => {
                 let words = under(m);
+                let (corner, opacity) = look_of(selected.get());
                 let picture = if is_video(m.id) {
                     let covered =
                         Signal::derive(move || attach.get().is_some() || full.get().is_some());
-                    view! { <SlideVideo id=m.id voice_over=m.voice_over swiped covered rotate=m.rotate /> }
+                    view! { <SlideVideo id=m.id voice_over=m.voice_over swiped covered rotate=m.rotate corner opacity /> }
                         .into_any()
                 } else {
-                    view! { <Turned id=m.id rotate=m.rotate class="hero" /> }.into_any()
+                    view! { <Turned id=m.id rotate=m.rotate class="hero" corner opacity /> }
+                        .into_any()
                 };
                 view! {
                     {picture}
@@ -679,10 +709,14 @@ pub fn ItemDetail(
             (Some(m), Some(ctx)) => {
                 let words = under(m);
                 let at = selected.get();
+                let (corner, opacity) = look_of(at);
+                let style = (opacity < 1.0).then(|| format!("opacity:{opacity}"));
+                let round = !corner.is_empty();
                 view! {
                     <button
                         type="button"
                         class="hero-edit"
+                        style=style
                         title=if m.map.is_some() { "Edit map" } else { "Change picture or video" }
                         aria-label=if m.map.is_some() { "Edit map" } else { "Change picture or video" }
                         on:click=move |_| {
@@ -692,19 +726,24 @@ pub fn ItemDetail(
                         }
                     >
                         {match m.map.clone() {
-                            Some(map) => view! { <MapPicture id=m.id map /> }.into_any(),
+                            Some(map) if m.rotate.is_multiple_of(360) && !round => {
+                                view! { <MapPicture id=m.id map /> }.into_any()
+                            }
+                            Some(map) => {
+                                view! { <MapTurned id=m.id map rotate=m.rotate corner /> }.into_any()
+                            }
                             None if is_video(m.id) => {
                                 view! {
                                     <div
-                                        class=format!("hero {}", turn_class(m.rotate))
-                                        style=format!("--turn:{}deg", m.rotate)
+                                        class=format!("hero {}", if round { crate::media::turn_classes(m.rotate, true) } else { turn_class(m.rotate).to_string() })
+                                        style=format!("--turn:{}deg;--fit:{:.4}{}", m.rotate, crate::media::fit_scale(m.rotate, 1.0), if round { format!(";--corner:{corner}") } else { String::new() })
                                     >
                                         <video src=first_frame(m.id) preload="metadata" muted=true />
                                     </div>
                                 }
                                     .into_any()
                             }
-                            None => view! { <Turned id=m.id rotate=m.rotate class="hero" /> }.into_any(),
+                            None => view! { <Turned id=m.id rotate=m.rotate class="hero" corner /> }.into_any(),
                         }}
                     </button>
                     {words}
@@ -763,20 +802,36 @@ pub fn ItemDetail(
     let paragraphs = match edit {
         None => {
             let css = style_of(field(Field::Body));
-            blocks(&item.detail.body)
-                .into_iter()
-                .map(|block| match block {
-                    Block::Words(p) => view! { <p>{styled_text(css.clone(), p)}</p> }.into_any(),
-                    Block::List(points) => {
-                        let rows = points
-                            .into_iter()
-                            .map(|p| view! { <li>{styled_text(css.clone(), p)}</li> })
-                            .collect_view();
-                        view! { <ul>{rows}</ul> }.into_any()
-                    }
-                })
-                .collect_view()
-                .into_any()
+            // Styled words inside are drawn as the paragraphs they were typed as.
+            let styled = crate::edit::field_paragraphs(field(Field::Body), &item.detail.body)
+                .zip(use_context::<crate::layer::FrameLook>());
+            match styled {
+                Some((paras, look)) => {
+                    let style = look
+                        .styles
+                        .get(&format!("{id}.body"))
+                        .copied()
+                        .unwrap_or_default();
+                    view! { <div style=css>{crate::rich::paragraphs_view(&paras, &style, &look.theme)}</div> }
+                        .into_any()
+                }
+                None => blocks(&item.detail.body)
+                    .into_iter()
+                    .map(|block| match block {
+                        Block::Words(p) => {
+                            view! { <p>{styled_text(css.clone(), p)}</p> }.into_any()
+                        }
+                        Block::List(points) => {
+                            let rows = points
+                                .into_iter()
+                                .map(|p| view! { <li>{styled_text(css.clone(), p)}</li> })
+                                .collect_view();
+                            view! { <ul>{rows}</ul> }.into_any()
+                        }
+                    })
+                    .collect_view()
+                    .into_any(),
+            }
         }
         Some(_) => view! {
             <EditText
@@ -791,7 +846,7 @@ pub fn ItemDetail(
     let words = |path: NodePath, value: &str, placeholder: &'static str| match edit {
         None => view! {
             <span data-part=crate::edit::part_of(path)>
-                {styled_text(style_of(path), value.to_string())}
+                {crate::edit::field_words(path, value.to_string())}
             </span>
         }
         .into_any(),
@@ -991,9 +1046,18 @@ pub const CSS: &str = r#"
 .attach-desc{font-size:28px;margin:-16px 0 24px}
 /* Turned pictures and videos: the box is measured, and what is in it is laid across it. */
 .turned{position:relative;container-type:size;overflow:hidden}
-.turned>img,.turned>video{position:absolute;left:50%;top:50%;width:100cqw;height:100cqh;object-fit:contain;
+.turned>img,.turned>video{position:absolute;left:50%;top:50%;width:calc(100cqw*var(--fit,1));height:calc(100cqh*var(--fit,1));object-fit:contain;
   transform:translate(-50%,-50%) rotate(var(--turn))}
 .turned-side>img,.turned-side>video{width:100cqh;height:100cqw;max-width:none}
+/* Rounded edges: the picture takes its own size inside the box, so its edges are the ones rounded. */
+.turned.turned-round>img,.turned.turned-round>video{width:auto;height:auto;max-width:calc(100cqw*var(--fit,1));max-height:calc(100cqh*var(--fit,1));object-fit:contain;border-radius:var(--corner,0)}
+.turned.turned-round.turned-side>img,.turned.turned-round.turned-side>video{max-width:calc(100cqh*var(--fit,1));max-height:calc(100cqw*var(--fit,1))}
+/* A map that is turned or has rounded edges: a box of its own shape, whole inside the space. */
+.dk-mapbox{position:relative;container-type:size;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.dk-mapin{--aw:100cqw;--ah:100cqh;--bw:calc(min(var(--aw),var(--ah)*var(--a))*var(--fit,1));flex:none;width:var(--bw);height:calc(var(--bw)/var(--a));overflow:hidden;border-radius:var(--corner,0);transform:rotate(var(--turn,0deg))}
+.dk-mapside>.dk-mapin{--aw:100cqh;--ah:100cqw}
+.dk-mapin>svg,.dk-mapin>.map-picture{width:100%;height:100%;display:block}
+.map-open>.dk-mapbox,.hero-edit>.dk-mapbox{flex:1;min-height:0}
 .car-stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;touch-action:pan-y}
 .car-stage .caption{flex:0 0 auto}
 .stage .car-arrow{position:absolute;top:calc(50% - 40px);z-index:2}

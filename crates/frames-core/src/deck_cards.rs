@@ -2,8 +2,8 @@
 //! removing them, the slides they lead to, and the block's filters.
 
 use crate::{
-    join_body, split_body, Card, Deck, Detail, Filter, FilterId, Link, ShowKind, ShowcaseStyle,
-    Slide, SlideElement, SlideKind, SmartBlock, TextRole,
+    join_body, split_body, BlockView, Card, Deck, Detail, Filter, FilterId, Link, ShowKind,
+    ShowcaseStyle, Slide, SlideElement, SlideKind, SmartBlock, TextRole,
 };
 use uuid::Uuid;
 
@@ -301,6 +301,27 @@ impl Slide {
     }
 }
 
+/// A section on a slide: the slide it leads to, and the items on this slide that lead there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    /// What the section is called (a card's section slide's name).
+    pub name: String,
+    /// The slide it leads to, if it leads anywhere.
+    pub slide: Option<Uuid>,
+    pub items: Vec<Uuid>,
+    /// Set for a smart block's card: the card's box is outlined instead of items.
+    pub card: Option<Uuid>,
+}
+
+/// Sections under one heading: a smart block's name, or "Other sections".
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionGroup {
+    pub name: String,
+    pub sections: Vec<Section>,
+}
+
+pub const OTHER_SECTIONS: &str = "Other sections";
+
 const NEW_TITLE: &str = "New section";
 
 fn new_title(kind: ShowKind) -> &'static str {
@@ -345,11 +366,14 @@ impl Deck {
             text: String::new(),
             cover: None,
             rotate: 0,
+            radius: 0,
+            transparency: 0,
             focus: Default::default(),
             marker: Default::default(),
             colour: Some(count as u32),
             filters: Vec::new(),
             styles: Default::default(),
+            runs: Default::default(),
             link: None,
             open,
         };
@@ -482,6 +506,10 @@ impl Deck {
                 .iter()
                 .filter_map(|e| {
                     let mut e = e.clone();
+                    // Its way back (a shape and words, grouped) is kept as it is.
+                    if e.link == Some(Link::Back) {
+                        return Some(e);
+                    }
                     match &mut e.kind {
                         SlideKind::Logo => {}
                         SlideKind::Button { .. } => {}
@@ -499,17 +527,134 @@ impl Deck {
                 .collect(),
             None => self.plain_section(&title),
         };
+        // New ids; what was grouped stays grouped, in groups of its own.
+        let mut groups: Vec<(Uuid, Uuid)> = Vec::new();
         for e in &mut elements {
             e.id = Uuid::new_v4();
-            e.group = None;
+            e.group = e.group.map(|old| {
+                if let Some((_, new)) = groups.iter().find(|g| g.0 == old) {
+                    *new
+                } else {
+                    let new = Uuid::new_v4();
+                    groups.push((old, new));
+                    new
+                }
+            });
         }
         elements
     }
 
-    /// Makes the picked elements a section: they are grouped (when several), a new slide laid out
-    /// like the other sections goes after the last of them, and the group leads to it. Returns the
-    /// new slide's place.
-    pub fn make_section(&mut self, at: usize, ids: &[Uuid]) -> Option<usize> {
+    /// The title "Make this a section" offers: the first words in the selection.
+    pub fn section_title_guess(&self, at: usize, ids: &[Uuid]) -> String {
+        self.slides
+            .get(at)
+            .into_iter()
+            .flat_map(|s| s.elements.iter())
+            .filter(|e| ids.contains(&e.id))
+            .find_map(|e| match &e.kind {
+                SlideKind::Text { text, .. } if !text.trim().is_empty() => {
+                    Some(text.trim().to_string())
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// Makes the picked items a named section: one group (one item is fine) with a name. It
+    /// leads nowhere; linking is separate. An empty name, a smart block or something that is
+    /// already a section makes nothing.
+    pub fn make_section_titled(&mut self, at: usize, ids: &[Uuid], title: &str) -> bool {
+        let name = title.trim();
+        let Some(slide) = self.slides.get_mut(at).filter(|_| !name.is_empty()) else {
+            return false;
+        };
+        let picked: Vec<&SlideElement> = slide
+            .elements
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .collect();
+        if picked.is_empty() || picked.iter().any(|e| !e.can_link() || e.section.is_some()) {
+            return false;
+        }
+        let group = match picked[0].group {
+            Some(g) if picked.iter().all(|e| e.group == Some(g)) => g,
+            _ => Uuid::new_v4(),
+        };
+        for e in &mut slide.elements {
+            if ids.contains(&e.id) {
+                e.group = Some(group);
+                e.section = Some(name.to_string());
+            }
+        }
+        true
+    }
+
+    /// The ids of the section the picked items belong to (all its items), if any.
+    pub fn section_items(&self, at: usize, ids: &[Uuid]) -> Vec<Uuid> {
+        let Some(slide) = self.slides.get(at) else {
+            return Vec::new();
+        };
+        let groups: Vec<Uuid> = slide
+            .elements
+            .iter()
+            .filter(|e| ids.contains(&e.id) && e.section.is_some())
+            .filter_map(|e| e.group)
+            .collect();
+        slide
+            .elements
+            .iter()
+            .filter(|e| e.section.is_some() && e.group.is_some_and(|g| groups.contains(&g)))
+            .map(|e| e.id)
+            .collect()
+    }
+
+    /// The name of the section the picked items are (all of it), if they are one.
+    pub fn section_name(&self, at: usize, ids: &[Uuid]) -> Option<String> {
+        self.slides
+            .get(at)?
+            .elements
+            .iter()
+            .find(|e| ids.contains(&e.id))
+            .and_then(|e| e.section.clone())
+    }
+
+    /// Renames a section (not the slide it leads to). An empty name changes nothing.
+    pub fn rename_section(&mut self, at: usize, ids: &[Uuid], name: &str) -> bool {
+        let name = name.trim();
+        let items = self.section_items(at, ids);
+        match self.slides.get_mut(at) {
+            Some(slide) if !name.is_empty() && !items.is_empty() => {
+                for e in &mut slide.elements {
+                    if items.contains(&e.id) {
+                        e.section = Some(name.to_string());
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Takes a section apart: its items are separate again, it has no name and no link.
+    pub fn ungroup_section(&mut self, at: usize, ids: &[Uuid]) -> bool {
+        let items = self.section_items(at, ids);
+        let Some(slide) = self.slides.get_mut(at).filter(|_| !items.is_empty()) else {
+            return false;
+        };
+        for e in &mut slide.elements {
+            if items.contains(&e.id) {
+                e.section = None;
+                e.group = None;
+                e.link = None;
+            }
+        }
+        true
+    }
+
+    /// Link, "New slide": a slide laid out like the other sections, named for the section (or
+    /// "New slide") and placed after the last section slide, and the picked items lead to it.
+    /// Returns the new slide's place.
+    pub fn link_new_slide(&mut self, at: usize, ids: &[Uuid]) -> Option<usize> {
         let slide = self.slides.get(at)?;
         let picked: Vec<&SlideElement> = slide
             .elements
@@ -521,13 +666,8 @@ impl Deck {
         }
         let title = picked
             .iter()
-            .find_map(|e| match &e.kind {
-                SlideKind::Text { text, .. } if !text.trim().is_empty() => {
-                    Some(text.trim().to_string())
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| NEW_TITLE.to_string());
+            .find_map(|e| e.section.clone())
+            .unwrap_or_else(|| "New slide".to_string());
         let here = slide.id;
         let linked = |l: Option<Link>| match l {
             Some(Link::Slide(to)) if to != here => self.slides.iter().position(|s| s.id == to),
@@ -561,21 +701,126 @@ impl Deck {
         };
         let to = new.id;
         let after = sections.into_iter().max().unwrap_or(at).max(at);
-        let one = picked
-            .iter()
-            .all(|e| e.group.is_some() && e.group == picked[0].group);
         let ids: Vec<Uuid> = picked.iter().map(|e| e.id).collect();
         self.slides.insert(after + 1, new);
-        let slide = &mut self.slides[at];
-        if ids.len() > 1 && !one {
-            slide.group(&ids, true);
-        }
-        for e in &mut slide.elements {
+        for e in &mut self.slides[at].elements {
             if ids.contains(&e.id) {
                 e.link = Some(Link::Slide(to));
             }
         }
         Some(after + 1)
+    }
+
+    /// The sections on a slide: each named group, with its items and where it leads (if
+    /// anywhere), in reading order (top to bottom, then left to right). Linked groups that are
+    /// not named are not sections.
+    pub fn sections_on(&self, at: usize) -> Vec<Section> {
+        let Some(slide) = self.slides.get(at) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(Section, Option<Uuid>, (f32, f32))> = Vec::new();
+        for e in &slide.elements {
+            let (Some(name), Some(group)) = (&e.section, e.group) else {
+                continue;
+            };
+            match found.iter_mut().find(|f| f.1 == Some(group)) {
+                Some((section, _, corner)) => {
+                    section.items.push(e.id);
+                    *corner = (corner.0.min(e.y), corner.1.min(e.x));
+                }
+                None => {
+                    let to = match e.link {
+                        Some(Link::Slide(to)) if self.slides.iter().any(|s| s.id == to) => Some(to),
+                        _ => None,
+                    };
+                    found.push((
+                        Section {
+                            name: name.clone(),
+                            slide: to,
+                            items: vec![e.id],
+                            card: None,
+                        },
+                        Some(group),
+                        (e.y, e.x),
+                    ));
+                }
+            }
+        }
+        found.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+        found.into_iter().map(|f| f.0).collect()
+    }
+
+    /// The sections on a slide, grouped: one group per smart block (named for it, its cards in
+    /// card order, only cards with a linked slide), then "Other sections". Empty groups are left out.
+    pub fn section_groups(&self, at: usize) -> Vec<SectionGroup> {
+        let Some(slide) = self.slides.get(at) else {
+            return Vec::new();
+        };
+        let mut groups: Vec<SectionGroup> = Vec::new();
+        for e in &slide.elements {
+            let SlideKind::Block(block) = &e.kind else {
+                continue;
+            };
+            let sections: Vec<Section> = block
+                .cards
+                .iter()
+                .filter_map(|c| match c.link {
+                    Some(Link::Slide(to)) if self.slides.iter().any(|s| s.id == to) => {
+                        Some(Section {
+                            name: self
+                                .slides
+                                .iter()
+                                .find(|x| x.id == to)
+                                .map(|x| x.name.clone())
+                                .unwrap_or_default(),
+                            slide: Some(to),
+                            items: Vec::new(),
+                            card: Some(c.id),
+                        })
+                    }
+                    _ => None,
+                })
+                .collect();
+            if sections.is_empty() {
+                continue;
+            }
+            let name = match (&block.view, block.kind) {
+                (BlockView::Timeline { .. }, _) => "Timeline",
+                (_, ShowKind::Products) => "Showcase",
+                (_, ShowKind::CaseStudies) => "Case studies",
+                (_, ShowKind::Welcome) => "Guests",
+                (_, ShowKind::Feedback) => "Feedback",
+            };
+            let same = groups.iter().filter(|g| g.name.starts_with(name)).count();
+            groups.push(SectionGroup {
+                name: if same == 0 {
+                    name.to_string()
+                } else {
+                    format!("{name} {}", same + 1)
+                },
+                sections,
+            });
+        }
+        let other = self.sections_on(at);
+        if !other.is_empty() {
+            groups.push(SectionGroup {
+                name: OTHER_SECTIONS.to_string(),
+                sections: other,
+            });
+        }
+        groups
+    }
+
+    /// Renames a slide (a section's title is its slide's name). An empty name changes nothing.
+    pub fn rename_slide(&mut self, id: Uuid, name: &str) -> bool {
+        let name = name.trim();
+        match self.slides.iter_mut().find(|s| s.id == id) {
+            Some(s) if !name.is_empty() => {
+                s.name = name.to_string();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// For a block none of whose cards has a slide yet.
@@ -585,6 +830,8 @@ impl Deck {
             text: text.into(),
             style: Default::default(),
             role,
+            rich: Vec::new(),
+            fixed: false,
         };
         let mut back = new(
             [3.75, 4.0, 9.0, 7.0],
@@ -607,7 +854,22 @@ impl Deck {
             elements.push(new([82.25, 4.0, 14.0, 7.0], SlideKind::Logo));
         }
         elements.iter_mut().for_each(crate::deck::settle);
-        elements
+        // Its way back is a shape and words, not a button.
+        let mut made = Vec::new();
+        for e in elements {
+            match &e.kind {
+                SlideKind::Button { label, look } => made.extend(crate::button_elements(
+                    &e,
+                    label,
+                    look,
+                    &self.theme,
+                    &self.theme.background,
+                    (self.width, self.height),
+                )),
+                _ => made.push(e),
+            }
+        }
+        made
     }
 
     pub fn add_filter(&mut self, at: usize) {
@@ -663,42 +925,136 @@ mod tests {
             .expect("a template with linked cards")
     }
 
-    #[test]
-    fn a_selection_becomes_a_section_and_ungrouping_drops_the_link() {
-        let (mut deck, at) = linked();
-        let words = |text: &str| SlideKind::Text {
+    fn words(text: &str) -> SlideKind {
+        SlideKind::Text {
             text: text.into(),
             style: Default::default(),
             role: TextRole::Plain,
-        };
+            rich: Vec::new(),
+            fixed: false,
+        }
+    }
+
+    fn shape(x: f32, y: f32) -> SlideElement {
+        SlideElement::new(
+            Uuid::new_v4(),
+            [x, y, 5.0, 5.0],
+            SlideKind::Shape {
+                shape: crate::LayerShape::Rect,
+                ink: crate::Ink::Auto,
+            },
+        )
+    }
+
+    fn element<'a>(deck: &'a Deck, at: usize, id: Uuid) -> &'a SlideElement {
+        deck.slides[at]
+            .elements
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn make_this_a_section_names_a_group_without_linking_or_adding_a_slide() {
+        let (mut deck, at) = linked();
         let a = SlideElement::new(Uuid::new_v4(), [5.0, 5.0, 10.0, 5.0], words("Home"));
         let b = SlideElement::new(Uuid::new_v4(), [5.0, 5.0, 10.0, 5.0], SlideKind::Logo);
         let ids = [a.id, b.id];
         deck.slides[at].elements.extend([a, b]);
         let slides = deck.slides.len();
+        assert_eq!(deck.section_title_guess(at, &ids), "Home");
+        assert!(!deck.make_section_titled(at, &ids, "  "));
+        assert!(deck.make_section_titled(at, &ids, " Home page "));
+        assert_eq!(deck.slides.len(), slides);
+        let (x, y) = (element(&deck, at, ids[0]), element(&deck, at, ids[1]));
+        assert!(x.link.is_none() && y.link.is_none());
+        assert!(x.group.is_some() && x.group == y.group);
+        assert_eq!(x.section.as_deref(), Some("Home page"));
+        // Already a section: nothing more to make.
+        assert!(!deck.make_section_titled(at, &ids, "Again"));
+        // One item is fine.
+        let one = shape(50.0, 50.0);
+        let oid = one.id;
+        deck.slides[at].elements.push(one);
+        assert!(deck.make_section_titled(at, &[oid], "Solo"));
+        assert_eq!(deck.section_name(at, &[oid]).as_deref(), Some("Solo"));
+        // Listed by name, leading nowhere; renaming changes only the name.
+        let listed = deck.sections_on(at);
+        let home = listed.iter().find(|s| s.name == "Home page").unwrap();
+        assert_eq!(home.slide, None);
+        assert!(deck.rename_section(at, &ids, " Start "));
+        assert_eq!(deck.section_name(at, &ids).as_deref(), Some("Start"));
+        assert!(!deck.rename_section(at, &ids, " "));
+        assert_eq!(deck.slides.len(), slides);
+    }
 
-        let new = deck.make_section(at, &ids).unwrap();
+    #[test]
+    fn link_new_slide_creates_and_links_one_slide_named_for_the_section() {
+        let (mut deck, at) = linked();
+        let (a, b) = (shape(5.0, 5.0), shape(20.0, 5.0));
+        let ids = [a.id, b.id];
+        deck.slides[at].elements.extend([a, b]);
+        deck.make_section_titled(at, &ids, "Pricing");
+        let slides = deck.slides.len();
+        let new = deck.link_new_slide(at, &ids).unwrap();
         assert_eq!(deck.slides.len(), slides + 1);
-        assert_eq!(deck.slides[new].name, "Home");
-        assert!(deck.slides[new]
-            .elements
-            .iter()
-            .any(|e| e.link == Some(Link::Back)));
+        assert_eq!(deck.slides[new].name, "Pricing");
         let to = deck.slides[new].id;
-        let on: Vec<_> = deck.slides[at]
-            .elements
+        assert!(ids
             .iter()
-            .filter(|e| ids.contains(&e.id))
-            .collect();
-        assert!(on.iter().all(|e| e.link == Some(Link::Slide(to))));
-        assert!(on[0].group.is_some() && on[0].group == on[1].group);
+            .all(|i| element(&deck, at, *i).link == Some(Link::Slide(to))));
+        // The section now leads there; renaming the section leaves the slide's name alone.
+        let listed = deck.sections_on(at);
+        assert_eq!(listed[0].slide, Some(to));
+        deck.rename_section(at, &ids, "Costs");
+        assert_eq!(deck.slides[new].name, "Pricing");
+        // Not a section: "New slide".
+        let plain = shape(40.0, 40.0);
+        let pid = plain.id;
+        deck.slides[at].elements.push(plain);
+        let other = deck.link_new_slide(at, &[pid]).unwrap();
+        assert_eq!(deck.slides[other].name, "New slide");
+    }
 
-        deck.slides[at].group(&ids, false);
-        assert!(deck.slides[at]
-            .elements
+    #[test]
+    fn ungroup_section_removes_its_name_group_and_link() {
+        let (mut deck, at) = linked();
+        let (a, b) = (shape(5.0, 5.0), shape(20.0, 5.0));
+        let ids = [a.id, b.id];
+        deck.slides[at].elements.extend([a, b]);
+        deck.make_section_titled(at, &ids, "Pricing");
+        deck.link_new_slide(at, &ids);
+        let before = deck.clone();
+        // Picking one item takes the whole section apart.
+        assert!(deck.ungroup_section(at, &ids[..1]));
+        for i in ids {
+            let e = element(&deck, at, i);
+            assert!(e.section.is_none() && e.group.is_none() && e.link.is_none());
+        }
+        assert!(deck.sections_on(at).is_empty());
+        // Undo is the editor putting the earlier deck back: it was all one change.
+        let back = serde_json::to_string(&before).unwrap();
+        assert!(back.contains("Pricing"));
+        // A plain group taken apart also loses a name it had.
+        let mut again = before;
+        again.slides[at].group(&ids, false);
+        assert!(again.sections_on(at).is_empty());
+    }
+
+    #[test]
+    fn a_linked_button_group_is_not_listed_as_a_section() {
+        let (mut deck, at) = linked();
+        let (a, b) = (shape(5.0, 5.0), shape(20.0, 5.0));
+        let ids = [a.id, b.id];
+        deck.slides[at].elements.extend([a, b]);
+        deck.slides[at].group(&ids, true);
+        let to = deck.slides[(at + 1) % deck.slides.len()].id;
+        deck.slides[at].set_link(&ids, Some(Link::Slide(to)));
+        assert!(deck.sections_on(at).is_empty());
+        assert!(deck
+            .section_groups(at)
             .iter()
-            .filter(|e| ids.contains(&e.id))
-            .all(|e| e.link.is_none() && e.group.is_none()));
+            .all(|g| g.name != OTHER_SECTIONS));
     }
 
     fn cards(deck: &Deck, at: usize) -> Vec<Card> {
@@ -796,5 +1152,51 @@ mod tests {
         deck.change_card(at, id, |c| c.filters.push(filter));
         deck.remove_filter(at, filter);
         assert!(!cards(&deck, at)[0].filters.contains(&filter));
+    }
+
+    #[test]
+    fn a_duplicated_slide_copies_every_card_and_keeps_their_links() {
+        let (mut deck, at) = linked();
+        let before = deck.slides.len();
+        let old: Vec<(String, String, Option<Link>)> = cards(&deck, at)
+            .iter()
+            .map(|c| (c.title.clone(), c.text.clone(), c.link))
+            .collect();
+        let made = deck.duplicate_slide(at);
+        assert_eq!(made, at + 1);
+        assert_eq!(deck.slides.len(), before + 1);
+        let copy: Vec<(String, String, Option<Link>)> = cards(&deck, made)
+            .iter()
+            .map(|c| (c.title.clone(), c.text.clone(), c.link))
+            .collect();
+        assert!(!old.is_empty());
+        assert_eq!(old, copy);
+        assert!(old.iter().any(|c| matches!(c.2, Some(Link::Slide(_)))));
+    }
+
+    #[test]
+    fn a_blocks_linked_cards_are_listed_in_card_order_and_a_new_card_adds_a_row() {
+        let (mut deck, at) = linked();
+        let ids: Vec<Uuid> = deck.slides[at]
+            .block()
+            .unwrap()
+            .cards
+            .iter()
+            .filter(|c| matches!(c.link, Some(Link::Slide(_))))
+            .map(|c| c.id)
+            .collect();
+        assert!(!ids.is_empty());
+        let groups = deck.section_groups(at);
+        assert!(groups[0].name == "Timeline" || groups[0].name == "Showcase");
+        let listed: Vec<Uuid> = groups[0].sections.iter().filter_map(|s| s.card).collect();
+        assert_eq!(listed, ids);
+        assert!(groups.iter().all(|g| !g.sections.is_empty()));
+        let index = deck.slides[at].block().unwrap().cards.len();
+        let new = deck.add_card(at, index).unwrap();
+        assert_eq!(deck.section_groups(at)[0].sections.len(), ids.len());
+        deck.add_card_slide(at, new);
+        let after = &deck.section_groups(at)[0];
+        assert_eq!(after.sections.len(), ids.len() + 1);
+        assert_eq!(after.sections.last().unwrap().card, Some(new));
     }
 }

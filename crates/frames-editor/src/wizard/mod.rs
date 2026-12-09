@@ -16,8 +16,8 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use presets::PRESETS;
 use preview::Preview;
 use serde_json::json;
-use state::{last_brand, remember_brand, steps_for, watch_templates, Step, UploadState, Wizard};
-use steps::{ExtrasStep, MainTypeStep, NameStep, ScreenStep, TemplateStep, TypeStep};
+use state::{last_brand, remember_brand, steps_for, watch_templates, Step, Wizard};
+use steps::{MainTypeStep, NameStep, ScreenStep, TemplateStep, TypeStep};
 
 fn step_title(step: Step) -> &'static str {
     match step {
@@ -26,7 +26,6 @@ fn step_title(step: Step) -> &'static str {
         Step::Brand => "Which brand?",
         Step::MainType => "Which layout?",
         Step::Template => "Pick a template",
-        Step::Extras => "Add extras",
         Step::Name => "Name it and choose how it is used",
     }
 }
@@ -163,7 +162,6 @@ pub fn WizardPage() -> impl IntoView {
         Step::Brand => true,
         Step::MainType => w.main_type.get().is_some(),
         Step::Template => w.template.get().is_some(),
-        Step::Extras => true,
         Step::Name => !creating.get(),
     };
     let is_last = move || index.get() + 1 >= steps.get().len();
@@ -221,18 +219,12 @@ pub fn WizardPage() -> impl IntoView {
         }
     };
 
-    let uploading = move || {
-        w.uploads
-            .with(|l| l.iter().any(|u| matches!(u.state, UploadState::Sending)))
-    };
-
     let body = move || match current() {
         Step::Screen => view! { <ScreenStep w /> }.into_any(),
         Step::Type => view! { <TypeStep w /> }.into_any(),
         Step::Brand => view! { <BrandStep w /> }.into_any(),
         Step::MainType => view! { <MainTypeStep w /> }.into_any(),
         Step::Template => view! { <TemplateStep w /> }.into_any(),
-        Step::Extras => view! { <ExtrasStep w /> }.into_any(),
         Step::Name => view! { <NameStep w /> }.into_any(),
     };
 
@@ -274,7 +266,7 @@ pub fn WizardPage() -> impl IntoView {
                     "Back"
                 </crate::ui::Button>
                 <crate::ui::Button kind=crate::ui::Kind::Primary
-                    attr:disabled=move || !can_next() || (is_last() && uploading())
+                    attr:disabled=move || !can_next()
                     on:click=next
                 >
                     {move || {

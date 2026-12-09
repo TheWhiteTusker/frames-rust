@@ -11,6 +11,38 @@ const CREDIT: &str = "© OpenStreetMap contributors";
 const DRAWN_FOR: f64 = 960.0;
 const MAX_ZOOM: f64 = 2.0;
 
+/// A map turned by `rotate` degrees and with rounded edges (`corner` is a CSS length), still whole.
+/// It takes the shape of the map, so the edges rounded are the map's own.
+#[component]
+pub fn MapTurned(
+    id: MediaId,
+    map: MapView,
+    rotate: u16,
+    #[prop(optional, into)] corner: String,
+    /// Width over height of the space it fills, so a slanted map stays whole.
+    #[prop(optional)]
+    aspect: Option<f64>,
+) -> impl IntoView {
+    let a = f64::from(map.width.max(1)) / f64::from(map.height.max(1));
+    let fit = crate::media::fit_scale(rotate, aspect.unwrap_or(1.0));
+    let mut style = format!("--turn:{rotate}deg;--fit:{fit:.4};--a:{a:.5}");
+    if !corner.is_empty() {
+        style.push_str(&format!(";--corner:{corner}"));
+    }
+    let class = if rotate % 180 == 90 {
+        "dk-mapbox dk-mapside"
+    } else {
+        "dk-mapbox"
+    };
+    view! {
+        <div class=class>
+            <div class="dk-mapin" style=style>
+                <MapPicture id map class="dk-fit" />
+            </div>
+        </div>
+    }
+}
+
 /// The picture and its pins, whole and never cropped. Several pins are numbered.
 #[component]
 pub fn MapPicture(

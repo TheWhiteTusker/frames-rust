@@ -13,9 +13,11 @@ pub(super) struct Drag {
     /// The slide's size on the page.
     size: (f64, f64),
     before: Vec<(Uuid, [f32; 4])>,
+    /// Words in what is being resized: they keep their height and stay in the middle.
+    texts: Vec<Uuid>,
     /// Which edges a handle moves (-1, 0 or 1 across and down); `None` moves the whole.
     pub(super) handle: Option<(i8, i8)>,
-    moved: bool,
+    pub(super) moved: bool,
     /// Letting go without a drag starts typing in this.
     types: Option<Uuid>,
 }
@@ -169,6 +171,12 @@ fn press(state: State, id: Uuid, handle: Option<(i8, i8)>, e: &web_sys::PointerE
         from: (e.client_x().into(), e.client_y().into()),
         size: size_of_slide(e),
         before,
+        texts: slide
+            .elements
+            .iter()
+            .filter(|el| sel.contains(&el.id) && matches!(el.kind, SlideKind::Text { .. }))
+            .map(|el| el.id)
+            .collect(),
         handle,
         moved: false,
         types,
@@ -192,6 +200,113 @@ fn resized([x, y, w, h]: [f32; 4], (hx, hy): (i8, i8), dx: f32, dy: f32) -> [f32
         h = (h + dy).max(1.0);
     }
     [x, y, w, h]
+}
+
+/// Several boxes resized as one (a group): the box around them is dragged, and each keeps its
+/// place in it, scaled. Words keep their height and stay in the middle of where they were, so the
+/// label of a button stays centred and its text size does not change.
+fn scaled_together(
+    before: &[(Uuid, [f32; 4])],
+    texts: &[Uuid],
+    handle: (i8, i8),
+    dx: f32,
+    dy: f32,
+) -> Vec<(Uuid, [f32; 4])> {
+    let left = before.iter().map(|b| b.1[0]).fold(f32::MAX, f32::min);
+    let top = before.iter().map(|b| b.1[1]).fold(f32::MAX, f32::min);
+    let right = before
+        .iter()
+        .map(|b| b.1[0] + b.1[2])
+        .fold(f32::MIN, f32::max);
+    let bottom = before
+        .iter()
+        .map(|b| b.1[1] + b.1[3])
+        .fold(f32::MIN, f32::max);
+    let around = [left, top, right - left, bottom - top];
+    let [nx, ny, nw, nh] = resized(around, handle, dx, dy);
+    let (sx, sy) = (nw / around[2].max(0.01), nh / around[3].max(0.01));
+    before
+        .iter()
+        .map(|&(id, [x, y, w, h])| {
+            let (x2, w2) = (nx + (x - left) * sx, w * sx);
+            if texts.contains(&id) {
+                let middle = ny + (y + h / 2.0 - top) * sy;
+                (id, [x2, middle - h / 2.0, w2, h])
+            } else {
+                (id, [x2, ny + (y - top) * sy, w2, h * sy])
+            }
+        })
+        .collect()
+}
+
+/// The grips around a group, to resize it as one.
+pub(super) fn group_grips(state: State) -> impl IntoView {
+    move || {
+        let slide = state.slide()?;
+        let sel = state.sel.get();
+        let members: Vec<&SlideElement> = slide
+            .elements
+            .iter()
+            .filter(|e| sel.contains(&e.id))
+            .collect();
+        let first = members.first()?;
+        let group = first.group?;
+        if members.len() < 2 || members.iter().any(|e| e.group != Some(group) || e.locked) {
+            return None;
+        }
+        let first = first.id;
+        let boxes: Vec<[f32; 4]> = members
+            .iter()
+            .map(|e| {
+                let live = state
+                    .live
+                    .with(|l| l.iter().find(|b| b.0 == e.id).map(|b| b.1));
+                live.or_else(|| {
+                    state
+                        .fits
+                        .with(|f| f.iter().find(|b| b.0 == e.id).map(|b| b.1))
+                })
+                .unwrap_or_else(|| e.bounds())
+            })
+            .collect();
+        let left = boxes.iter().map(|b| b[0]).fold(f32::MAX, f32::min);
+        let top = boxes.iter().map(|b| b[1]).fold(f32::MAX, f32::min);
+        let right = boxes.iter().map(|b| b[0] + b[2]).fold(f32::MIN, f32::max);
+        let bottom = boxes.iter().map(|b| b[1] + b[3]).fold(f32::MIN, f32::max);
+        let place = format!(
+            "left:{left}%;top:{top}%;width:{}%;height:{}%",
+            right - left,
+            bottom - top
+        );
+        let grips = [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ]
+        .into_iter()
+        .map(|(hx, hy): (i8, i8)| {
+            let at = format!(
+                "left:{}%;top:{}%;cursor:{}",
+                50 + 50 * i32::from(hx),
+                50 + 50 * i32::from(hy),
+                resize_cursor(hx, hy)
+            );
+            view! {
+                <span
+                    class="sd-grip"
+                    style=at
+                    on:pointerdown=move |e| press(state, first, Some((hx, hy)), &e)
+                ></span>
+            }
+        })
+        .collect_view();
+        Some(view! { <div class="sd-groupbox" style=place>{grips}</div> })
+    }
 }
 
 pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
@@ -220,11 +335,15 @@ pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
     let dx = (px / drag.size.0 * 100.0) as f32;
     let dy = (py / drag.size.1 * 100.0) as f32;
     if let Some(handle) = drag.handle {
-        let now = drag
-            .before
-            .iter()
-            .map(|(id, b)| (*id, resized(*b, handle, dx, dy)))
-            .collect();
+        let now = if drag.before.len() > 1 {
+            scaled_together(&drag.before, &drag.texts, handle, dx, dy)
+        } else {
+            drag.before
+                .iter()
+                .map(|(id, b)| (*id, resized(*b, handle, dx, dy)))
+                .collect()
+        };
+        apply_live(&now);
         state.live.set(now);
         return;
     }
@@ -257,12 +376,39 @@ pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
         snap(moving, &others)
     };
     state.guides.set((across, down));
-    state.live.set(
-        drag.before
-            .iter()
-            .map(|(id, [x, y, w, h])| (*id, [x + dx + sx, y + dy + sy, *w, *h]))
-            .collect(),
-    );
+    let now: Vec<(Uuid, [f32; 4])> = drag
+        .before
+        .iter()
+        .map(|(id, [x, y, w, h])| (*id, [x + dx + sx, y + dy + sy, *w, *h]))
+        .collect();
+    apply_live(&now);
+    state.live.set(now);
+}
+
+/// Moves and resizes the drawn items themselves as the pointer drags, not only their outlines.
+/// The drawing is made again from the saved bounds when the pointer is let go.
+fn apply_live(now: &[(Uuid, [f32; 4])]) {
+    for (id, [x, y, w, h]) in now {
+        for drawn in measure::all(&format!(".sd-stage [data-fit=\"{id}\"]")) {
+            if let Some(el) = drawn.dyn_ref::<web_sys::HtmlElement>() {
+                let css = el.style();
+                let _ = css.set_property("left", &format!("{x}%"));
+                let _ = css.set_property("top", &format!("{y}%"));
+                let _ = css.set_property("width", &format!("{w}%"));
+                let _ = css.set_property("height", &format!("{h}%"));
+            }
+        }
+    }
+}
+
+/// The arrow a handle shows: along the edge or across the corner it drags.
+fn resize_cursor(hx: i8, hy: i8) -> &'static str {
+    match (hx, hy) {
+        (0, _) => "ns-resize",
+        (_, 0) => "ew-resize",
+        (a, b) if a == b => "nwse-resize",
+        _ => "nesw-resize",
+    }
 }
 
 pub(super) fn pointer_up(state: State) {
@@ -338,7 +484,7 @@ fn typing_box(state: State, e: &SlideElement) -> AnyView {
     }
 }
 
-fn words_box(state: State, e: &SlideElement) -> impl IntoView {
+fn words_box(state: State, e: &SlideElement) -> AnyView {
     let limit = e.text_limit().unwrap_or(400);
     let role = match &e.kind {
         SlideKind::Text { role, .. } => *role,
@@ -357,16 +503,30 @@ fn words_box(state: State, e: &SlideElement) -> impl IntoView {
             .get(at)
             .map_or_else(|| d.theme.background.clone(), |s| s.behind(id, &d.theme))
     });
+    // A text is typed on the rich surface; a button on a plain box.
+    if matches!(e.kind, SlideKind::Text { .. }) && super::rich::typing_in(state, id) {
+        return super::rich::surface(state, id, limit, look, behind, None, true).into_any();
+    }
+    on_cleanup(move || {
+        for drawn in measure::all(&format!(".sd-stage [data-fit=\"{id}\"]")) {
+            let _ = drawn.remove_attribute("data-typing");
+        }
+    });
     let area = NodeRef::<html::Textarea>::new();
     Effect::new(move |_| {
         if let Some(a) = area.get() {
             let behind = behind.clone();
             request_animation_frame(move || {
                 // As it is drawn; until it is, the nearest guess stays.
-                if let Some(css) =
-                    measure::element_words(id).and_then(|el| measure::copied(&el, &behind))
-                {
-                    let _ = a.set_attribute("style", &css);
+                if let Some(el) = measure::element_words(id) {
+                    if let Some(css) = measure::copied(&el, &behind) {
+                        let place = measure::placed(&el, &a, false).unwrap_or_default();
+                        let _ = a.set_attribute("style", &format!("{css}{place}"));
+                    }
+                    // The words drawn below would show through the see-through box.
+                    if let Ok(Some(drawn)) = el.closest("[data-fit]") {
+                        let _ = drawn.set_attribute("data-typing", "");
+                    }
                 }
                 let _ = a.focus();
             });
@@ -387,11 +547,27 @@ fn words_box(state: State, e: &SlideElement) -> impl IntoView {
                     e.prevent_default();
                     e.stop_propagation();
                     state.finish_typing();
+                    return;
+                }
+                // B, I and U style the whole box while its words are typed.
+                if e.ctrl_key() || e.meta_key() {
+                    let face = match e.key().to_lowercase().as_str() {
+                        "b" => Some(super::words::Face::Bold),
+                        "i" => Some(super::words::Face::Italic),
+                        "u" => Some(super::words::Face::Underline),
+                        _ => None,
+                    };
+                    if let Some(face) = face {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        super::words::toggle_words(state, face);
+                    }
                 }
             }
         ></textarea>
         <span class="sd-count">{move || format!("{}/{limit}", state.draft.with(|d| d.chars().count()))}</span>
     }
+    .into_any()
 }
 
 /// The tooltip of something with a link.
@@ -403,108 +579,137 @@ fn goes_to(state: State, link: Link) -> String {
 
 /// Everything over the slide.
 pub(super) fn handles(state: State) -> impl IntoView {
-    let boxes =
-        move || {
-            let Some(slide) = state.slide() else {
-                return Vec::new();
-            };
-            let typing = state.typing.get();
-            slide
-                .elements
-                .iter()
-                .filter(|e| !matches!(e.kind, SlideKind::Block(_)))
-                .map(|e| {
-                    let (id, own, locked) = (e.id, e.bounds(), e.locked);
-                    let selected = move || state.sel.with(|s| s.contains(&id));
-                    // The box is what is drawn; while typing, the whole room the element has.
-                    let place = move || {
-                        let fit = state
-                            .fits
-                            .with(|f| f.iter().find(|b| b.0 == id).map(|b| b.1))
-                            .filter(|_| state.typing.get() != Some(id))
-                            .unwrap_or(own);
-                        let live = state
-                            .live
-                            .with(|l| l.iter().find(|b| b.0 == id).map(|b| b.1));
-                        let resizing = state.drag.get_value().is_some_and(|d| d.handle.is_some());
-                        let [x, y, w, h] = match live {
-                            Some(to) if resizing => to,
-                            Some(to) => [
-                                fit[0] + to[0] - own[0],
-                                fit[1] + to[1] - own[1],
-                                fit[2],
-                                fit[3],
-                            ],
-                            None => fit,
-                        };
-                        format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
-                    };
-                    let goes = e.link.map(|link| goes_to(state, link)).unwrap_or_default();
-                    let empty = match &e.kind {
-                        SlideKind::Text { text, role, .. } => {
-                            (text.is_empty() && *role != TextRole::Heading).then_some("Type here")
-                        }
-                        SlideKind::Button { label, .. } => label.is_empty().then_some("Button"),
-                        SlideKind::Image { media: None } => Some("No picture"),
-                        SlideKind::Slider { media } => media
-                            .is_empty()
-                            .then_some("Media slider: add pictures in the panel"),
-                        _ => None,
-                    };
-                    let grips =
-                        move || {
-                            (!locked && state.sel.with(|s| *s == [id])).then(|| {
-                        [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
-                            .into_iter()
-                            .map(|(hx, hy): (i8, i8)| {
-                                let at = format!(
-                                    "left:{}%;top:{}%",
-                                    50 + 50 * i32::from(hx),
-                                    50 + 50 * i32::from(hy)
-                                );
-                                view! {
-                                    <span
-                                        class="sd-grip"
-                                        style=at
-                                        on:pointerdown=move |e| press(state, id, Some((hx, hy)), &e)
-                                    ></span>
-                                }
-                            })
-                            .collect_view()
-                    })
-                        };
-                    let typed = (typing == Some(id)).then(|| typing_box(state, e));
-                    view! {
-                        <div
-                            class="sd-box"
-                            class:on=selected
-                            class:locked=locked
-                            style=place
-                            title=goes
-                            on:pointerdown=move |e| press(state, id, None, &e)
-                            on:dblclick=move |_| state.start_typing(id)
-                            on:contextmenu=move |e| {
-                                e.prevent_default();
-                                e.stop_propagation();
-                                state.finish_typing();
-                                if !state.sel.with_untracked(|s| s.contains(&id)) {
-                                    let group = state
-                                        .slide_now()
-                                        .map_or_else(Vec::new, |s| s.with_groups(&[id]));
-                                    state.sel.set(group);
-                                }
-                                let (x, y) = (e.client_x().into(), e.client_y().into());
-                                state.context.set(Some([x, y, y]));
-                            }
-                        >
-                            {empty.map(|words| view! { <span class="sd-empty">{words}</span> })}
-                            {typed}
-                            {grips}
-                        </div>
-                    }
-                })
-                .collect::<Vec<_>>()
+    let boxes = move || {
+        let Some(slide) = state.slide() else {
+            return Vec::new();
         };
+        let typing = state.typing.get();
+        slide
+            .elements
+            .iter()
+            .filter(|e| !matches!(e.kind, SlideKind::Block(_)))
+            .map(|e| {
+                let (id, own, locked) = (e.id, e.bounds(), e.locked);
+                let selected = move || state.sel.with(|s| s.contains(&id));
+                // The box is what is drawn; while typing, the whole room the element has.
+                let place = move || {
+                    let fit = state
+                        .fits
+                        .with(|f| f.iter().find(|b| b.0 == id).map(|b| b.1))
+                        .filter(|_| state.typing.get() != Some(id))
+                        .unwrap_or(own);
+                    let live = state
+                        .live
+                        .with(|l| l.iter().find(|b| b.0 == id).map(|b| b.1));
+                    let resizing = state.drag.get_value().is_some_and(|d| d.handle.is_some());
+                    let [x, y, w, h] = match live {
+                        Some(to) if resizing => to,
+                        Some(to) => [
+                            fit[0] + to[0] - own[0],
+                            fit[1] + to[1] - own[1],
+                            fit[2],
+                            fit[3],
+                        ],
+                        None => fit,
+                    };
+                    format!("left:{x}%;top:{y}%;width:{w}%;height:{h}%")
+                };
+                let goes = e.link.map(|link| goes_to(state, link)).unwrap_or_default();
+                let empty = match &e.kind {
+                    SlideKind::Text { text, role, .. } => {
+                        (text.is_empty() && *role != TextRole::Heading).then_some("Type here")
+                    }
+                    SlideKind::Image { media: None } => Some("No picture"),
+                    SlideKind::Slider { media } => media
+                        .is_empty()
+                        .then_some("Media slider: add pictures in the panel"),
+                    _ => None,
+                };
+                let grips = move || {
+                    (!locked && state.sel.with(|s| *s == [id])).then(|| {
+                        [
+                            (-1, -1),
+                            (0, -1),
+                            (1, -1),
+                            (-1, 0),
+                            (1, 0),
+                            (-1, 1),
+                            (0, 1),
+                            (1, 1),
+                        ]
+                        .into_iter()
+                        .map(|(hx, hy): (i8, i8)| {
+                            let at = format!(
+                                "left:{}%;top:{}%;cursor:{}",
+                                50 + 50 * i32::from(hx),
+                                50 + 50 * i32::from(hy),
+                                resize_cursor(hx, hy)
+                            );
+                            view! {
+                                <span
+                                    class="sd-grip"
+                                    style=at
+                                    on:pointerdown=move |e| press(state, id, Some((hx, hy)), &e)
+                                ></span>
+                            }
+                        })
+                        .collect_view()
+                    })
+                };
+                let typed = (typing == Some(id)).then(|| typing_box(state, e));
+                view! {
+                    <div
+                        class="sd-box"
+                        class:on=selected
+                        class:lit=move || state.lit.with(|l| l.contains(&id))
+                        class:locked=locked
+                        style=place
+                        title=goes
+                        on:pointerdown=move |e| press(state, id, None, &e)
+                        on:dblclick=move |_| {
+                            // In a group, a double-click picks the shape or words inside.
+                            if state.sel.with_untracked(|s| s.len() > 1 && s.contains(&id)) {
+                                state.sel.set(vec![id]);
+                            } else {
+                                state.start_typing(id);
+                            }
+                        }
+                        on:contextmenu=move |e| {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            state.finish_typing();
+                            if !state.sel.with_untracked(|s| s.contains(&id)) {
+                                let group = state
+                                    .slide_now()
+                                    .map_or_else(Vec::new, |s| s.with_groups(&[id]));
+                                state.sel.set(group);
+                            }
+                            let (x, y) = (e.client_x().into(), e.client_y().into());
+                            state.context.set(Some([x, y, y]));
+                        }
+                    >
+                        {empty.map(|words| {
+                            view! {
+                                <span
+                                    class="sd-empty"
+                                    class:sd-hide=move || {
+                                        super::rich::typing_in(state, id)
+                                            && state
+                                                .rich
+                                                .with(|r| r.as_ref().is_some_and(|r| r.chars() > 0))
+                                    }
+                                >
+                                    {words}
+                                </span>
+                            }
+                        })}
+                        {typed}
+                        {grips}
+                    </div>
+                }
+            })
+            .collect::<Vec<_>>()
+    };
     let card_goes = move |id: Uuid| {
         state
             .block_now()
@@ -523,9 +728,32 @@ pub(super) fn handles(state: State) -> impl IntoView {
         <div class="sd-over">
             {cards::boxes(state, card_goes)}
             {boxes}
+            {group_grips(state)}
             {cards::over(state)}
             {slider::over(state)}
             {guides}
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_resizes_as_one_and_its_words_stay_centred_at_the_same_size() {
+        let (shape, words) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let before = [
+            (shape, [10.0, 10.0, 20.0, 10.0]),
+            (words, [12.0, 13.0, 16.0, 4.0]),
+        ];
+        let now = scaled_together(&before, &[words], (1, 1), 20.0, 10.0);
+        let by = |id| now.iter().find(|n| n.0 == id).unwrap().1;
+        assert_eq!(by(shape), [10.0, 10.0, 40.0, 20.0]);
+        let w = by(words);
+        // The words keep their height; their middle is the shape's middle.
+        assert_eq!(w[3], 4.0);
+        assert!(((w[0] + w[2] / 2.0) - 30.0).abs() < 0.01);
+        assert!(((w[1] + w[3] / 2.0) - 20.0).abs() < 0.01);
     }
 }

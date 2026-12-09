@@ -54,14 +54,15 @@
   background:color-mix(in srgb,currentColor 45%,transparent)}
 .sd-preview{position:fixed;inset:0;z-index:60}
 .sd-over{position:absolute;inset:0;container-type:size}
-.sd-box{position:absolute;cursor:move;touch-action:none;border:1px solid transparent;box-sizing:border-box}
+.sd-box{position:absolute;cursor:default;touch-action:none;border:1px solid transparent;box-sizing:border-box}
 .sd-box:hover{border-color:var(--border)}
-.sd-box.on{border:2px solid var(--accent)}
+.sd-box.on{border:2px solid var(--accent);cursor:move}
 .sd-box.locked{cursor:default}
-.sd-grip{position:absolute;width:10px;height:10px;transform:translate(-50%,-50%);background:var(--accent);border:1px solid #000;border-radius:2px;cursor:pointer;z-index:2}
+.sd-grip{position:absolute;width:10px;height:10px;transform:translate(-50%,-50%);background:var(--accent);border:1px solid #000;border-radius:2px;z-index:2}
 .sd-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:var(--text-label);border:1px dashed var(--text-muted);pointer-events:none}
-.sd-typing{position:absolute;inset:0;width:100%;height:100%;min-height:2.4em;box-sizing:border-box;resize:none;border:0;outline:2px solid var(--accent);padding:0;line-height:1.35;overflow:hidden;z-index:3}
-.sd-count{position:absolute;right:0;top:100%;margin-top:4px;background:var(--surface-raised);color:var(--text);border:1px solid var(--border);font-size:var(--text-caption);padding:1px 6px;border-radius:var(--radius-sm);z-index:4}
+.sd-typing{position:absolute;inset:0;width:100%;height:100%;min-height:2.4em;box-sizing:border-box;resize:none;border:0;outline:none;padding:0;line-height:1.35;overflow:visible;z-index:3;background:transparent!important}
+.sd-count.sd-count-above{top:auto;bottom:100%;margin:0 0 4px}
+.sd-count{position:absolute;right:0;top:100%;margin-top:4px;white-space:nowrap;pointer-events:none;background:var(--surface-raised);color:var(--text);border:1px solid var(--border);font-size:var(--text-caption);padding:1px 6px;border-radius:var(--radius-sm);z-index:4}
 .sd-lasso{position:fixed;pointer-events:none;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent);z-index:20}
 .sd-guide{position:absolute;pointer-events:none;background:var(--accent);z-index:5}
 .sd-guide.v{top:0;bottom:0;width:1px}
@@ -75,10 +76,10 @@
 .sd-plus:hover{opacity:1;background:var(--surface-hover)}
 .sd-filter .fx-input{width:9rem}
 .sd-ask{display:flex;justify-content:flex-end;gap:var(--space-2)}
-.sd-panel{width:300px;flex:none;overflow-y:auto;padding:var(--space-3);border-left:1px solid var(--border);box-sizing:border-box}
+.sd-panel{--pad:var(--space-3);width:300px;flex:none;overflow-y:auto;padding:var(--pad);border-left:1px solid var(--border);box-sizing:border-box}
 /* The Frame panel: its title, then parts (Brand, Settings, This frame) with a rule between them,
    then the smaller headings inside a part. */
-.sd-frame{padding:var(--space-4)}
+.sd-frame{--pad:var(--space-4);padding:var(--pad)}
 .sd-frame>.sd-panel-head{margin-bottom:var(--space-4)}
 .sd-frame>.sd-panel-head>*{margin:0}
 .sd-frame>h3.fx-props-sub{margin:var(--space-5) 0 var(--space-3);padding-top:var(--space-4);border-top:1px solid var(--border);
@@ -91,7 +92,7 @@
 .sd-frame>.sd-tool .fx-input{width:100%;font-weight:400}
 .sd-frame-actions{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2)}
 /* A selected text's settings: each under the last, boxes the width of the panel. */
-.sd-text{padding:var(--space-4)}
+.sd-text{--pad:var(--space-4);padding:var(--pad)}
 .sd-text>.sd-panel-head{margin-bottom:var(--space-4)}
 .sd-text>label.sd-tool{display:flex;flex-direction:column;align-items:stretch;margin-bottom:var(--space-4)}
 .sd-text>label.sd-tool .fx-input{width:100%}
@@ -139,3 +140,110 @@
 .sd-case-pic>button{position:absolute;top:0;right:0;background:var(--surface-raised)}
 .sd-case-field{display:flex;flex-direction:column;gap:var(--space-1,4px);margin-top:var(--space-3);font-size:var(--text-caption);color:var(--text-muted)}
 .sd-case-field>.fx-input{width:100%;box-sizing:border-box;resize:vertical}
+.sd-insert-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-2)}
+.sd-insert-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-2);padding:var(--space-3) var(--space-1);min-height:4.5rem;background:none;border:1px solid var(--border);border-radius:8px;color:var(--text);font:inherit;font-size:var(--text-caption);text-align:center;cursor:pointer}
+.sd-insert-tile:hover:not(:disabled){background:var(--surface-hover)}
+.sd-insert-tile:disabled{opacity:.4;cursor:default}
+.sd-panel-head .sd-grow{flex:1}
+[data-typing] .dk-words,[data-typing] .dk-button{visibility:hidden}
+[data-part][data-typing],[data-part][data-typing] *{color:transparent!important;text-decoration-color:transparent!important}
+.sd-size{display:inline-flex;align-items:center;gap:2px}
+.sd-size .sd-size-box{width:3.2rem;text-align:center;padding-left:var(--space-1);padding-right:var(--space-1);height:var(--control-height-sm)}
+.sd-step{min-width:1.8rem;justify-content:center;padding-left:var(--space-1);padding-right:var(--space-1)}
+.sd-arrow{padding-left:var(--space-1);padding-right:var(--space-1)}
+.sd-size-list{max-height:16rem;overflow-y:auto;display:flex;flex-direction:column}
+.sd-faces{display:inline-flex;gap:2px}
+.sd-face{min-width:1.9rem;justify-content:center;font-family:Georgia,'Times New Roman',serif;font-size:var(--text-body)}
+.sd-face.sd-b{font-weight:700}
+.sd-face.sd-i{font-style:italic}
+.sd-face.sd-u{text-decoration:underline}
+.sd-list-tool{display:inline-flex;align-items:center;gap:2px}
+.sd-mark{display:inline-block;min-width:1.4em;margin-right:var(--space-2)}
+
+/* Right panel replaces the toolbar */
+.sd-props{display:flex;flex-direction:column;gap:var(--space-4);overflow-y:auto}
+.sd-props .sd-row{display:flex;flex-wrap:wrap;gap:var(--space-1);align-items:center}
+.sd-props .sd-tool,.sd-props .fx-field{display:flex;flex-wrap:wrap;gap:var(--space-1);align-items:center}
+.sd-percent{display:flex;align-items:center;gap:var(--space-2)}
+.sd-percent input[type=number]{width:4.5rem}
+.sd-link{margin-top:auto;padding-top:var(--space-3);border-top:1px solid var(--border)}
+.sd-link-now{width:100%;justify-content:flex-start}
+.sd-link-list{display:flex;flex-direction:column;margin-top:var(--space-1);max-height:14rem;overflow-y:auto}
+.sd-link-row{text-align:left;padding:var(--space-1) var(--space-2);background:none;border:0;color:inherit;cursor:pointer;border-radius:var(--radius-sm,4px)}
+.sd-link-row:hover,.sd-link-row.on{background:var(--surface-hover)}
+.fx-menu-sep{height:1px;margin:var(--space-1) 0;background:var(--border)}
+.sd-panel-head{flex:none;min-height:2rem}
+.fx-props-title{line-height:1.3}
+.sd-swatch.hard{opacity:.35}
+.sd-auto{padding:0 var(--space-2)}
+
+/* Touchpoint panel: room between parts, a label above each control */
+.sd-touch-panel,.sd-touch-look{display:flex;flex-direction:column;gap:var(--space-4)}
+.sd-touch-panel .fx-props-group{display:flex;flex-direction:column;gap:var(--space-3)}
+.sd-touch-panel .fx-props-sub{margin:var(--space-2) 0 0;padding-top:var(--space-3);border-top:1px solid var(--border)}
+.sd-touch-panel .sd-tool{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2);color:var(--text-muted);font-size:var(--text-label)}
+.sd-touch-panel .sd-row,.sd-touch-panel .sd-swatches{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.sd-touch-panel .sd-slide-row{display:flex;align-items:center;gap:var(--space-3)}
+.sd-touch-panel .sd-slide-row input[type=range]{flex:1;min-width:0}
+.sd-touch-panel>.fx-btn{align-self:flex-start;margin-top:var(--space-2)}
+
+/* The rich typing surface */
+.sd-rich{white-space:pre-wrap;overflow:auto;cursor:text;word-break:break-word;user-select:text}
+.sd-rich .rt-mark{user-select:none}
+.sd-nofill{background:linear-gradient(135deg,#fff 46%,#d33 46% 54%,#fff 54%)!important}
+.sd-groupbox{position:absolute;pointer-events:none;outline:1px dashed var(--accent)}
+.sd-groupbox .sd-grip{pointer-events:auto}
+
+/* The panel's controls: a label above each, rows that wrap, even spacing */
+.sd-props>.sd-panel-head{margin-bottom:0}
+.sd-props .sd-tool{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2);color:var(--text-muted);font-size:var(--text-label)}
+.sd-props .sd-tool .fx-input,.sd-props .sd-tool select{width:100%;box-sizing:border-box}
+.sd-props .sd-swatches{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.sd-props .sd-row{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.sd-props .fx-props-sub{margin:var(--space-2) 0 0;padding-top:var(--space-3);border-top:1px solid var(--border);font-size:var(--text-label);color:var(--text-muted);text-transform:none}
+.sd-props .sd-panel-head+.fx-props-sub{border-top:0;padding-top:0;margin-top:0}
+.sd-props>.fx-btn{align-self:flex-start}
+.sd-props .sd-tool .fx-input.sd-percent{width:3.5rem;flex:none;text-align:center}
+.sd-props .sd-slide-row{display:flex;align-items:center;gap:var(--space-2)}
+.sd-props .sd-slide-row input[type=range]{flex:1;min-width:0}
+
+/* Every right panel: the title stays at the top while the panel scrolls, and nothing is squashed */
+.sd-panel>*{flex-shrink:0}
+.sd-panel>.sd-panel-head{position:sticky;top:calc(-1*var(--pad));z-index:3;margin-top:calc(-1*var(--pad));padding-top:var(--pad);min-height:calc(2rem + var(--pad));background:var(--bg)}
+
+/* Touchpoint type: equal buttons in even rows, the chosen one outlined */
+.sd-touch-panel .sd-row:has(.sd-kind){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.sd-touch-panel .sd-kind,.sd-touch-panel .sd-kind.on{box-sizing:border-box;width:100%;height:2.5rem;justify-content:center;padding:0;border:2px solid var(--border);background:transparent;color:var(--text)}
+.sd-touch-panel .sd-kind.on{border-color:var(--accent)}
+
+/* The menu bar stays clickable above an open menu's backdrop */
+.sd-menubar{position:relative;z-index:141}
+.sd-empty.sd-hide{display:none}
+.sd-typing-wrap{position:absolute;z-index:3;box-sizing:border-box;display:flex;flex-direction:column}
+.sd-typed{flex:1 0 auto;display:block;box-sizing:border-box;width:100%;outline:none;background:transparent!important;overflow:visible;overflow-wrap:anywhere}
+.sd-typing-wrap,.sd-typed{cursor:text}
+
+/* Media slider panel: the same compact rows as the Picture panel, nothing wider than the panel */
+.sd-media-panel{overflow-x:hidden;gap:var(--space-4)}
+.sd-media-panel *{min-width:0;max-width:100%;box-sizing:border-box}
+.sd-media-panel .fx-props-group{display:flex;flex-direction:column;gap:var(--space-3)}
+.sd-media-panel .sd-tool{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2);color:var(--text-muted);font-size:var(--text-label)}
+.sd-media-panel .sd-slide-row{display:flex;align-items:center;gap:var(--space-2)}
+.sd-media-panel .sd-slide-row input[type=range]{flex:1;min-width:0}
+.sd-media-panel .sd-tool .fx-input.sd-percent{width:3.5rem;flex:none;text-align:center}
+
+/* Sections panel and the title box of "Make this a section" */
+.sd-sections{display:flex;flex-direction:column;gap:var(--space-2)}
+.sd-section-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-2);border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer}
+.sd-section-row.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.sd-section-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-section-row .fx-input{flex:1;min-width:0}
+.sd-box.lit{outline:3px solid var(--accent);outline-offset:2px}
+.sd-name-box{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-2);min-width:16rem}
+.sd-name-box .sd-tool{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2);color:var(--text-muted);font-size:var(--text-label)}
+.sd-name-box .fx-input{width:100%;box-sizing:border-box}
+/* The selection outline is the only one while typing */
+.sd-typing,.sd-typed,.sd-typing:focus,.sd-typed:focus,.sd-typing:focus-visible,.sd-typed:focus-visible{outline:none;box-shadow:none}
+.sd-section-group{margin:var(--space-3) 0 var(--space-1);font-size:15px;font-weight:600}
+.sd-section-group:first-child{margin-top:0}
+.sd-actions.fx-menu{position:static;z-index:auto;max-height:none;max-width:none;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;min-width:0;padding:0;width:100%}

@@ -93,6 +93,43 @@ pub fn Icon(name: &'static str) -> impl IntoView {
             <path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L4 15.5a1.5 1.5 0 0 1 2.4-1.8L9 16" />
         }
         .into_any(),
+        "picture" => view! {
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <circle cx="9" cy="9" r="2" />
+            <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
+        }
+        .into_any(),
+        "rectangle" => view! { <rect x="3" y="3" width="18" height="18" rx="2" /> }.into_any(),
+        "circle" => view! { <circle cx="12" cy="12" r="10" /> }.into_any(),
+        "line" => view! { <path d="M5 12h14" /> }.into_any(),
+        "logo" => view! {
+            <path d="M11.5 2.3a.5.5 0 0 1 1 0l2.3 4.7a2.1 2.1 0 0 0 1.6 1.2l5.2.8a.5.5 0 0 1 .3.9l-3.7 3.6a2.1 2.1 0 0 0-.6 1.9l.9 5.1a.5.5 0 0 1-.8.6l-4.6-2.4a2.1 2.1 0 0 0-2 0L6.4 21a.5.5 0 0 1-.8-.6l.9-5.1a2.1 2.1 0 0 0-.6-1.9L2.2 9.8a.5.5 0 0 1 .3-.9l5.1-.8a2.1 2.1 0 0 0 1.6-1.2z" />
+        }
+        .into_any(),
+        "table" => view! {
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M12 3v18M3 9h18M3 15h18" />
+        }
+        .into_any(),
+        "smile" => view! {
+            <circle cx="12" cy="12" r="10" />
+            <path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01" />
+        }
+        .into_any(),
+        "slider" => view! {
+            <path d="M2 3v18M22 3v18" />
+            <rect x="6" y="3" width="12" height="18" rx="2" />
+        }
+        .into_any(),
+        "align-left" => view! { <path d="M21 5H3M15 12H3M17 19H3" /> }.into_any(),
+        "align-center" => view! { <path d="M21 5H3M17 12H7M19 19H5" /> }.into_any(),
+        "align-right" => view! { <path d="M21 5H3M21 12H9M21 19H7" /> }.into_any(),
+        "align-justify" => view! { <path d="M3 5h18M3 12h18M3 19h18" /> }.into_any(),
+        "list" => view! { <path d="M8 5h13M8 12h13M8 19h13M3 5h.01M3 12h.01M3 19h.01" /> }.into_any(),
+        "list-ordered" => view! {
+            <path d="M11 5h10M11 12h10M11 19h10M4 4h1v5M4 9h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
+        }
+        .into_any(),
         _ => ().into_any(),
     };
     view! {

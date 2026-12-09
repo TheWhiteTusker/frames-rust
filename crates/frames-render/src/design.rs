@@ -94,6 +94,7 @@ pub fn design_text_style(e: &Element, theme: &Theme, behind: Option<&str>) -> St
         Align::Left => "left",
         Align::Center => "center",
         Align::Right => "right",
+        Align::Justify => "justify",
     };
     let font = font
         .as_deref()
@@ -216,6 +217,7 @@ pub(crate) fn table_view(table: &Table, theme: &Theme, behind: Option<&str>) -> 
                     Align::Left => "left",
                     Align::Center => "center",
                     Align::Right => "right",
+                    Align::Justify => "justify",
                 },
                 css_safe(&cell_text_colour(cell, theme, behind)),
             );

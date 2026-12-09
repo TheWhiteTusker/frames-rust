@@ -28,6 +28,7 @@ pub(super) struct Meta {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Side {
     Frame,
+    Sections,
 }
 
 /// What a logo dragged out of the panel carries.
@@ -425,6 +426,7 @@ fn frame_panel(state: State) -> impl IntoView {
 pub(super) fn side_panel(state: State, side: Side) -> AnyView {
     match side {
         Side::Frame => frame_panel(state).into_any(),
+        Side::Sections => super::sections::panel(state).into_any(),
     }
 }
 

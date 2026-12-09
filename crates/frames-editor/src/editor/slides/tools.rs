@@ -1,13 +1,13 @@
-//! The toolbar under the menus: how the selected thing looks, limited to the brand.
+//! The right panel for the selection: how it looks (limited to the brand), then where it leads.
 
 use super::{cards, frame::Dialog, slider, Pick, State};
-use crate::{dialogs::Modal, ui};
+use crate::dialogs::Modal;
 use frames_core::{
-    contrast_ratio, Align, ButtonLook, ButtonShape, FontRole, Ink, LayerShape, Link, SlideElement,
-    SlideKind, Spacing, Table, TextRole, TextSize, TextStyle, ICON_IDS,
+    contrast_ratio, Ink, LayerShape, Link, PictureCorners, SlideElement, SlideKind, Table,
+    TextStyle, Transition, ICON_IDS,
 };
 use frames_render::MarkerIcon;
-use leptos::prelude::*;
+use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
 use uuid::Uuid;
 
 fn change(state: State, id: Uuid, f: impl FnOnce(&mut SlideElement)) {
@@ -18,7 +18,16 @@ fn change(state: State, id: Uuid, f: impl FnOnce(&mut SlideElement)) {
     });
 }
 
-fn change_style(state: State, id: Uuid, f: impl FnOnce(&mut TextStyle)) {
+pub(super) fn change_style(state: State, id: Uuid, f: impl Fn(&mut TextStyle)) {
+    // The words of a card: that kind of text on every card.
+    if let Some((_, field)) = state.card_text().filter(|c| c.0 == id) {
+        state.on_slide(|s| {
+            if let Some(block) = s.block_mut() {
+                block.set_role_style(field, f, |_| {}, |_| {});
+            }
+        });
+        return;
+    }
     change(state, id, |e| {
         if let SlideKind::Text { style, .. } = &mut e.kind {
             f(style);
@@ -27,9 +36,9 @@ fn change_style(state: State, id: Uuid, f: impl FnOnce(&mut TextStyle)) {
 }
 
 /// A drop-down of named values.
-pub(super) fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
+pub(super) fn choice<T: Copy + PartialEq + Send + Sync + 'static, S: AsRef<str> + 'static>(
     label: &'static str,
-    options: Vec<(T, &'static str)>,
+    options: Vec<(T, S)>,
     now: T,
     set: impl Fn(T) + 'static,
 ) -> impl IntoView {
@@ -37,7 +46,7 @@ pub(super) fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
         .iter()
         .enumerate()
         .map(|(i, (value, words))| {
-            view! { <option value=i.to_string() selected=*value == now>{*words}</option> }
+            view! { <option value=i.to_string() selected=*value == now>{words.as_ref().to_string()}</option> }
         })
         .collect_view();
     view! {
@@ -64,39 +73,52 @@ pub(super) fn toggle(words: &'static str, on: bool, run: impl Fn() + 'static) ->
     }
 }
 
-/// The brand's colours, with "Auto". For words (`text`: what is behind them and the colour they
-/// are drawn in) there is no "Auto": the colour in use is the one marked, and a colour that is
-/// hard to read there says so when pointed at.
+/// The brand's colours. For words (`text`: what is behind them) there is also "Auto", which picks
+/// a readable colour, and a colour that is hard to read there (under 4.5:1) is greyed.
 pub(super) fn swatches(
     label: &'static str,
-    mut inks: Vec<(Ink, String)>,
+    inks: Vec<(Ink, String)>,
     now: Ink,
     text: Option<(String, String)>,
     set: impl Fn(Ink) + Clone + 'static,
 ) -> impl IntoView {
-    let auto = text.is_none().then(|| {
+    swatches_plus(label, inks, now, text, set, None)
+}
+
+/// `swatches` with something first in the row (a shape's "No fill").
+pub(super) fn swatches_plus(
+    label: &'static str,
+    inks: Vec<(Ink, String)>,
+    now: Ink,
+    text: Option<(String, String)>,
+    set: impl Fn(Ink) + Clone + 'static,
+    first: Option<AnyView>,
+) -> impl IntoView {
+    let auto = text.as_ref().map(|_| {
         let set = set.clone();
-        toggle("Auto", now == Ink::Auto, move || set(Ink::Auto))
-    });
-    // The colour in use may be none of the brand's: it is then shown first.
-    if let Some((_, used)) = &text {
-        if !inks.iter().any(|(_, hex)| hex.eq_ignore_ascii_case(used)) {
-            inks.insert(0, (Ink::Auto, used.clone()));
+        view! {
+            <button
+                type="button"
+                class="fx-btn fx-btn-sm sd-auto"
+                class:on=now == Ink::Auto
+                aria-pressed=(now == Ink::Auto).to_string()
+                title="Picks the most readable colour for what is behind"
+                on:click=move |_| set(Ink::Auto)
+            >
+                "Auto"
+            </button>
         }
-    }
+    });
     let colours = inks
         .into_iter()
         .map(|(ink, hex)| {
-            let on = match &text {
-                Some((_, used)) => hex.eq_ignore_ascii_case(used),
-                None => ink == now,
-            };
+            let on = ink == now;
             let hard = text
                 .as_ref()
                 .is_some_and(|(b, _)| contrast_ratio(&hex, b).is_none_or(|r| r < 4.5));
             let set = set.clone();
             let title = if hard {
-                "Hard to read here".to_string()
+                "Hard to read on this background".to_string()
             } else {
                 hex.clone()
             };
@@ -113,110 +135,110 @@ pub(super) fn swatches(
             }
         })
         .collect_view();
-    view! { <span class="sd-tool">{label} {auto} {colours}</span> }
+    view! {
+        <span class="sd-tool sd-colours">
+            <span class="sd-label">{label}</span>
+            <span class="sd-swatches">{first} {auto} {colours}</span>
+        </span>
+    }
 }
 
-fn percent(state: State, id: Uuid, now: u8) -> impl IntoView {
-    choice(
-        "See-through",
-        vec![(0, "None"), (25, "25%"), (50, "50%"), (75, "75%")],
-        now,
-        move |v| change(state, id, |e| e.transparency = v),
-    )
-}
-
-fn text_tools(state: State, e: &SlideElement, style: TextStyle) -> impl IntoView {
-    let id = e.id;
-    let Some((theme, behind)) = state.deck.with_untracked(|d| {
-        let slide = d.slides.get(state.at.get_untracked())?;
-        Some((d.theme.clone(), slide.behind(id, &d.theme)))
-    }) else {
-        return ().into_any();
-    };
-    let bold = style.bold.unwrap_or(false);
-    // As the slide draws it: a step label left alone takes the accent where that reads.
-    let label = matches!(
-        e.kind,
-        SlideKind::Text {
-            role: TextRole::Label,
-            ..
+/// A value with a slider and its number beside it (which can be typed too).
+fn slide_number(
+    state: State,
+    id: Uuid,
+    label: &'static str,
+    now: i64,
+    max: i64,
+    unit: &'static str,
+    set: impl Fn(&mut SlideElement, i64) + Copy + 'static,
+) -> impl IntoView {
+    number_control(label, now, max, unit, move |to, again| {
+        if again {
+            state.on_slide_again(|s| {
+                if let Some(e) = s.element_mut(id) {
+                    set(e, to);
+                }
+            });
+        } else {
+            change(state, id, |e| set(e, to));
         }
-    );
-    let used = if label && theme.ink(style.ink).is_none() && behind == theme.background {
-        theme.text_ink(Ink::Accent, &behind)
-    } else {
-        theme.picked_ink(style.ink, &behind)
-    };
-    view! {
-        {choice(
-            "Font",
-            vec![(FontRole::Auto, "Auto"), (FontRole::Heading, "Heading"), (FontRole::Body, "Body")],
-            style.font,
-            move |v| change_style(state, id, |s| s.font = v),
-        )}
-        {choice(
-            "Size",
-            vec![(TextSize::S, "Small"), (TextSize::M, "Medium"), (TextSize::L, "Large")],
-            style.size,
-            move |v| change_style(state, id, |s| s.size = v),
-        )}
-        {swatches("Colour", theme.inks(), style.ink, Some((behind, used)), move |v| {
-            change_style(state, id, |s| s.ink = v)
-        })}
-        <div class="sd-row">
-            {toggle("B", bold, move || change_style(state, id, |s| s.bold = Some(!bold)))}
-            {toggle("I", style.italic, move || change_style(state, id, |s| s.italic = !s.italic))}
-        </div>
-        {choice(
-            "Align",
-            vec![(Align::Left, "Left"), (Align::Center, "Centre"), (Align::Right, "Right")],
-            style.align.unwrap_or(Align::Left),
-            move |v| change_style(state, id, |s| s.align = Some(v)),
-        )}
-        {choice(
-            "Spacing",
-            vec![
-                (Spacing::Tight, "Tight"),
-                (Spacing::Normal, "Normal"),
-                (Spacing::Wide, "Wide"),
-                (Spacing::Wider, "Wider"),
-            ],
-            style.spacing,
-            move |v| change_style(state, id, |s| s.spacing = v),
-        )}
-    }
-    .into_any()
+    })
 }
 
-fn button_tools(state: State, id: Uuid, look: ButtonLook) -> impl IntoView {
-    let inks = state.deck.with_untracked(|d| d.theme.inks());
-    let set = move |to: ButtonLook| {
-        change(state, id, |e| {
-            if let SlideKind::Button { look, .. } = &mut e.kind {
-                *look = to;
-            }
-        })
+/// A slider with a typed number beside it. `apply(value, again)`: `again` is true for the moves of
+/// a drag after the first, which are not undo steps of their own.
+pub(super) fn number_control(
+    label: &'static str,
+    now: i64,
+    max: i64,
+    unit: &'static str,
+    apply: impl Fn(i64, bool) + Copy + 'static,
+) -> impl IntoView {
+    let shown = RwSignal::new(now.clamp(0, max));
+    // While a slider is dragged, only its first move is an undo step.
+    let dragging = RwSignal::new(false);
+    let commit = move |to: i64| {
+        let to = to.clamp(0, max);
+        shown.set(to);
+        apply(to, false);
+        dragging.set(false);
     };
     view! {
-        {swatches("Colour", inks, look.fill, None, move |fill| set(ButtonLook { fill, ..look }))}
-        {choice(
-            "Shape",
-            vec![
-                (ButtonShape::Pill, "Pill"),
-                (ButtonShape::Rounded, "Rounded"),
-                (ButtonShape::Outline, "Outline"),
-                (ButtonShape::Text, "Text only"),
-            ],
-            look.shape,
-            move |shape| set(ButtonLook { shape, ..look }),
-        )}
-        {choice(
-            "Text size",
-            vec![(TextSize::S, "Small"), (TextSize::M, "Medium"), (TextSize::L, "Large")],
-            look.size,
-            move |size| set(ButtonLook { size, ..look }),
-        )}
+        <label class="sd-tool sd-slide-tool">
+            {label}
+            <span class="sd-slide-row">
+                <input
+                    type="range"
+                    min="0"
+                    max=max.to_string()
+                    prop:value=move || shown.get().to_string()
+                    on:input=move |e| {
+                        if let Ok(to) = event_target_value(&e).parse::<i64>() {
+                            let to = to.clamp(0, max);
+                            shown.set(to);
+                            if dragging.get_untracked() {
+                                apply(to, true);
+                            } else {
+                                apply(to, false);
+                                dragging.set(true);
+                            }
+                        }
+                    }
+                    on:change=move |_| dragging.set(false)
+                />
+                <input
+                    class="fx-input sd-percent"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="3"
+                    aria-label=label
+                    prop:value=move || shown.get().to_string()
+                    on:change=move |e| {
+                        let words = event_target_value(&e);
+                        match words.trim().parse::<i64>() {
+                            Ok(to) => commit(to),
+                            Err(_) => shown.set(now.clamp(0, max)),
+                        }
+                    }
+                />
+                {unit}
+            </span>
+        </label>
     }
+}
+
+/// How see-through something is, 0 (solid) to 100 percent.
+fn transparency(state: State, id: Uuid, now: u8) -> impl IntoView {
+    slide_number(
+        state,
+        id,
+        "Transparency",
+        i64::from(now),
+        100,
+        "%",
+        |e, v| e.transparency = v as u8,
+    )
 }
 
 fn table_tools(state: State, id: Uuid, table: Table) -> impl IntoView {
@@ -371,20 +393,45 @@ fn picture_tools(state: State, e: &SlideElement) -> impl IntoView {
             <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.picking.set(Some(Pick::Replace(id)))>
                 "Replace"
             </button>
-            <button
-                type="button"
-                class="fx-btn fx-btn-sm"
-                title="Turn a quarter"
-                on:click=move |_| change(state, id, SlideElement::turn)
-            >
-                "Rotate ↻"
-            </button>
         }
         .into_any()
     };
+    let turn = slide_number(
+        state,
+        id,
+        "Rotation",
+        i64::from(e.rotate % 360),
+        359,
+        "°",
+        |e, v| e.rotate = v as u16,
+    );
+    let corners = matches!(e.kind, SlideKind::Image { .. }).then(|| {
+        let now = match e.corners {
+            PictureCorners::Square => 0,
+            _ => e.radius.unwrap_or(24),
+        };
+        slide_number(
+            state,
+            id,
+            "Corner radius",
+            i64::from(now),
+            200,
+            "px",
+            |e, v| {
+                e.radius = Some(v as u16);
+                e.corners = if v == 0 {
+                    PictureCorners::Square
+                } else {
+                    PictureCorners::Rounded
+                };
+            },
+        )
+    });
     view! {
         {first}
-        {percent(state, id, e.transparency)}
+        {turn}
+        {corners}
+        {transparency(state, id, e.transparency)}
         {e.takes_touches().then(|| slider::add_touch_button(state))}
     }
 }
@@ -392,13 +439,37 @@ fn picture_tools(state: State, e: &SlideElement) -> impl IntoView {
 fn shape_tools(state: State, e: &SlideElement, shape: LayerShape, ink: Ink) -> impl IntoView {
     let id = e.id;
     let inks = state.deck.with_untracked(|d| d.theme.inks());
-    let colour = swatches("Colour", inks.clone(), ink, None, move |v| {
-        change(state, id, |e| {
-            if let SlideKind::Shape { ink, .. } = &mut e.kind {
-                *ink = v;
-            }
-        })
+    // A shape can have no fill at all (only its border); a line cannot.
+    let no_fill = e.no_fill;
+    let nothing = (shape != LayerShape::Line && e.sides < 3).then(|| {
+        view! {
+            <button
+                type="button"
+                class="sd-swatch sd-nofill"
+                class:on=no_fill
+                title="No fill"
+                aria-label="No fill"
+                aria-pressed=no_fill.to_string()
+                on:click=move |_| change(state, id, |e| e.no_fill = true)
+            ></button>
+        }
+        .into_any()
     });
+    let colour = swatches_plus(
+        "Colour",
+        inks.clone(),
+        if no_fill { Ink::Palette(255) } else { ink },
+        None,
+        move |v| {
+            change(state, id, |e| {
+                e.no_fill = false;
+                if let SlideKind::Shape { ink, .. } = &mut e.kind {
+                    *ink = v;
+                }
+            })
+        },
+        nothing,
+    );
     if shape == LayerShape::Line {
         let (dashed, arrows) = (e.dashed, e.arrows);
         return view! {
@@ -413,15 +484,42 @@ fn shape_tools(state: State, e: &SlideElement, shape: LayerShape, ink: Ink) -> i
                 arrows,
                 move |v| change(state, id, |e| e.arrows = v),
             )}
+            {slide_number(state, id, "Rotation", i64::from(e.rotate % 360), 359, "°", |e, v| e.rotate = v as u16)}
+            {transparency(state, id, e.transparency)}
         }
         .into_any();
     }
-    let corners = (shape == LayerShape::Rect).then(|| {
+    let polygon = e.sides >= 3;
+    let sides = (shape == LayerShape::Rect).then(|| {
+        slide_number(
+            state,
+            id,
+            "Sides",
+            if polygon { i64::from(e.sides) } else { 4 },
+            12,
+            "",
+            |e, v| {
+                // Fewer than three is no shape; four is the rectangle itself.
+                e.sides = if v < 3 || v == 4 { 0 } else { v as u8 };
+            },
+        )
+    });
+    let turn = slide_number(
+        state,
+        id,
+        "Rotation",
+        i64::from(e.rotate % 360),
+        359,
+        "°",
+        |e, v| e.rotate = v as u16,
+    );
+    let corners = (shape == LayerShape::Rect && !polygon).then(|| {
         choice(
             "Corners",
             vec![
                 (None, "Brand"),
                 (Some(0), "Square"),
+                (Some(999), "Pill"),
                 (Some(16), "Soft"),
                 (Some(48), "Round"),
             ],
@@ -429,23 +527,48 @@ fn shape_tools(state: State, e: &SlideElement, shape: LayerShape, ink: Ink) -> i
             move |v| change(state, id, |e| e.radius = v),
         )
     });
+    let radius = (shape == LayerShape::Rect && !polygon).then(|| {
+        slide_number(
+            state,
+            id,
+            "Corner radius",
+            i64::from(e.radius.unwrap_or(16)),
+            200,
+            "px",
+            |e, v| e.radius = Some(v as u16),
+        )
+    });
     view! {
         {colour}
+        {sides}
+        {turn}
+        {(!polygon).then(|| view! {
         {choice("Border", vec![(0, "None"), (1, "Thin"), (3, "Thick")], e.border, move |v| {
             change(state, id, |e| e.border = v)
         })}
         {swatches("Border colour", inks, e.border_ink, None, move |v| {
             change(state, id, |e| e.border_ink = v)
         })}
+        })}
         {corners}
-        {percent(state, id, e.transparency)}
+        {radius}
+        {transparency(state, id, e.transparency)}
     }
     .into_any()
 }
 
-/// "Link" and the list under it.
+/// The "Link" section at the bottom of a panel: where the selection leads now, and the places it
+/// can lead. Ctrl+K and the right-click row open this same list.
 pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
     let name = state.deck.with_untracked(|d| now.map(|l| d.link_name(l)));
+    let section = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if state.linking.get() {
+            if let Some(el) = section.get() {
+                el.scroll_into_view();
+            }
+        }
+    });
     let rows = move || {
         let places = state.deck.with_untracked(|d| {
             d.slides
@@ -457,13 +580,18 @@ pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
                 .chain(now.map(|_| (None, "Remove link".to_string())))
                 .collect::<Vec<_>>()
         });
-        places
+        let new = view! {
+            <button type="button" class="sd-link-row" on:click=move |_| state.link_new_slide()>
+                "New slide"
+            </button>
+        };
+        let places = places
             .into_iter()
             .map(|(link, words)| {
                 view! {
                     <button
                         type="button"
-                        role="menuitem"
+                        class="sd-link-row"
                         class:on=link.is_some() && link == now
                         on:click=move |_| state.set_link(link)
                     >
@@ -471,130 +599,265 @@ pub(super) fn link_tool(state: State, now: Option<Link>) -> impl IntoView {
                     </button>
                 }
             })
-            .collect_view()
+            .collect_view();
+        view! {
+            {new}
+            {places}
+        }
     };
     view! {
-        <div class="fx-menu-wrap">
+        <div class="sd-link" node_ref=section>
+            <h3 class="fx-props-sub">"Link"</h3>
             <button
                 type="button"
-                class="fx-btn fx-btn-sm"
+                class="fx-btn fx-btn-sm sd-link-now"
                 class:on=now.is_some()
                 title="Link (Ctrl+K)"
-                aria-haspopup="menu"
+                aria-expanded=move || state.linking.get().to_string()
                 on:click=move |_| state.linking.update(|l| *l = !*l)
             >
-                "🔗 " {name.unwrap_or_else(|| "Link".to_string())}
+                "🔗 " {name.unwrap_or_else(|| "No link".to_string())}
             </button>
-            {move || {
-                state
-                    .linking
-                    .get()
-                    .then(|| {
-                        let close = Callback::new(move |()| state.linking.set(false));
-                        view! { <ui::Menu on_close=close>{rows()}</ui::Menu> }
-                    })
-            }}
+            {move || state.linking.get().then(|| view! { <div class="sd-link-list">{rows()}</div> })}
         </div>
     }
 }
 
-/// The right panel for a selected text: how it looks, then where it leads.
-pub(super) fn text_panel(state: State, id: Uuid) -> impl IntoView {
-    let body = move || {
-        let slide = state.slide()?;
-        let e = slide.element(id)?;
-        let SlideKind::Text { style, .. } = &e.kind else {
-            return None;
-        };
-        let link = e.can_link().then(|| link_tool(state, e.link));
-        Some(view! {
-            {text_tools(state, e, *style)}
-            {link}
-        })
-    };
-    view! {
-        <aside class="sd-panel sd-text" aria-label="Text">
-            {super::slider::heading("Text", move || state.sel.set(Vec::new()))}
-            {body}
-        </aside>
+/// The title of the panel for one selected element.
+fn title_of(e: &SlideElement, video: bool) -> &'static str {
+    match &e.kind {
+        SlideKind::Text { .. } | SlideKind::Button { .. } => "Text",
+        SlideKind::Shape {
+            shape: LayerShape::Line,
+            ..
+        } => "Line",
+        SlideKind::Shape { .. } => "Shape",
+        SlideKind::Image { .. } if e.map.is_some() => "Map",
+        SlideKind::Image { .. } if video => "Video",
+        SlideKind::Image { .. } => "Picture",
+        SlideKind::Logo => "Logo",
+        SlideKind::Table(_) => "Table",
+        SlideKind::Icon { .. } => "Icon",
+        SlideKind::Slider { .. } => "Media slider",
+        SlideKind::Qr { .. } => "QR code",
+        SlideKind::Block(_) => "Smart block",
     }
 }
 
-pub(super) fn toolbar(state: State) -> impl IntoView {
-    move || {
-        let Some(slide) = state.slide() else {
-            return ().into_any();
-        };
-        let sel = state.sel.get();
-        if state.card.get().is_some() {
-            return cards::card_tools(state).into_any();
+/// With nothing selected: the slide itself (its background and how it comes on).
+fn slide_controls(state: State, slide: &frames_core::Slide) -> AnyView {
+    let remove = slide.background.is_some().then(|| {
+        view! {
+            <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.on_slide(|s| s.background = None)>
+                "Remove background"
+            </button>
         }
+    });
+    let can_delete = state
+        .deck
+        .with_untracked(|d| d.can_delete(state.at.get_untracked()));
+    let welcome = if state.in_welcome() {
+        "Remove from welcome loop"
+    } else {
+        "Add to welcome loop"
+    };
+    view! {
+        <h3 class="fx-props-sub">"This slide"</h3>
+        <div class="fx-button-row">
+            <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.add()>
+                "New slide"
+            </button>
+            <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.duplicate()>
+                "Duplicate slide"
+            </button>
+            <button type="button" class="fx-btn fx-btn-sm" disabled=!can_delete on:click=move |_| state.delete()>
+                "Delete slide"
+            </button>
+            {frames_core::SHOW_WELCOME_LOOP
+                .then(|| {
+                    view! {
+                        <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.toggle_welcome()>
+                            {welcome}
+                        </button>
+                    }
+                })}
+        </div>
+        <h3 class="fx-props-sub" id="sd-sec-background">"Background"</h3>
+        <button type="button" class="fx-btn fx-btn-sm" on:click=move |_| state.picking.set(Some(Pick::Background))>
+            "Background picture"
+        </button>
+        {remove}
+        <h3 class="fx-props-sub" id="sd-sec-transition">"Transition"</h3>
+        {choice(
+            "Comes on with",
+            vec![
+                (Transition::None, "Nothing"),
+                (Transition::Fade, "Fade"),
+                (Transition::Slide, "Slide"),
+            ],
+            slide.transition,
+            move |v| state.transition(v),
+        )}
+    }
+    .into_any()
+}
+
+/// The controls of one selected element, as they were on the toolbar.
+fn element_controls(state: State, e: &SlideElement) -> AnyView {
+    if matches!(e.kind, SlideKind::Text { .. }) {
+        return super::words::controls(state, e).unwrap_or_else(|| ().into_any());
+    }
+    match &e.kind {
+        SlideKind::Image { .. } | SlideKind::Logo => picture_tools(state, e).into_any(),
+        SlideKind::Shape { shape, ink } => shape_tools(state, e, *shape, *ink).into_any(),
+        SlideKind::Table(table) => table_tools(state, e.id, (**table).clone()).into_any(),
+        SlideKind::Icon { icon, ink } => icon_tools(state, e.id, icon, *ink).into_any(),
+        _ => ().into_any(),
+    }
+}
+
+/// A section: its name, then the same actions as right-click. Its Link is the panel's bottom.
+fn section_panel(state: State, items: Vec<Uuid>, name: String) -> AnyView {
+    let rename = items.clone();
+    view! {
+        <label class="sd-tool">
+            "Name"
+            <input
+                class="fx-input"
+                maxlength="60"
+                aria-label="Section name"
+                prop:value=name
+                on:change=move |e| state.rename_section(&rename, &event_target_value(&e))
+            />
+        </label>
+        {super::selection_actions(state, super::panel_at())}
+    }
+    .into_any()
+}
+
+/// The right panel for the selection: a title, the controls, and "Link" at the bottom for what can
+/// lead somewhere. With nothing selected it is the slide's.
+pub(super) fn selection_panel(
+    state: State,
+    kinds: RwSignal<frames_render::MediaKinds>,
+) -> impl IntoView {
+    move || {
+        let sel = state.sel.get();
+        let Some(slide) = state.slide() else {
+            return view! { <aside class="sd-panel sd-props" aria-label="Slide"></aside> }
+                .into_any();
+        };
+        let card = state.card.get().is_some();
+        // A card's words that are selected: their own Text panel, over the card's.
+        let words = state
+            .card
+            .get()
+            .and_then(|c| state.part_sel.get().filter(|p| p.0 == c))
+            .and_then(|(id, field)| {
+                super::words::card_controls(state, id, field).map(|body| (id, field, body))
+            });
         let picked: Vec<&SlideElement> = slide
             .elements
             .iter()
             .filter(|e| sel.contains(&e.id))
             .collect();
-        let e = match picked.as_slice() {
-            [] => {
-                let remove = slide.background.is_some().then(|| {
-                    view! {
-                        <button
-                            type="button"
-                            class="fx-btn fx-btn-sm"
-                            on:click=move |_| state.on_slide(|s| s.background = None)
-                        >
-                            "Remove background"
-                        </button>
+        let has_words = words.is_some();
+        let (title, body, closable): (String, AnyView, bool) = if let Some((_, _, body)) = words {
+            ("Text".into(), body, true)
+        } else if card {
+            // The card, then the smart block it belongs to: its own controls live here.
+            let block = slide.block().map(|b| {
+                view! {
+                    <h3 class="fx-props-sub">"Smart block"</h3>
+                    {cards::block_tools(state, b)}
+                }
+            });
+            (
+                "Card".into(),
+                view! {
+                    {cards::card_tools(state)}
+                    {block}
+                }
+                .into_any(),
+                true,
+            )
+        } else if let Some(name) = picked.iter().find_map(|e| e.section.clone()) {
+            let items = state
+                .deck
+                .with_untracked(|d| d.section_items(state.at.get_untracked(), &sel));
+            ("Section".into(), section_panel(state, items, name), true)
+        } else {
+            match picked.as_slice() {
+                [] => ("Slide".into(), slide_controls(state, &slide), false),
+                [one] => {
+                    let video = matches!(one.kind, SlideKind::Image { media: Some(m) } if kinds.with(|k| k.is_video(m)));
+                    (
+                        title_of(one, video).into(),
+                        element_controls(state, one),
+                        true,
+                    )
+                }
+                many => (
+                    format!("{} selected", many.len()),
+                    super::selection_actions(state, super::panel_at()).into_any(),
+                    true,
+                ),
+            }
+        };
+        let link = state
+            .link_target()
+            .filter(|_| !has_words)
+            .map(|now| link_tool(state, now));
+        let close = closable.then(|| {
+            view! {
+                <button
+                    type="button"
+                    class="fx-icon-btn"
+                    title="Close (Esc)"
+                    aria-label="Close"
+                    on:click=move |_| {
+                        state.sel.set(Vec::new());
+                        // Words of a card: back to the card; the card: closed.
+                        if has_words {
+                            state.finish_typing();
+                            state.part_sel.set(None);
+                        } else {
+                            state.card.set(None);
+                        }
                     }
-                });
-                return view! {
-                    <button
-                        type="button"
-                        class="fx-btn fx-btn-sm"
-                        on:click=move |_| state.picking.set(Some(Pick::Background))
-                    >
-                        "Background picture"
-                    </button>
-                    {remove}
-                    {slide.block().map(|b| cards::block_tools(state, b))}
-                }
-                .into_any();
+                >
+                    "×"
+                </button>
             }
-            [one] => *one,
-            many => {
-                let link = state.link_target().map(|now| link_tool(state, now));
-                let count = format!("{} selected", many.len());
-                return view! {
-                    <span>{count}</span>
-                    {link}
-                }
-                .into_any();
-            }
-        };
-        // A text's looks and link are in the right panel.
-        if matches!(e.kind, SlideKind::Text { .. }) {
-            return ().into_any();
-        }
-        if matches!(e.kind, SlideKind::Slider { .. }) {
-            return slider::tools(state, e.id);
-        }
-        if e.takes_touches() {
-            if let Some(bar) = slider::touch_tools(state, e.id) {
-                return bar;
-            }
-        }
-        let looks = match &e.kind {
-            SlideKind::Image { .. } | SlideKind::Logo => picture_tools(state, e).into_any(),
-            SlideKind::Shape { shape, ink } => shape_tools(state, e, *shape, *ink).into_any(),
-            SlideKind::Button { look, .. } => button_tools(state, e.id, *look).into_any(),
-            SlideKind::Table(table) => table_tools(state, e.id, (**table).clone()).into_any(),
-            SlideKind::Icon { icon, ink } => icon_tools(state, e.id, icon, *ink).into_any(),
-            _ => ().into_any(),
-        };
-        let link = e.can_link().then(|| link_tool(state, e.link));
+        });
+        let label = title.clone();
         view! {
-            {looks}
-            {link}
+            <aside
+                class="sd-panel sd-props"
+                aria-label=label
+                on:mousedown=move |e| {
+                    // Using the panel while typing keeps the caret and the selection in the words
+                    // (a box to type in is the exception).
+                    let box_to_type_in = e
+                        .target()
+                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        .is_some_and(|t| {
+                            matches!(t.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA")
+                        });
+                    let typing = state.typing.get_untracked().is_some()
+                        || state.part.get_untracked().is_some();
+                    if typing && !box_to_type_in {
+                        e.prevent_default();
+                    }
+                }
+            >
+                <div class="sd-panel-head">
+                    <h2 class="fx-props-title">{title}</h2>
+                    {close}
+                </div>
+                {body}
+                {link}
+            </aside>
         }
         .into_any()
     }

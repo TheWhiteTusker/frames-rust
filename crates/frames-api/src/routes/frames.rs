@@ -264,13 +264,37 @@ pub async fn create(
         Some(l) => Some(serde_json::to_value(&l.theme.resolved)?),
         None => None,
     };
+    // No name given: "Untitled", then "Untitled 2", "Untitled 3" (the lowest number not in use).
+    let name = if req.name.trim().is_empty() {
+        let used: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM frames WHERE deleted_at IS NULL AND name ~ '^Untitled( [0-9]+)?$'",
+        )
+        .fetch_all(&s.pool)
+        .await?;
+        let taken = |n: u32| {
+            let wanted = if n == 1 {
+                "Untitled".to_string()
+            } else {
+                format!("Untitled {n}")
+            };
+            used.contains(&wanted)
+        };
+        let n = (1..).find(|&n| !taken(n)).unwrap_or(1);
+        if n == 1 {
+            "Untitled".to_string()
+        } else {
+            format!("Untitled {n}")
+        }
+    } else {
+        req.name.trim().to_string()
+    };
     let row = sqlx::query_as(&format!(
         "INSERT INTO frames (name, slug, kind, main_type, brand_id, theme_id, theme_version, \
                              theme_snapshot, width, height, interaction, content) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING {FRAME_COLS}"
     ))
-    .bind(req.name.trim())
-    .bind(slugify(&req.name))
+    .bind(&name)
+    .bind(slugify(&name))
     .bind(req.kind.as_str())
     .bind(main_type.map(MainType::as_str))
     .bind(look.as_ref().map(|l| l.brand.id))

@@ -267,7 +267,6 @@ pub struct TemplateItem {
 #[derive(Clone, Deserialize)]
 pub struct UploadedMedia {
     pub id: Uuid,
-    pub mime: String,
 }
 
 /// Every brand, grouped by company (alphabetical), each company's default first.

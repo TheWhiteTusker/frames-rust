@@ -23,6 +23,8 @@ pub(crate) struct FrameLook {
     pub theme: Arc<Theme>,
     pub scale: ContentScale,
     pub styles: Arc<BTreeMap<String, TextStyle>>,
+    /// Words of a card styled inside, by `{card}.{field}`.
+    pub runs: Arc<BTreeMap<String, Vec<frames_core::Paragraph>>>,
 }
 
 impl FrameLook {
@@ -36,15 +38,27 @@ impl FrameLook {
             theme: Arc::new(theme.clone()),
             scale: ContentScale::of(width, height),
             styles: Arc::new(styles),
+            runs: Arc::default(),
         }
+    }
+
+    pub fn with_runs(mut self, runs: BTreeMap<String, Vec<frames_core::Paragraph>>) -> Self {
+        self.runs = Arc::new(runs);
+        self
     }
 }
 
 /// The CSS that gives text the size, weight and slant it was given.
 pub(crate) fn text_css(style: TextStyle) -> String {
     let mut css = String::new();
-    if style.size != TextSize::M {
+    if let Some(px) = style.px {
+        // In the frame's own pixels, the same on every frame.
+        css.push_str(&format!("font-size:{px}px;"));
+    } else if style.size != TextSize::M {
         css.push_str(&format!("font-size:{}em;", style.size.factor()));
+    }
+    if style.underline {
+        css.push_str("text-decoration:underline;");
     }
     if let Some(bold) = style.bold {
         css.push_str(if bold {
@@ -79,6 +93,7 @@ fn align_css(align: Align) -> &'static str {
         Align::Left => "left",
         Align::Center => "center",
         Align::Right => "right",
+        Align::Justify => "justify",
     }
 }
 
@@ -94,8 +109,14 @@ pub(crate) fn layer_css(style: TextStyle, scale: &ContentScale) -> String {
         .spacing
         .em()
         .map_or_else(String::new, |em| format!("letter-spacing:{em}em;"));
+    let size = style.px.map_or(size, f64::from);
+    let under = if style.underline {
+        "text-decoration:underline;"
+    } else {
+        ""
+    };
     format!(
-        "font-size:{size:.1}px;font-family:{family};font-weight:{};font-style:{};{}{spacing}",
+        "font-size:{size:.1}px;font-family:{family};font-weight:{};font-style:{};{}{spacing}{under}",
         if bold { 700 } else { 400 },
         if style.italic { "italic" } else { "normal" },
         font_css(style.font),
@@ -245,7 +266,11 @@ fn content(
                 .into_any(),
         },
         LayerKind::Shape { shape, ink } => {
-            let fill = css_safe(theme.ink(*ink).unwrap_or(&theme.accent));
+            let fill = if item.no_fill {
+                "transparent".to_string()
+            } else {
+                css_safe(theme.ink(*ink).unwrap_or(&theme.accent))
+            };
             let unit = look.scale.unit;
             let border = match item.border {
                 0 => String::new(),

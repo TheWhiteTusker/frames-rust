@@ -13,7 +13,6 @@ pub enum Step {
     Brand,
     MainType,
     Template,
-    Extras,
     Name,
 }
 
@@ -25,7 +24,6 @@ impl Step {
             Step::Brand => "Brand",
             Step::MainType => "Layout",
             Step::Template => "Template",
-            Step::Extras => "Extras",
             Step::Name => "Name",
         }
     }
@@ -41,30 +39,15 @@ pub fn steps_for(kind: Option<FrameKind>, blank: bool) -> Vec<Step> {
             Step::Brand,
             Step::MainType,
             Step::Template,
-            Step::Extras,
             Step::Name,
         ],
     };
     steps.retain(|s| crate::pickers::SHOW_DIY || *s != Step::Type);
-    // Designed from scratch: no template to pick, nothing to add.
+    // Designed from scratch: no template to pick.
     if blank && kind != Some(FrameKind::Design) {
-        steps.retain(|s| !matches!(s, Step::Template | Step::Extras));
+        steps.retain(|s| !matches!(s, Step::Template));
     }
     steps
-}
-
-#[derive(Clone)]
-pub enum UploadState {
-    Sending,
-    Done(Uuid, String),
-    Failed(String),
-}
-
-#[derive(Clone)]
-pub struct Upload {
-    pub key: u32,
-    pub name: String,
-    pub state: UploadState,
 }
 
 #[derive(Clone, Copy)]
@@ -94,8 +77,6 @@ pub struct Wizard {
     /// `None` while loading.
     pub templates: RwSignal<Option<Result<Vec<TemplateItem>, String>>>,
     pub extras: RwSignal<Extras>,
-    pub uploads: RwSignal<Vec<Upload>>,
-    pub next_upload: RwSignal<u32>,
     pub name: RwSignal<String>,
     pub interaction: RwSignal<Interaction>,
 }
@@ -120,8 +101,6 @@ impl Wizard {
             blank: RwSignal::new(false),
             templates: RwSignal::new(None),
             extras: RwSignal::new(Extras::default()),
-            uploads: RwSignal::new(Vec::new()),
-            next_upload: RwSignal::new(0),
             name: RwSignal::new(String::new()),
             interaction: RwSignal::new(Interaction::Touch),
         }
@@ -256,11 +235,11 @@ mod tests {
         );
         assert_eq!(
             steps_for(Some(FrameKind::Interactive), false).len(),
-            6 + type_step
+            5 + type_step
         );
         assert!(!steps_for(Some(FrameKind::Design), false).contains(&Step::Template));
         // Before a type is chosen the full list shows, so the progress bar doesn't jump back.
-        assert_eq!(steps_for(None, false).len(), 6 + type_step);
+        assert_eq!(steps_for(None, false).len(), 5 + type_step);
         assert!(!steps_for(Some(FrameKind::Interactive), true).contains(&Step::Template));
     }
 

@@ -42,7 +42,7 @@ fn guest_words(guest: &Guest, id: uuid::Uuid, hints: bool) -> AnyView {
         if editing {
             Some(view! { <EditText path value placeholder=hint class /> }.into_any())
         } else if !value.is_empty() {
-            let words = styled_text(style_of(path), value);
+            let words = crate::edit::field_words(path, value);
             let part = crate::edit::part_of(path);
             Some(view! { <span class=class data-part=part>{words}</span> }.into_any())
         } else {

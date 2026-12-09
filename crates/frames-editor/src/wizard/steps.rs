@@ -1,16 +1,15 @@
-//! The step screens: screen size, type, layout, template, extras and name.
+//! The step screens: screen size, type, layout, template and name.
 
 use super::{
     presets::{shape_name, GROUPS, PRESETS},
-    state::{valid_side, Upload, UploadState, Wizard},
+    state::{valid_side, Wizard},
 };
 use crate::{
-    api,
     icons::Icon,
     templates::{open_preview_window, own_themes, Looks, TemplateGrid},
 };
 use frames_core::{FrameKind, Interaction, MainType, ShowKind};
-use leptos::{ev, prelude::*, task::spawn_local};
+use leptos::{prelude::*, task::spawn_local};
 
 /// A big selectable card. `selected` shows as pressed.
 #[component]
@@ -321,98 +320,6 @@ pub fn TemplateStep(w: Wizard) -> impl IntoView {
     view! {
         <p class="fx-hint">"You can add or change templates and attachments later in the editor."</p>
         {grid}
-    }
-}
-
-// ---------------------------------------------------------------- Extras
-
-fn upload_files(w: Wizard, e: ev::Event) {
-    let input = event_target::<leptos::web_sys::HtmlInputElement>(&e);
-    let Some(files) = input.files() else { return };
-    for i in 0..files.length() {
-        let Some(file) = files.get(i) else { continue };
-        let key = w.next_upload.get_untracked();
-        w.next_upload.set(key + 1);
-        w.uploads.update(|list| {
-            list.push(Upload {
-                key,
-                name: file.name(),
-                state: UploadState::Sending,
-            });
-        });
-        spawn_local(async move {
-            let state = match api::upload(&file).await {
-                Ok(m) => UploadState::Done(m.id, m.mime),
-                Err(e) => UploadState::Failed(e),
-            };
-            w.uploads.update(|list| {
-                if let Some(u) = list.iter_mut().find(|u| u.key == key) {
-                    u.state = state;
-                }
-            });
-        });
-    }
-    // Let the same file be chosen again later.
-    input.set_value("");
-}
-
-#[component]
-pub fn ExtrasStep(w: Wizard) -> impl IntoView {
-    let toggle = Callback::new(move |()| w.extras.update(|x| x.video = !x.video));
-    let uploads = move || {
-        w.uploads
-            .get()
-            .into_iter()
-            .map(|u| {
-                let (status, class) = match &u.state {
-                    UploadState::Sending => ("Uploading…".to_string(), "fx-hint"),
-                    UploadState::Done(..) => ("In the media library".to_string(), "fx-ok"),
-                    UploadState::Failed(e) => (e.clone(), "fx-error"),
-                };
-                let thumb = match &u.state {
-                    UploadState::Done(id, mime) if mime.starts_with("image/") => Some(
-                        view! { <img class="fx-upload-thumb" src=frames_render::api_url(&format!("/media/{id}")) alt="" /> },
-                    ),
-                    _ => None,
-                };
-                view! {
-                    <li class="fx-upload-row">
-                        {thumb} <span class="fx-upload-name">{u.name}</span>
-                        <span class=class>{status}</span>
-                    </li>
-                }
-            })
-            .collect_view()
-    };
-
-    view! {
-        <div class="fx-choice-grid">
-            <Choice selected=move || w.extras.get().video on_select=toggle>
-                <span class="fx-choice-text">
-                    <strong>"Video"</strong>
-                    <span>"Chapters with optional voice-over and captions."</span>
-                </span>
-            </Choice>
-        </div>
-        <p class="fx-hint">
-            "This only decides which buttons each section shows in the editor. You can switch these on or off later."
-        </p>
-        <section class="fx-group">
-            <h3 class="fx-group-title">"Add images and videos now (optional)"</h3>
-            <p class="fx-hint">"They go to your media library, ready to place."</p>
-            <label class="fx-btn fx-upload-btn">
-                <Icon name="plus" />
-                "Choose files"
-                <input
-                    class="fx-visually-hidden"
-                    type="file"
-                    multiple=true
-                    accept="image/*,video/*"
-                    on:change=move |e| upload_files(w, e)
-                />
-            </label>
-            <ul class="fx-uploads">{uploads}</ul>
-        </section>
     }
 }
 
