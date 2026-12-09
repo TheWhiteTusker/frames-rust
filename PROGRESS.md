@@ -746,3 +746,8 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
   step cards still keep 4.5:1. Core, render, editor tests, fmt, clippy (native, wasm) pass; both web apps built. Not seen on screen.
 - **2026-12-08:** slide editor text colour: no "Auto" button; the colour in use is marked (and shown first if it is not a brand colour).
   Editor tests, fmt, clippy (native, wasm) pass; editor built. Not seen on screen.
+- **2026-12-09:** slide editor: drag on empty space draws a selection box (Shift adds; smart blocks are not boxed; shift-click and
+  grouping already existed). Right-click on a selection: "Link…" (groups several first), "Make this a section" (new slide after the last
+  section, built like the other sections, title from the first text, Back button, one undo step), "Open linked slide" and "Remove link"
+  when it already links. Ungrouping a linked group removes the link. Core, editor tests, fmt, clippy (native, wasm) pass; editor
+  build run. Not seen on screen.

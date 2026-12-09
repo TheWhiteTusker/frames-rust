@@ -254,6 +254,10 @@ impl Slide {
         let group = (on && ids.len() > 1).then(Uuid::new_v4);
         for e in &mut self.elements {
             if ids.contains(&e.id) {
+                // A group that led somewhere stops leading there when it is taken apart.
+                if group.is_none() && e.group.is_some() {
+                    e.link = None;
+                }
                 e.group = group;
             }
         }

@@ -20,6 +20,95 @@ pub(super) struct Drag {
     types: Option<Uuid>,
 }
 
+/// A box drawn over empty space to select what it touches.
+#[derive(Clone)]
+pub(super) struct Lasso {
+    from: (f64, f64),
+    now: (f64, f64),
+    /// What was selected before, when Shift was held.
+    keep: Vec<Uuid>,
+}
+
+impl Lasso {
+    pub(super) fn moved(&self) -> bool {
+        (self.now.0 - self.from.0).abs() >= 3.0 || (self.now.1 - self.from.1).abs() >= 3.0
+    }
+
+    /// Left, top, width and height on the page.
+    pub(super) fn style(&self) -> String {
+        format!(
+            "left:{}px;top:{}px;width:{}px;height:{}px",
+            self.from.0.min(self.now.0),
+            self.from.1.min(self.now.1),
+            (self.now.0 - self.from.0).abs(),
+            (self.now.1 - self.from.1).abs()
+        )
+    }
+}
+
+/// A press on empty space: it clears the selection (Shift keeps it) and may become a box.
+pub(super) fn lasso_start(state: State, e: &web_sys::PointerEvent) {
+    if e.button() != 0 {
+        return;
+    }
+    let keep = if e.shift_key() {
+        state.sel.get_untracked()
+    } else {
+        Vec::new()
+    };
+    let at = (e.client_x().into(), e.client_y().into());
+    state.lasso.set(Some(Lasso {
+        from: at,
+        now: at,
+        keep,
+    }));
+}
+
+/// What the box touches, as the elements are drawn; smart blocks are left out.
+fn lasso_moved(state: State, lasso: &Lasso) {
+    let over = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector(".sd-over").ok().flatten());
+    let (Some(over), Some(slide)) = (over, state.slide_now()) else {
+        return;
+    };
+    let r = over.get_bounding_client_rect();
+    let pc = |x: f64, y: f64| {
+        (
+            ((x - r.left()) / r.width().max(1.0) * 100.0) as f32,
+            ((y - r.top()) / r.height().max(1.0) * 100.0) as f32,
+        )
+    };
+    let (ax, ay) = pc(lasso.from.0, lasso.from.1);
+    let (bx, by) = pc(lasso.now.0, lasso.now.1);
+    let (l, rt, t, b) = (ax.min(bx), ax.max(bx), ay.min(by), ay.max(by));
+    let fits = state.fits.get_untracked();
+    let hit: Vec<Uuid> = slide
+        .elements
+        .iter()
+        .filter(|el| !matches!(el.kind, SlideKind::Block(_)))
+        .filter(|el| {
+            let [x, y, w, h] = fits
+                .iter()
+                .find(|f| f.0 == el.id)
+                .map_or_else(|| el.bounds(), |f| f.1);
+            x < rt && x + w > l && y < b && y + h > t
+        })
+        .map(|el| el.id)
+        .collect();
+    let mut all = lasso.keep.clone();
+    all.extend(slide.with_groups(&hit));
+    let all: Vec<Uuid> = slide
+        .elements
+        .iter()
+        .map(|el| el.id)
+        .filter(|id| all.contains(id))
+        .collect();
+    if state.sel.get_untracked() != all {
+        state.sel.set(all);
+    }
+}
+
 fn size_of_slide(e: &web_sys::PointerEvent) -> (f64, f64) {
     e.current_target()
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -106,6 +195,14 @@ fn resized([x, y, w, h]: [f32; 4], (hx, hy): (i8, i8), dx: f32, dy: f32) -> [f32
 }
 
 pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
+    if let Some(mut lasso) = state.lasso.get_untracked() {
+        lasso.now = (e.client_x().into(), e.client_y().into());
+        if lasso.moved() {
+            lasso_moved(state, &lasso);
+        }
+        state.lasso.set(Some(lasso));
+        return;
+    }
     let Some(mut drag) = state.drag.try_get_value().flatten() else {
         return;
     };
@@ -169,6 +266,9 @@ pub(super) fn pointer_moved(state: State, e: &web_sys::PointerEvent) {
 }
 
 pub(super) fn pointer_up(state: State) {
+    if state.lasso.get_untracked().is_some() {
+        state.lasso.set(None);
+    }
     let Some(drag) = state.drag.try_update_value(Option::take).flatten() else {
         return;
     };

@@ -173,6 +173,8 @@ struct State {
     /// Where the right-click menu of the selection is open.
     context: RwSignal<Option<[f64; 3]>>,
     drag: StoredValue<Option<canvas::Drag>>,
+    /// The box being drawn over empty space to select what it touches.
+    lasso: RwSignal<Option<canvas::Lasso>>,
     /// Where the dragged elements are now; the deck changes when they are let go.
     live: RwSignal<Vec<(Uuid, [f32; 4])>>,
     /// The selected card of the smart block.
@@ -509,6 +511,66 @@ impl State {
         let together = picked.len() == 1
             || (first.group.is_some() && picked.iter().all(|e| e.group == first.group));
         (together && picked.iter().all(|e| e.can_link())).then_some(first.link)
+    }
+
+    /// For the right-click rows: whether the selection (one or more elements, no smart block or
+    /// card) can lead somewhere, and where all of it leads now.
+    fn selection_link(self) -> Option<Option<Link>> {
+        if self.card.get_untracked().is_some() {
+            return None;
+        }
+        let sel = self.sel.get_untracked();
+        let slide = self.slide_now()?;
+        let picked: Vec<&SlideElement> = slide
+            .elements
+            .iter()
+            .filter(|e| sel.contains(&e.id))
+            .collect();
+        let first = picked.first()?;
+        picked.iter().all(|e| e.can_link()).then(|| {
+            picked
+                .iter()
+                .all(|e| e.link == first.link)
+                .then_some(first.link)
+                .flatten()
+        })
+    }
+
+    /// Several elements are grouped first, so the group is what leads somewhere.
+    fn link_selection(self) {
+        let sel = self.sel.get_untracked();
+        let apart = self.slide_now().is_some_and(|s| {
+            let mut groups = s
+                .elements
+                .iter()
+                .filter(|e| sel.contains(&e.id))
+                .map(|e| e.group);
+            let first = groups.next().flatten();
+            sel.len() > 1 && (first.is_none() || groups.any(|g| g != first))
+        });
+        if apart {
+            self.group(true);
+        }
+        self.open_links();
+    }
+
+    fn make_section(self) {
+        self.finish_typing();
+        let sel = self.sel.get_untracked();
+        self.change(|d, at| d.make_section(at, &sel).unwrap_or(at));
+        self.sel.set(Vec::new());
+    }
+
+    fn open_linked(self) {
+        if let Some(Some(Link::Slide(to))) = self.selection_link() {
+            let at = self
+                .deck
+                .with_untracked(|d| d.slides.iter().position(|s| s.id == to));
+            if let Some(at) = at {
+                self.sel.set(Vec::new());
+                self.at.set(at);
+            }
+        }
     }
 
     /// Opens the list of places, after the click or key that asked for it is done with.
@@ -866,6 +928,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
         linking: RwSignal::new(false),
         context: RwSignal::new(None),
         drag: StoredValue::new(None),
+        lasso: RwSignal::new(None),
         live: RwSignal::new(Vec::new()),
         card: RwSignal::new(None),
         fits: RwSignal::new(Vec::new()),
@@ -1046,7 +1109,7 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
             (true, "d") if has || card => state.copy_here(),
             (true, "d") if on_list => state.duplicate(),
             (true, "g") => state.group(!e.shift_key()),
-            (true, "k") => state.open_links(),
+            (true, "k") => state.link_selection(),
             (false, "delete" | "backspace") if has || card => state.remove(),
             (false, "delete") if on_list => state.delete(),
             (false, "escape") if has => state.sel.set(Vec::new()),
@@ -1302,9 +1365,36 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                                 {act(shut, "Delete (Del)", true, move || state.remove_card())}
                             }
                         })}
-                    {act(shut, "Link (Ctrl+K)", state.link_target().is_some(), move || {
-                        state.open_links()
-                    })}
+                    {state
+                        .card
+                        .get_untracked()
+                        .is_some()
+                        .then(|| {
+                            act(shut, "Link (Ctrl+K)", state.link_target().is_some(), move || {
+                                state.open_links()
+                            })
+                        })}
+                    {state
+                        .selection_link()
+                        .map(|link| match link {
+                            Some(link) => {
+                                view! {
+                                    {matches!(link, Link::Slide(_))
+                                        .then(|| {
+                                            act(shut, "Open linked slide", true, move || state.open_linked())
+                                        })}
+                                    {act(shut, "Remove link", true, move || state.set_link(None))}
+                                }
+                                    .into_any()
+                            }
+                            None => {
+                                view! {
+                                    {act(shut, "Link… (Ctrl+K)", true, move || state.link_selection())}
+                                    {act(shut, "Make this a section", true, move || state.make_section())}
+                                }
+                                    .into_any()
+                            }
+                        })}
                 </ui::Menu>
             }
         })
@@ -1397,9 +1487,12 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                         class="sd-stage"
                         on:dragover=move |e| e.prevent_default()
                         on:drop=move |e| state.drop_logo(&e)
-                        on:pointerdown=move |_| {
+                        on:pointerdown=move |e| {
                             state.finish_typing();
-                            state.sel.set(Vec::new());
+                            if !e.shift_key() {
+                                state.sel.set(Vec::new());
+                            }
+                            canvas::lasso_start(state, &e);
                             state.card.set(None);
                             state.picking.set(None);
                             state.side.set(None);
@@ -1410,6 +1503,13 @@ fn SlidesEditor(opened: Opened, again: RwSignal<u32>) -> impl IntoView {
                         }
                     >
                         {canvas}
+                        {move || {
+                            state
+                                .lasso
+                                .get()
+                                .filter(canvas::Lasso::moved)
+                                .map(|l| view! { <div class="sd-lasso" style=l.style()></div> })
+                        }}
                     </div>
                     <div class="sd-trackbar">{move || cards::scroll_bar(state)}</div>
                     <div class="sd-zoom" role="group" aria-label="Zoom">{zooms}</div>

@@ -454,9 +454,30 @@ impl Deck {
         } else {
             card.title.clone()
         };
-        let mut elements: Vec<SlideElement> = match sections.first() {
+        let elements = self.section_elements(sections.first().copied(), &title, &card.label);
+        let slide = Slide {
+            transition: Default::default(),
+            id: Uuid::new_v4(),
+            name: title,
+            welcome_loop: false,
+            background: None,
+            elements,
+        };
+        let to = slide.id;
+        let after = sections.into_iter().max().unwrap_or(at).max(at);
+        self.slides.insert(after + 1, slide);
+        // The slide shown is before the new one, so it has not moved.
+        self.change_card(at, id, |c| c.link = Some(Link::Slide(to)));
+    }
+
+    /// The elements of a new section: its way back, logo and headings like `like`'s (a plain layout
+    /// without one); the words and pictures are left for the new section's own.
+    fn section_elements(&self, like: Option<usize>, title: &str, label: &str) -> Vec<SlideElement> {
+        let title = title.to_string();
+        let card = label;
+        let mut elements: Vec<SlideElement> = match like {
             // Its way back, logo and headings; the words and pictures are this card's own.
-            Some(like) => self.slides[*like]
+            Some(like) => self.slides[like]
                 .elements
                 .iter()
                 .filter_map(|e| {
@@ -467,7 +488,7 @@ impl Deck {
                         SlideKind::Slider { media } => media.clear(),
                         SlideKind::Text { text, role, .. } => match role {
                             TextRole::Title => *text = title.clone(),
-                            TextRole::Label => *text = card.label.clone(),
+                            TextRole::Label => *text = card.to_string(),
                             TextRole::Subtitle | TextRole::Body => text.clear(),
                             _ => return None,
                         },
@@ -482,7 +503,55 @@ impl Deck {
             e.id = Uuid::new_v4();
             e.group = None;
         }
-        let slide = Slide {
+        elements
+    }
+
+    /// Makes the picked elements a section: they are grouped (when several), a new slide laid out
+    /// like the other sections goes after the last of them, and the group leads to it. Returns the
+    /// new slide's place.
+    pub fn make_section(&mut self, at: usize, ids: &[Uuid]) -> Option<usize> {
+        let slide = self.slides.get(at)?;
+        let picked: Vec<&SlideElement> = slide
+            .elements
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .collect();
+        if picked.is_empty() || picked.iter().any(|e| !e.can_link()) {
+            return None;
+        }
+        let title = picked
+            .iter()
+            .find_map(|e| match &e.kind {
+                SlideKind::Text { text, .. } if !text.trim().is_empty() => {
+                    Some(text.trim().to_string())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| NEW_TITLE.to_string());
+        let here = slide.id;
+        let linked = |l: Option<Link>| match l {
+            Some(Link::Slide(to)) if to != here => self.slides.iter().position(|s| s.id == to),
+            _ => None,
+        };
+        let sections: Vec<usize> = self
+            .slides
+            .iter()
+            .flat_map(|s| {
+                s.elements
+                    .iter()
+                    .flat_map(|e| {
+                        let cards = match &e.kind {
+                            SlideKind::Block(b) => b.cards.iter().map(|c| c.link).collect(),
+                            _ => Vec::new(),
+                        };
+                        cards.into_iter().chain([e.link])
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .filter_map(linked)
+            .collect();
+        let elements = self.section_elements(sections.first().copied(), &title, "");
+        let new = Slide {
             transition: Default::default(),
             id: Uuid::new_v4(),
             name: title,
@@ -490,11 +559,23 @@ impl Deck {
             background: None,
             elements,
         };
-        let to = slide.id;
+        let to = new.id;
         let after = sections.into_iter().max().unwrap_or(at).max(at);
-        self.slides.insert(after + 1, slide);
-        // The slide shown is before the new one, so it has not moved.
-        self.change_card(at, id, |c| c.link = Some(Link::Slide(to)));
+        let one = picked
+            .iter()
+            .all(|e| e.group.is_some() && e.group == picked[0].group);
+        let ids: Vec<Uuid> = picked.iter().map(|e| e.id).collect();
+        self.slides.insert(after + 1, new);
+        let slide = &mut self.slides[at];
+        if ids.len() > 1 && !one {
+            slide.group(&ids, true);
+        }
+        for e in &mut slide.elements {
+            if ids.contains(&e.id) {
+                e.link = Some(Link::Slide(to));
+            }
+        }
+        Some(after + 1)
     }
 
     /// For a block none of whose cards has a slide yet.
@@ -580,6 +661,44 @@ mod tests {
                 Some((deck, at))
             })
             .expect("a template with linked cards")
+    }
+
+    #[test]
+    fn a_selection_becomes_a_section_and_ungrouping_drops_the_link() {
+        let (mut deck, at) = linked();
+        let words = |text: &str| SlideKind::Text {
+            text: text.into(),
+            style: Default::default(),
+            role: TextRole::Plain,
+        };
+        let a = SlideElement::new(Uuid::new_v4(), [5.0, 5.0, 10.0, 5.0], words("Home"));
+        let b = SlideElement::new(Uuid::new_v4(), [5.0, 5.0, 10.0, 5.0], SlideKind::Logo);
+        let ids = [a.id, b.id];
+        deck.slides[at].elements.extend([a, b]);
+        let slides = deck.slides.len();
+
+        let new = deck.make_section(at, &ids).unwrap();
+        assert_eq!(deck.slides.len(), slides + 1);
+        assert_eq!(deck.slides[new].name, "Home");
+        assert!(deck.slides[new]
+            .elements
+            .iter()
+            .any(|e| e.link == Some(Link::Back)));
+        let to = deck.slides[new].id;
+        let on: Vec<_> = deck.slides[at]
+            .elements
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .collect();
+        assert!(on.iter().all(|e| e.link == Some(Link::Slide(to))));
+        assert!(on[0].group.is_some() && on[0].group == on[1].group);
+
+        deck.slides[at].group(&ids, false);
+        assert!(deck.slides[at]
+            .elements
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .all(|e| e.link.is_none() && e.group.is_none()));
     }
 
     fn cards(deck: &Deck, at: usize) -> Vec<Card> {
