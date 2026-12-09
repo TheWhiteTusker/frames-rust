@@ -6,12 +6,12 @@ use crate::{
 };
 use axum::{
     body::Body,
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::Response,
     Json,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -26,13 +26,27 @@ pub struct Listed {
     only_deleted_frames: bool,
 }
 
-pub async fn list(State(s): State<AppState>) -> Result<Json<Vec<Listed>>> {
+#[derive(Deserialize)]
+pub struct ListQuery {
+    /// `false` leaves out how files are used (`only_deleted_frames` is then false). Working that
+    /// out reads the content of everything stored, and thumbnails only need each file's type.
+    usage: Option<bool>,
+}
+
+pub async fn list(
+    State(s): State<AppState>,
+    Query(q): Query<ListQuery>,
+) -> Result<Json<Vec<Listed>>> {
     let rows: Vec<MediaMeta> = sqlx::query_as(&format!(
         "SELECT {MEDIA_COLS} FROM media ORDER BY created_at DESC"
     ))
     .fetch_all(&s.pool)
     .await?;
-    let refs = media_refs::referenced(&s.pool).await?;
+    let refs = if q.usage.unwrap_or(true) {
+        media_refs::referenced(&s.pool).await?
+    } else {
+        Vec::new()
+    };
     Ok(Json(
         rows.into_iter()
             .map(|meta| {
@@ -161,10 +175,42 @@ fn parse_range(header: Option<&str>, size: u64) -> ByteRange {
     ByteRange::Partial { start, end }
 }
 
+/// The one smaller size pictures can be asked for in (`?w=480`), for cards.
+const SMALL_WIDTH: u32 = 480;
+
+#[derive(Deserialize)]
+pub struct ServeQuery {
+    /// Asks for a small copy of a picture. Anything that can't be made smaller is sent as it is.
+    w: Option<u32>,
+}
+
+/// A small copy of a JPEG or PNG, and its type. None when the picture is already small enough or
+/// can't be read. See-through pictures stay PNG.
+fn shrink(data: &[u8]) -> Option<(Vec<u8>, &'static str)> {
+    let picture = image::load_from_memory(data).ok()?;
+    if picture.width() <= SMALL_WIDTH {
+        return None;
+    }
+    let small = picture.thumbnail(SMALL_WIDTH, SMALL_WIDTH * 4);
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mime = if small.color().has_alpha() {
+        small.write_to(&mut out, image::ImageFormat::Png).ok()?;
+        "image/png"
+    } else {
+        small
+            .to_rgb8()
+            .write_to(&mut out, image::ImageFormat::Jpeg)
+            .ok()?;
+        "image/jpeg"
+    };
+    Some((out.into_inner(), mime))
+}
+
 /// `GET /media/{id}` with HTTP Range support, so video seeks and starts reliably.
 pub async fn serve(
     State(s): State<AppState>,
     Path(id): Path<Uuid>,
+    Query(q): Query<ServeQuery>,
     headers: HeaderMap,
 ) -> Result<Response> {
     let (mime, size, sha): (String, i64, String) =
@@ -173,7 +219,46 @@ pub async fn serve(
             .fetch_one(&s.pool)
             .await?;
     let size = size as u64;
-    let etag = format!("\"{sha}\"");
+    let small = q.w.is_some() && matches!(mime.as_str(), "image/jpeg" | "image/png");
+    let etag = if small {
+        format!("\"{sha}-w{SMALL_WIDTH}\"")
+    } else {
+        format!("\"{sha}\"")
+    };
+    if small {
+        let builder = Response::builder()
+            .header(header::ETAG, &etag)
+            .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable");
+        if headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            == Some(etag.as_str())
+        {
+            return builder
+                .status(StatusCode::NOT_MODIFIED)
+                .body(Body::empty())
+                .map_err(internal);
+        }
+        let data: Vec<u8> = sqlx::query_scalar("SELECT data FROM media WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.pool)
+            .await?;
+        // Resizing is work for a processor, so it stays off the request threads.
+        let (data, mime) = tokio::task::spawn_blocking(move || match shrink(&data) {
+            Some((copy, kind)) => (copy, kind.to_string()),
+            None => (data, mime),
+        })
+        .await
+        .map_err(|e| {
+            tracing::error!("resize failed: {e}");
+            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+        })?;
+        return builder
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::CONTENT_LENGTH, data.len())
+            .body(Body::from(data))
+            .map_err(internal);
+    }
 
     let builder = Response::builder()
         .header(header::CONTENT_TYPE, mime)
@@ -299,6 +384,30 @@ mod tests {
         );
         assert_eq!(mime_of("v.wav", None), "audio/wav");
         assert_eq!(mime_of("p.png", Some("image/png")), "image/png");
+    }
+
+    fn png(width: u32, height: u32, alpha: bool) -> Vec<u8> {
+        let picture = if alpha {
+            image::DynamicImage::new_rgba8(width, height)
+        } else {
+            image::DynamicImage::new_rgb8(width, height)
+        };
+        let mut out = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn small_copies_keep_the_shape_and_transparency() {
+        let (copy, mime) = shrink(&png(1920, 1080, false)).unwrap();
+        let copy = image::load_from_memory(&copy).unwrap();
+        assert_eq!(
+            (copy.width(), copy.height(), mime),
+            (480, 270, "image/jpeg")
+        );
+        assert_eq!(shrink(&png(1000, 1000, true)).unwrap().1, "image/png");
+        assert!(shrink(&png(300, 900, false)).is_none());
+        assert!(shrink(b"not a picture").is_none());
     }
 
     #[test]

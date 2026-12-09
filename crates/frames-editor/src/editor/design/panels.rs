@@ -321,7 +321,7 @@ fn TemplateAssets(ed: DEd) -> impl IntoView {
                         title="Click to add to the page"
                         on:click=move |_| ed.add_media(id, false, None)
                     >
-                        <img src=format!("/media/{id}") alt="" loading="lazy" />
+                        <img src=frames_render::api_url(&format!("/media/{id}")) alt="" loading="lazy" />
                     </button>
                 }
             })
@@ -434,7 +434,7 @@ fn BrandPanel(ed: DEd) -> impl IntoView {
     let theme = ed.frame.with_untracked(|f| f.theme.clone());
     let logo = match theme.logo {
         Some(id) => {
-            let picture = view! { <img src=format!("/media/{id}") alt="Brand logo" /> }.into_any();
+            let picture = view! { <img src=frames_render::api_url(&format!("/media/{id}")) alt="Brand logo" /> }.into_any();
             offer(ed, Preset::Logo, "dc-logo-offer", picture).into_any()
         }
         None => view! { <p class="fx-hint">"This brand has no logo."</p> }.into_any(),

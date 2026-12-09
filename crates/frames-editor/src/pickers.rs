@@ -4,6 +4,10 @@
 /// the screens stay, so turning this on brings them back.
 pub const SHOW_THEMES: bool = false;
 
+/// DIY is hidden: it can't be chosen when making a frame or browsing templates. Saved DIY frames
+/// still open, and the DIY code stays, so turning this on brings it back.
+pub const SHOW_DIY: bool = false;
+
 use crate::api::BrandGroup;
 use leptos::prelude::*;
 

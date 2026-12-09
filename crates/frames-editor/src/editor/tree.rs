@@ -235,7 +235,7 @@ fn attachment_rows(ed: Editor, id: Uuid, dragged: StoredValue<Option<usize>>) ->
                 (view! { <Icon name="video" /> }.into_any(), "Video")
             } else {
                 let style = format!("transform:rotate({rotate}deg)");
-                let src = format!("/media/{file}");
+                let src = frames_render::api_url(&format!("/media/{file}"));
                 (
                     view! { <img src=src alt="" draggable="false" style=style /> }.into_any(),
                     "Picture",

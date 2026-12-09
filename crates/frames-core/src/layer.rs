@@ -3,7 +3,7 @@
 //! content underneath scrolls. Colours are named places in the brand's look, never loose values, so
 //! a brand update reaches them.
 
-use crate::{contrast_ratio, contrast_text, touch::Touch, Align, MediaId, Theme};
+use crate::{contrast_ratio, contrast_text, touch::Touch, Align, ListStyle, MediaId, Theme};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -28,6 +28,39 @@ impl TextSize {
     }
 }
 
+/// One of the brand's two fonts; `Auto` keeps the one the text has by itself.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FontRole {
+    #[default]
+    Auto,
+    Heading,
+    Body,
+}
+
+/// The room between letters.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Spacing {
+    Tight,
+    #[default]
+    Normal,
+    Wide,
+    Wider,
+}
+
+impl Spacing {
+    /// In ems; `None` keeps what the text has by itself.
+    pub fn em(self) -> Option<f64> {
+        match self {
+            Spacing::Tight => Some(-0.02),
+            Spacing::Normal => None,
+            Spacing::Wide => Some(0.06),
+            Spacing::Wider => Some(0.14),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(default)]
 pub struct TextStyle {
@@ -36,6 +69,27 @@ pub struct TextStyle {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
     pub italic: bool,
+    pub font: FontRole,
+    pub spacing: Spacing,
+    /// For typed fields. Free-hand text keeps its colour and alignment beside its words.
+    pub ink: Ink,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
+    /// A size in the frame's own pixels. `None` keeps the old three-step `size`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub px: Option<u16>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    /// How the lines are marked (a paragraph may have its own).
+    #[serde(skip_serializing_if = "ListStyle::is_none")]
+    pub list: ListStyle,
+}
+
+impl TextStyle {
+    /// Nothing set: the text looks as it does by itself.
+    pub fn is_plain(&self) -> bool {
+        *self == TextStyle::default()
+    }
 }
 
 /// A colour of the brand's look.
@@ -113,6 +167,20 @@ pub struct LayerItem {
     /// A rectangle's corner radius; the brand's when not set.
     #[serde(default)]
     pub radius: Option<u16>,
+    /// A shape drawn with its border only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_fill: bool,
+    /// A line's weight: 0 medium, 1 thin, 2 thick.
+    #[serde(default)]
+    pub weight: u8,
+    #[serde(default)]
+    pub dashed: bool,
+    /// A line's arrow ends: bit 1 at its start, bit 2 at its end.
+    #[serde(default)]
+    pub arrows: u8,
+    /// Cannot be moved, resized or deleted until unlocked.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 impl LayerItem {
@@ -141,6 +209,11 @@ impl LayerItem {
             border: 0,
             border_ink: Ink::default(),
             radius: None,
+            no_fill: false,
+            weight: 0,
+            dashed: false,
+            arrows: 0,
+            locked: false,
         }
     }
 
@@ -188,6 +261,13 @@ impl Theme {
         out
     }
 
+    /// The colour of a slide's text: any chosen one, readable or not; left to itself, one that
+    /// reads on `behind`.
+    pub fn picked_ink(&self, ink: Ink, behind: &str) -> String {
+        self.ink(ink)
+            .map_or_else(|| contrast_text(behind), str::to_string)
+    }
+
     /// The colour of text on `behind`: a chosen one when it can be read there (4.5:1), else
     /// white, near-black or black, whichever the background needs.
     pub fn text_ink(&self, ink: Ink, behind: &str) -> String {
@@ -232,6 +312,9 @@ mod tests {
         }
         // Left to itself, the words take no brand colour, only what the background needs.
         assert_eq!(t.text_ink(Ink::Auto, "#ffffff"), contrast_text("#ffffff"));
+        // A slide's text keeps any choice.
+        assert_eq!(t.picked_ink(Ink::Palette(0), "#ffffff"), "#ffffff");
+        assert_eq!(t.picked_ink(Ink::Auto, "#ffffff"), contrast_text("#ffffff"));
         // A readable choice is kept.
         assert_eq!(t.text_ink(Ink::Palette(0), "#000000"), "#ffffff");
         // Palette colours that repeat a role are offered once.

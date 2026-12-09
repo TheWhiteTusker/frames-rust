@@ -667,7 +667,7 @@ impl DEd {
             });
         });
         image.set_onload(Some(done.unchecked_ref()));
-        image.set_src(&format!("/media/{picture}"));
+        image.set_src(&frames_render::api_url(&format!("/media/{picture}")));
     }
 
     /// Upload files dropped from the computer, and put them on the page if `place` says where.

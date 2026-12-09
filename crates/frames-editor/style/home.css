@@ -1,0 +1,48 @@
+/* The home page. Colours, radius, spacing and fonts come from theme.css only. */
+
+.fx-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); }
+
+.fx-page-title { margin-right: auto; }
+.fx-home-heading { display: flex; align-items: center; gap: var(--space-3); }
+
+.fx-home { --thumb-height: var(--home-thumb-height); }
+.fx-home-section + .fx-home-section { margin-top: var(--space-7); }
+.fx-home-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
+.fx-home-title { margin: 0; font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: var(--text-page); }
+.fx-home-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+
+/* Type cards sit in the same columns as the frame cards. Every card is only as tall as what it says. */
+.fx-home-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }
+.fx-home-type {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+button.fx-home-type { cursor: pointer; transition: background var(--transition), border-color var(--transition); }
+button.fx-home-type:hover { border-color: var(--accent); background: var(--surface-hover); }
+.fx-home-type-thumb { display: block; position: relative; width: 100%; height: var(--thumb-height); border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; pointer-events: none; }
+.fx-home-type-name { margin-top: var(--space-2); font-size: var(--text-card); font-weight: 600; }
+.fx-home-type-count { color: var(--text-muted); font-size: var(--text-caption); }
+
+/* Templates under their type's heading: the first line, until the rest are dropped down. */
+.fx-home-group + .fx-home-group { margin-top: var(--space-5); }
+.fx-home-group-head { display: flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; margin-bottom: var(--space-2); }
+.fx-home-subtitle { margin: 0; font-size: var(--text-section); font-weight: 600; }
+.fx-home-group .fx-tpl-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); }
+.fx-home-group .fx-tpl { border-radius: var(--card-radius); }
+.fx-home-line .fx-tpl-grid { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
+.fx-home-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.fx-home .fx-grid { grid-template-columns: repeat(auto-fill, minmax(var(--home-card-min), 1fr)); gap: var(--space-4); align-items: start; }
+/* The Dashboard's recent frames: one line, as many as fit. */
+.fx-home .fx-home-recent .fx-grid { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: clip; }
+.fx-home .fx-card { border-radius: var(--card-radius); }
+.fx-home .fx-card-info { min-height: 0; }
+.fx-home-starters .fx-tpl { border-radius: var(--card-radius); }

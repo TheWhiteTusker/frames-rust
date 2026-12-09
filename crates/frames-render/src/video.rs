@@ -76,7 +76,26 @@ pub(crate) fn SlideVideo(
     /// Degrees the picture is turned; the controls stay as they are.
     #[prop(optional)]
     rotate: u16,
+    /// Rounded edges (a CSS length) and how solid it is (0 to 1).
+    #[prop(optional, into)]
+    corner: String,
+    #[prop(default = 1.0)] opacity: f64,
 ) -> impl IntoView {
+    let picture_class = if !corner.is_empty() {
+        format!("vid-picture {}", crate::media::turn_classes(rotate, true))
+    } else {
+        format!("vid-picture {}", crate::media::turn_class(rotate))
+    };
+    let mut picture_style = format!(
+        "--turn:{rotate}deg;--fit:{:.4}",
+        crate::media::fit_scale(rotate, 1.0)
+    );
+    if !corner.is_empty() {
+        picture_style.push_str(&format!(";--corner:{corner}"));
+    }
+    if opacity < 1.0 {
+        picture_style.push_str(&format!(";opacity:{opacity}"));
+    }
     // Videos wait to be asked. Only a running Auto-play, with nobody there to ask, starts one.
     let once = use_context::<PlayOnce>().filter(|p| p.running.get_untracked());
     let auto = once.is_some();
@@ -131,8 +150,8 @@ pub(crate) fn SlideVideo(
     view! {
         <div class="vid" node_ref=area>
             <div
-                class=format!("vid-picture {}", crate::media::turn_class(rotate))
-                style=format!("--turn:{rotate}deg")
+                class=picture_class
+                style=picture_style
             >
                 <video
                     node_ref=video

@@ -8,6 +8,16 @@ line under "History". Record only what was actually done and checked.
 
 Build and run instructions are in [README.md](README.md).
 
+## Git rules for the UX redesign (these override everything else)
+
+- All redesign work goes on the branch `shrutha`.
+- The redesign on `shrutha` must **never** reach `master`: no merge, rebase, cherry-pick or pull request.
+  `master` is production and stays as it is.
+- Never commit or push to `master`.
+- Before any `git commit` or `git push`, check the current branch (`git branch --show-current`) and
+  stop if it is `master`.
+- Commit and push only `shrutha`. Do not open a pull request from it.
+
 ## How we work on Frames
 
 Frames is the Rust rebuild of the Nex Frames feature: interactive experiences (timelines, showcases)
@@ -65,7 +75,7 @@ architecture doc for the design.
 - Brand comes from the database. Never hard-code brand colours, fonts or logos in rendering.
   Exception: the Frames app's own UI theme matches Nex (dark, lime accent) and lives only in the
   theme file.
-- Text is always readable: pick text colour from the colour behind it; contrast at least 4.5:1.
+- Auto text colour is always readable (at least 4.5:1). A colour the user picks is their choice: allowed, with a hover note if it's hard to read.
 - Never crop pictures. Show them whole; fill leftover space with the surface colour (or a blurred copy
   on full-screen slides). One exception: in the showcase "Strips" style pictures fill their strip,
   and each section has a focus choice (Left / Centre / Right).
@@ -84,14 +94,43 @@ architecture doc for the design.
 
 - Plain words on screen. No "app", "module", "NEEDS_INPUT", or technical notes in labels.
 - Every setting has one home. Don't add the same control in two places.
-- In the Interactive editor every control exists in exactly one place. Top toolbar: text formatting
-  (S/M/L, Bold, Italic, Align, Colour) when text is selected or being typed, and the style's own
-  controls when nothing is selected. Right panel: settings of the selected picture, logo, shape or
-  section.
+- **Old editor, until stage 10** (the rules down to the end of this list):
+- Interactive editor: it is always in edit mode; the header has ⋯, "Preview" and "Push to screen".
+  A style comes with its template. "+ Add" sits at the top-left of the canvas area.
+  - Top toolbar = how the selected thing looks, limited to the brand.
+  - Floating bar above the selection = actions.
+  - Right panel = only content that can't be seen or edited on the canvas.
+  - No control is in two of these places.
 - Nothing covers the selected item: toolbars and popovers sit beside it.
 - Choices are preselected to the sensible default (default brand, default theme, Single colour).
-- Follow the Canva-style editor layout: header with Edit | Preview, left icon rail with panels,
-  contextual toolbar, right panel for the selection only, screen tabs under the canvas.
+- Follow the Canva-style editor layout: header, left icon rail with panels, contextual toolbar,
+  right panel only when needed, screen tabs under the canvas. (The DIY editor keeps Edit | Preview.)
+
+### New editor (Interactive, from stage 1; replaces the old editor rules at stage 10)
+
+- A frame is a deck of slides. A section is a named group of items on a slide; linking it is optional, via Link (which can create a new slide). Smart-block cards are also sections. Sections are listed in the Sections panel. Smart blocks
+  (timeline, showcase, case-study wheel, feedback wall, guest list, media slider) are elements.
+- No button item: a button is a shape + text box grouped, with a link on the group.
+- Any element can link to a slide, "Previous slide", "Next slide" or "Back" (where you came from).
+- Strips, Folders and the case-study wheel open in place; open the card on the canvas to edit it.
+- No style switching: each style is its own template. "+" between cards adds one; drag to reorder.
+- Heading and subtitle are anchored to a top corner, the logo to the bottom left; blocks arrange themselves; warn when
+  free-placed elements may need fixing after a size change.
+- Header: back, name, undo, redo, save status, ⋯, Preview, Push to screen. Menu bar: Frame, Slide, Section, Insert, Arrange (no Edit menu: edit actions are in right-click and shortcuts; undo/redo in the header) ("Frame" opens
+  the frame panel at the right: brand, settings, frame actions). No toolbar: the right panel (see below). Left: slide list only.
+  No floating bar: actions are in menus, right-click and shortcuts.
+- No toolbar. The right panel is always shown and holds every control for the current selection (nothing selected = Slide). Link sits at the bottom of each panel that can link.
+- Right panel shows: Slide (nothing selected), Text, Shape/Line, Picture/Video/Map, Button, Table, Icon, smart block or card, media slider, touchpoint, case study, "N selected" (Link only), and Frame, Sections, Insert and the media library, which replace the selection's panel. While Insert is open, inserting does not switch panels; clicking an item on the slide does.
+- Right-click menus: link/section actions first, then arrange, then Cut, Copy, Paste, Duplicate, Delete last. Arrange keeps only Bring to front and Send to back.
+- Actions for a multi-selection or section appear in both right-click and the panel (same actions, same order).
+- Filter names and colours and wall speed: the block's panel. No highlight or section colour choice in
+  the Frame panel (colours for text and section shapes will be picked on them later).
+- Touchpoints sit on pictures, videos and maps (on a slide or in a media slider), never on text,
+  shapes, lines, cards or the slide. A map can be on a slide or in a media slider.
+- Feedback and guest cards have no linked slides. "Layout" is the template's slide arrangement.
+- Auto-play comes later: keep the old one working; do not port it.
+- Converted frames keep their original content until the user signs off stage 10. Back up the
+  database before any migration.
 
 ### Reporting
 

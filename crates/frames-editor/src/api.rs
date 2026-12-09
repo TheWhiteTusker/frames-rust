@@ -3,8 +3,8 @@
 use frames_core::{
     BrandFonts, FrameKind, Logo, MainType, MediaId, PaletteColor, ResolvedTheme, ThemeDef,
 };
-use frames_render::MediaKinds;
-use gloo_net::http::{Request, Response};
+use frames_render::{api_url, MediaKinds};
+use gloo_net::http::{RequestBuilder, Response};
 use serde::{de::DeserializeOwned, Deserialize};
 use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
@@ -25,6 +25,9 @@ pub struct FrameItem {
     pub theme_outdated: bool,
     pub width: u32,
     pub height: u32,
+    /// When it was last changed (RFC 3339).
+    #[serde(default)]
+    pub updated_at: String,
     pub preview: serde_json::Value,
 }
 
@@ -47,6 +50,24 @@ struct PushResponse {
 struct MediaRow {
     id: MediaId,
     mime: String,
+}
+
+/// Every request goes to the configured server (see `frames_render::api_url`).
+struct Request;
+
+impl Request {
+    fn get(path: &str) -> RequestBuilder {
+        gloo_net::http::Request::get(&api_url(path))
+    }
+    fn post(path: &str) -> RequestBuilder {
+        gloo_net::http::Request::post(&api_url(path))
+    }
+    fn put(path: &str) -> RequestBuilder {
+        gloo_net::http::Request::put(&api_url(path))
+    }
+    fn delete(path: &str) -> RequestBuilder {
+        gloo_net::http::Request::delete(&api_url(path))
+    }
 }
 
 fn network(e: gloo_net::Error) -> String {
@@ -88,7 +109,9 @@ pub async fn list_frames(kind: &str, q: &str) -> Result<Vec<FrameItem>, String> 
 
 /// Which media are videos, so thumbnails draw them correctly. Thumbnails still draw without it.
 pub async fn media_kinds() -> MediaKinds {
-    let rows: Vec<MediaRow> = match Request::get("/api/media").send().await {
+    // Types only: working out how each file is used is slow and not needed here.
+    let request = Request::get("/api/media").query([("usage", "false")]);
+    let rows: Vec<MediaRow> = match request.send().await {
         Ok(resp) => read(resp).await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };
@@ -244,7 +267,6 @@ pub struct TemplateItem {
 #[derive(Clone, Deserialize)]
 pub struct UploadedMedia {
     pub id: Uuid,
-    pub mime: String,
 }
 
 /// Every brand, grouped by company (alphabetical), each company's default first.
@@ -480,24 +502,6 @@ pub async fn apply_theme(id: Uuid, frames: &[Uuid]) -> Result<(), String> {
 pub async fn themes(brand: Uuid) -> Result<Vec<ThemeItem>, String> {
     read(
         Request::get(&format!("/api/brands/{brand}/themes"))
-            .send()
-            .await
-            .map_err(network)?,
-    )
-    .await
-}
-
-/// The brand and theme built-in templates belong to.
-#[derive(Clone, Deserialize, PartialEq)]
-pub struct TemplateLook {
-    pub brand_id: Uuid,
-    pub theme_id: Uuid,
-    pub theme: frames_core::Theme,
-}
-
-pub async fn template_look() -> Result<Option<TemplateLook>, String> {
-    read(
-        Request::get("/api/templates/look")
             .send()
             .await
             .map_err(network)?,

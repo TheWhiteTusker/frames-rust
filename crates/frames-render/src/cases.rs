@@ -1,7 +1,7 @@
 //! Case studies (a wheel of cards and what each one says) and the feedback wall.
 
 use crate::{
-    edit::{edit_ctx, EditText, Field, NodePath},
+    edit::{edit_ctx, EditText, Field, NodePath, ScreenText},
     items::Item,
     layer::FrameLook,
     mapview::{MapFull, MapPicture},
@@ -296,59 +296,77 @@ fn CaseSlider(
 }
 
 /// What a case study's screen says under its title. Screens leave out what is empty; the editor
-/// shows where it would go.
+/// shows where each thing goes, to be typed there.
 #[component]
 pub(crate) fn CaseText(item: Item) -> impl IntoView {
     let editing = edit_ctx().is_some();
+    let id = item.id;
     let c = item.detail.case;
-    let empty = move |words: &'static str| {
-        editing.then(|| view! { <p class="case-empty">{words}</p> }.into_any())
+    // The words, or in the editor a box to type them in; nothing on a screen when empty.
+    let text = move |field: Field, value: &str, hint: &'static str, class: &'static str| {
+        let path = NodePath::ItemField(id, field);
+        (editing || !value.trim().is_empty()).then(|| {
+            view! { <EditText path value=value.to_string() placeholder=hint class /> }.into_any()
+        })
     };
-    let who = [c.client.trim(), c.location.trim()]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let who = if who.is_empty() {
-        empty("Add a client")
+    let who =
+        (editing || !c.client.trim().is_empty() || !c.location.trim().is_empty()).then(|| {
+            view! {
+                <div class="case-who">
+                    {text(Field::Client, &c.client, "Add a client", "case-part")}
+                    {text(Field::Location, &c.location, "Add a location", "case-part")}
+                </div>
+            }
+        });
+    let block = |name: &'static str, field: Field, words: &str, hint: &'static str| {
+        text(field, words, hint, "case-words")
+            .map(|words| view! { <div class="case-block"><h3>{name}</h3>{words}</div> })
+    };
+    let challenge = block(
+        "Challenge",
+        Field::Challenge,
+        &c.challenge,
+        "Add the challenge",
+    );
+    let approach = block("Approach", Field::Approach, &c.approach, "Add the approach");
+    let solution = block("Solution", Field::Solution, &c.solution, "Add the solution");
+    // The editor offers one more place, while there is room for another number.
+    let places = if editing {
+        (c.results.len() + 1).min(frames_core::RESULTS_MAX)
     } else {
-        Some(view! { <div class="case-who">{who}</div> }.into_any())
+        c.results.len()
     };
-    let block = |name: &'static str, words: String, hint: &'static str| {
-        if words.trim().is_empty() {
-            empty(hint)
-        } else {
-            Some(view! { <div class="case-block"><h3>{name}</h3><p>{words}</p></div> }.into_any())
-        }
-    };
-    let results: Vec<_> = c
-        .results
-        .into_iter()
-        .filter(|r| !r.value.trim().is_empty())
+    let numbers: Vec<_> = (0..places)
+        .filter_map(|i| {
+            let fact = c.results.get(i).cloned().unwrap_or_default();
+            if !editing && fact.value.trim().is_empty() {
+                return None;
+            }
+            let at = i as u8;
+            Some(view! {
+                <div>
+                    {text(Field::ResultValue(at), &fact.value, "40%", "case-value")}
+                    {text(Field::ResultLabel(at), &fact.label, "Add a result", "case-label")}
+                </div>
+            })
+        })
         .collect();
-    let results = if results.is_empty() {
-        empty("Add a result")
-    } else {
-        let numbers = results
-            .into_iter()
-            .map(|r| view! { <div><b>{r.value}</b><span>{r.label}</span></div> })
-            .collect_view();
-        Some(view! { <div class="case-results">{numbers}</div> }.into_any())
-    };
-    let quote = if c.quote.trim().is_empty() {
-        empty("Add a quote")
-    } else {
-        let words = format!("“{}”", c.quote.trim());
-        let by =
-            (!c.quote_by.trim().is_empty()).then(|| view! { <cite>{c.quote_by.clone()}</cite> });
-        Some(view! { <blockquote class="case-quote"><p>{words}</p>{by}</blockquote> }.into_any())
-    };
+    let results =
+        (!numbers.is_empty()).then(|| view! { <div class="case-results">{numbers}</div> });
+    let quote = (editing || !c.quote.trim().is_empty()).then(|| {
+        view! {
+            <blockquote class="case-quote">
+                {text(Field::Quote, &c.quote, "Add a quote", "case-said")}
+                {text(Field::QuoteBy, &c.quote_by, "Who said it", "case-by")}
+            </blockquote>
+        }
+    });
     view! {
         <div class="detail-body case-body">
             {who}
-            {block("Challenge", c.challenge, "Add the challenge")}
-            {block("Approach", c.approach, "Add the approach")}
-            {block("Solution", c.solution, "Add the solution")}
+            {challenge}
+            {approach}
+            {solution}
             {results}
             {quote}
         </div>
@@ -370,7 +388,7 @@ fn row_cards(n: usize, row: usize, rows: usize) -> Vec<usize> {
 }
 
 /// The QR code for `text`, dark on white with its quiet zone.
-fn qr_code(text: &str, side: f64) -> Option<AnyView> {
+pub(crate) fn qr_code(text: &str, side: f64) -> Option<AnyView> {
     let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
     let n = code.width();
     let path: String = code
@@ -394,21 +412,45 @@ fn qr_code(text: &str, side: f64) -> Option<AnyView> {
     )
 }
 
-/// Name, then designation and company.
-fn who(item: &Item) -> AnyView {
+/// Name, then designation and company. `typing` makes each a box to type in.
+fn who(item: &Item, typing: bool, first: bool) -> AnyView {
+    let id = item.id;
     let said = &item.detail.said;
-    let role = [said.designation.trim(), said.company.trim()]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ");
+    let part = move |field: Field, value: &str, hint: &'static str, class: &'static str| {
+        let path = NodePath::ItemField(id, field);
+        if typing {
+            view! { <EditText path value=value.to_string() placeholder=hint class /> }.into_any()
+        } else if value.trim().is_empty() {
+            ().into_any()
+        } else {
+            let words = crate::edit::field_words(path, value.to_string());
+            let part = crate::edit::part_of(path).filter(|_| first);
+            view! { <div class=class data-part=part>{words}</div> }.into_any()
+        }
+    };
     view! {
         <span class="fb-who">
-            <b>{item.detail.title.clone()}</b>
-            <span>{role}</span>
+            {part(Field::Title, &item.detail.title, "Name", "fb-name")}
+            <span class="fb-role">
+                {part(Field::Designation, &said.designation, "Designation", "fb-part")}
+                {part(Field::Company, &said.company, "Company", "fb-part")}
+            </span>
         </span>
     }
     .into_any()
+}
+
+/// What a card says, to read or to type in.
+fn said_words(item: &Item, typing: bool, first: bool) -> AnyView {
+    let path = NodePath::ItemField(item.id, Field::Words);
+    let value = item.detail.said.words.clone();
+    if typing {
+        view! { <EditText path value placeholder="Add feedback" class="fb-words" /> }.into_any()
+    } else {
+        let words = crate::edit::field_words(path, value);
+        let part = crate::edit::part_of(path).filter(|_| first);
+        view! { <span class="fb-words" data-part=part>{words}</span> }.into_any()
+    }
 }
 
 /// Rows of cards that roll to the left for ever, with the QR code underneath.
@@ -427,6 +469,7 @@ pub(crate) fn Wall(
 ) -> impl IntoView {
     let edit = edit_ctx();
     let wall = use_context::<FeedbackWall>().unwrap_or_default();
+    let hints = use_context::<crate::edit::Hints>().is_some();
     let au = unit();
     let open = RwSignal::new(None::<usize>);
     let rows = if height > width { 6 } else { 4 };
@@ -437,7 +480,7 @@ pub(crate) fn Wall(
     } * au;
     // A card with nothing to say yet is left off screens.
     let shown: Vec<usize> = (0..items.len())
-        .filter(|&i| edit.is_some() || !items[i].detail.said.words.trim().is_empty())
+        .filter(|&i| edit.is_some() || hints || !items[i].detail.said.words.trim().is_empty())
         .collect();
     // The copy that was pressed, which is the one the bar sits beside; and the cards that have a
     // bar waiting on their first copy.
@@ -462,17 +505,15 @@ pub(crate) fn Wall(
                     let ix = shown[i];
                     let item = items[ix].clone();
                     let id = item.id;
-                    let said = item.detail.said.words.clone();
-                    let words = if said.trim().is_empty() {
-                        view! { <span class="fb-words case-empty">"Add feedback"</span> }.into_any()
-                    } else {
-                        view! { <span class="fb-words">{said}</span> }.into_any()
-                    };
-                    let by = who(&item);
                     let pin = (copy == 0).then(|| format!("item:{id}"));
                     let style = format!("width:{card:.0}px;margin-right:{gap:.0}px");
                     match edit {
-                        None => view! {
+                        None => {
+                            let (words, by) = (
+                                said_words(&item, false, copy == 0),
+                                who(&item, false, copy == 0),
+                            );
+                            view! {
                             <button type="button" class="fb-card" style=style data-pin=pin
                                 data-nostop=(copy > 0).then_some("true")
                                 on:click=move |_| open.set(Some(ix))>
@@ -480,29 +521,31 @@ pub(crate) fn Wall(
                                 {by}
                             </button>
                         }
-                        .into_any(),
+                        .into_any()
+                        }
                         Some(ctx) => {
                             let first = barred.insert(ix);
                             let chosen =
                                 move || ctx.selected.get().and_then(NodePath::item) == Some(id);
-                            let bar = move || {
-                                let here = match pressed.get() {
-                                    Some((at, r, s)) if at == ix => (r, s) == (row, slot),
-                                    _ => first,
-                                };
-                                (here && chosen()).then(|| view! { <CardBar id below={row == 0} /> })
+                            let here = move || match pressed.get() {
+                                Some((at, r, s)) if at == ix => (r, s) == (row, slot),
+                                _ => first,
+                            };
+                            // A card is dealt out several times; one copy of it is typed in.
+                            let own = item.clone();
+                            let body = move || {
+                                let typing = here();
+                                view! { {said_words(&own, typing, false)} {who(&own, typing, false)} }
                             };
                             view! {
-                                <div class="fb-card sc-edit" style=style data-pin=pin data-item=id.to_string()
+                                <div class="fb-card sc-edit" class:fb-here=move || here() && chosen() style=style data-pin=pin data-item=id.to_string()
                                     class:sc-selected=move || marked.get() == Some(ix) || chosen()
                                     on:click=move |e| {
                                         e.stop_propagation();
                                         pressed.set(Some((ix, row, slot)));
                                         on_open.run(ix);
                                     }>
-                                    {words}
-                                    {by}
-                                    {bar}
+                                    {body}
                                 </div>
                             }
                             .into_any()
@@ -544,39 +587,16 @@ pub(crate) fn Wall(
             <div class="fb-qr">
                 {code}
                 <div class="fb-qr-words">
-                    <p class="fb-qr-title">{wall.qr_title.clone()}</p>
-                    <p class="fb-qr-line">{wall.qr_line.clone()}</p>
+                    <EditText path=NodePath::Screen(ScreenText::QrTitle) value=wall.qr_title.clone()
+                        placeholder="Add a heading" class="fb-qr-title" />
+                    <EditText path=NodePath::Screen(ScreenText::QrLine) value=wall.qr_line.clone()
+                        placeholder="Add a line" class="fb-qr-line" />
                 </div>
             </div>
             {add_button(count).map(IntoAny::into_any)}
             {popup}
         </div>
     }
-}
-
-/// Duplicate, Delete and the rest, beside the selected card in the editor.
-#[component]
-fn CardBar(id: frames_core::ItemId, below: bool) -> impl IntoView {
-    edit_ctx().map(|ctx| {
-        view! {
-            <div class="tl2-toolbar" class:tl2-below=below role="toolbar" aria-label="Card"
-                on:pointerdown=|e| e.stop_propagation()
-                on:click=|e| e.stop_propagation()>
-                <button type="button" title="Duplicate (Ctrl+D)" aria-label="Duplicate"
-                    on:click=move |_| ctx.on_duplicate.run(NodePath::Item(id))>
-                    "⧉"
-                </button>
-                <button type="button" title="Delete (Del)" aria-label="Delete"
-                    on:click=move |_| ctx.on_delete.run(NodePath::Item(id))>
-                    "🗑"
-                </button>
-                <button type="button" title="More" aria-label="More" aria-haspopup="menu"
-                    on:click=move |e| ctx.on_item_menu.run((id, e.client_x().into(), e.client_y().into()))>
-                    "⋯"
-                </button>
-            </div>
-        }
-    })
 }
 
 /// One card, large, over the wall. Closes by ×, a tap outside, or being left alone.
@@ -612,7 +632,7 @@ fn BigCard(item: Item, on_close: Callback<()>) -> impl IntoView {
         });
     }
     let words = item.detail.said.words.clone();
-    let by = who(&item);
+    let by = who(&item, false, false);
     view! {
         <div class="tp-veil fb-veil" style=format!("--au:{au}px")
             on:click=move |e| {
@@ -657,18 +677,23 @@ pub const CSS: &str = r#"
 .stage .cs-slider>.cs-next{right:12px}
 .cs-slider-empty{width:100%;height:240px;margin-top:16px;border:4px dashed var(--muted);border-radius:var(--radius);
   background:none;color:inherit;font-size:var(--fs-text);cursor:pointer}
-.cs-logo{position:absolute;right:72px;top:56px}
+.cs-logo{position:absolute;left:72px;bottom:24px;z-index:6}
+.cs-logo .frame-logo{position:static}
 .cs-add{position:absolute;right:72px;bottom:56px}
 .case-body{font-size:var(--fs-text);line-height:1.4}
 .case-who{font-size:var(--fs-sub);margin-bottom:.8em}
 .case-block h3{margin:0 0 .2em;font-size:var(--fs-label);letter-spacing:.08em;text-transform:uppercase;color:var(--label)}
-.case-block p{margin:0 0 .8em;overflow-wrap:break-word}
+.case-block .case-words{margin:0 0 .8em;overflow-wrap:break-word;white-space:pre-line}
+.case-who{display:flex;flex-wrap:wrap}
+.case-who>div+div::before{content:"\00a0· "}
 .case-results{display:flex;gap:40px;margin:.4em 0 1em}
 .case-results div{flex:1;min-width:0;overflow-wrap:break-word}
-.case-results b{display:block;font-family:var(--font-heading);font-size:var(--fs-heading);line-height:1.1;color:var(--label)}
+.case-results .case-value{display:block;font-weight:700;font-family:var(--font-heading);font-size:var(--fs-heading);line-height:1.1;color:var(--label)}
 .case-quote{margin:0;padding-left:24px;border-left:4px solid var(--accent)}
-.case-quote p{margin:0;font-style:italic}
-.case-quote cite{display:block;margin-top:.3em;font-style:normal;font-weight:700}
+.case-quote .case-said{margin:0;font-style:italic;white-space:pre-line}
+.case-said:not(:empty):not(.tl2-typing)::before{content:"“"}
+.case-said:not(:empty):not(.tl2-typing)::after{content:"”"}
+.case-quote .case-by{display:block;margin-top:.3em;font-style:normal;font-weight:700}
 .case-empty{opacity:.65;border:2px dashed currentColor;border-radius:8px;padding:.2em .6em;margin:0 0 .6em}
 .fb{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;
   padding:calc(var(--au,1px)*40) 0 calc(var(--au,1px)*24);gap:calc(var(--au,1px)*16)}
@@ -684,19 +709,21 @@ pub const CSS: &str = r#"
   font-size:calc(var(--au,1px)*17);line-height:1.25}
 .stage .fb-card.sc-selected{outline-offset:-6px;position:relative;overflow:visible}
 /* The selected card's bar reaches beyond its row. */
-.fb-lane:has(.tl2-toolbar){overflow:visible;position:relative;z-index:5}
-.fb-words{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.fb-words{white-space:pre-line;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .fb-who{display:block;min-width:0}
-.fb-who b,.fb-who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fb-who .fb-name{font-weight:700}
+.fb-name,.fb-role{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fb-role>div{display:inline}
+.fb-role>div+div::before{content:", "}
 .fb-qr{align-self:center;display:flex;align-items:center;gap:calc(var(--au,1px)*28);max-width:90%;
   padding:calc(var(--au,1px)*10) calc(var(--au,1px)*32) calc(var(--au,1px)*10) calc(var(--au,1px)*10);
   border-radius:var(--radius);background:var(--card);color:var(--on-card)}
 .fb-code{flex:none;border-radius:8px}
 .fb-qr-words{min-width:0;overflow-wrap:break-word}
-.fb-qr-title{margin:0;font-family:var(--font-heading);font-size:calc(var(--au,1px)*32);font-weight:700;line-height:1.2}
+.fb-qr-title{min-width:6em;margin:0;font-family:var(--font-heading);font-size:calc(var(--au,1px)*32);font-weight:700;line-height:1.2}
 .fb-qr-line{margin:calc(var(--au,1px)*8) 0 0;font-size:calc(var(--au,1px)*24)}
 .fb-big{width:min(90%,calc(var(--au,1px)*1100))}
-.fb-big-words{margin:calc(var(--au,1px)*56) 0 0;font-size:calc(var(--au,1px)*40);line-height:1.4;overflow-wrap:break-word}
+.fb-big-words{white-space:pre-line;margin:calc(var(--au,1px)*56) 0 0;font-size:calc(var(--au,1px)*40);line-height:1.4;overflow-wrap:break-word}
 .fb-big .fb-who{font-size:calc(var(--au,1px)*28);line-height:1.4}
 "#;
 

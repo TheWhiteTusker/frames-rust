@@ -33,7 +33,7 @@ pub fn BrandStep(w: Wizard) -> impl IntoView {
                                 {swatch(bg, accent)}
                                 {b
                                     .logo_media()
-                                    .map(|m| view! { <img class="fx-logo-thumb" src=format!("/media/{m}") alt="" /> })}
+                                    .map(|m| view! { <img class="fx-logo-thumb" src=frames_render::api_url(&format!("/media/{m}")) alt="" /> })}
                                 <span class="fx-choice-text">
                                     <strong>{b.name.clone()}</strong>
                                     <small>

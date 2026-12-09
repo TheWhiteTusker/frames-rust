@@ -172,7 +172,7 @@ fn Card(
         <EditText
             path=NodePath::ItemField(id, Field::Year)
             value=item.tag.clone()
-            placeholder="Year"
+            placeholder="Add a label"
             class="tl2-year"
         />
     };
@@ -184,7 +184,7 @@ fn Card(
                 <EditText
                     path=NodePath::ItemField(id, Field::Year)
                     value=item.tag.clone()
-                    placeholder="Year"
+                    placeholder="Add a label"
                     class="tl2-yearline"
                 />
             }),
@@ -197,22 +197,19 @@ fn Card(
             (Some(media), Some(ctx)) => view! {
                 <div
                     class="tl2-img"
+                    // The editor then selects the picture, if the section already was selected.
                     on:click=move |e| {
                         e.stop_propagation();
-                        if ctx.selected.get_untracked().and_then(NodePath::item) == Some(id) {
-                            ctx.on_pick_media.run(NodePath::Item(id));
-                        } else {
-                            ctx.on_select.run(Some(NodePath::Item(id)));
-                        }
+                        ctx.on_select.run(Some(NodePath::Item(id)));
                     }
                 >
-                    <Turned id=media rotate=item.cover_turn() class="tl2-media" />
+                    <Turned id=media rotate=item.cover_turn() class="tl2-media" corner=item.cover_corner() opacity=item.cover_opacity() />
                 </div>
             }
             .into_any(),
             (Some(media), None) => view! {
                 <div class="tl2-img">
-                    <Turned id=media rotate=item.cover_turn() class="tl2-media" />
+                    <Turned id=media rotate=item.cover_turn() class="tl2-media" corner=item.cover_corner() opacity=item.cover_opacity() />
                 </div>
             }
             .into_any(),
@@ -504,7 +501,9 @@ pub const CSS: &str = r#"
 .tl2-title{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-card);line-height:1.2;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
 .tl2-sub{margin-top:6px;font-size:var(--fs-text);line-height:1.25;overflow-wrap:anywhere}
-.tl2-head{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:48px}
+.tl2-head{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:48px;z-index:5;
+  pointer-events:none}
+.tl2-head>*{pointer-events:auto}
 .tl2-heading{font-family:var(--font-heading);font-weight:700;font-size:var(--fs-heading);line-height:1.15;margin:0;flex:0 1 auto;min-width:0}
 
 .tl2-editable{cursor:default}

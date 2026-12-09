@@ -1,5 +1,6 @@
-//! The toolbar above the page. Its controls follow the selection: text, shape, picture, several
-//! at once, or the page itself when nothing is picked.
+//! The controls that follow the selection, all above the page. The toolbar has text formatting, and
+//! the page's own settings when nothing is picked; `Options`, beside Edit | Preview, has the rest.
+//! Only a touchpoint is set in a panel on the right.
 
 use super::{
     geom::Edge,
@@ -27,7 +28,7 @@ enum Showing {
     Icon(Uuid),
     Table(Uuid),
     /// Its settings are all in the panel on the right.
-    Touch,
+    Touch(Uuid),
     Several,
 }
 
@@ -596,7 +597,7 @@ fn shape_tools(ed: DEd, id: Uuid) -> AnyView {
         {rect
             .then(|| {
                 pixels(
-                    "Corners",
+                    "Corner radius",
                     &[0, 8, 16, 32, 64, 128],
                     move || read().3,
                     Callback::new(move |to| {
@@ -635,7 +636,15 @@ fn picture_tools(ed: DEd, id: Uuid, picking: RwSignal<Option<Target>>) -> AnyVie
     let change = move |f: &dyn Fn(&mut ElementKind)| ed.edit_selected("", |e| f(&mut e.kind));
     view! {
         <button type="button" class="fx-tool" on:click=move |_| picking.set(Some(Target::Element(id)))>
-            {move || if read().0.is_some() { "Replace picture" } else { "Choose picture" }}
+            {move || if read().0.is_some() { "Change picture" } else { "Choose picture" }}
+        </button>
+        <button
+            type="button"
+            class="fx-tool"
+            title="Turn 90° clockwise"
+            on:click=move |_| ed.edit_selected("", |e| e.rotation = (e.rotation + 90.0) % 360.0)
+        >
+            "Rotate ↻"
         </button>
         <span class="fx-tool-group" role="group" aria-label="How the picture fits">
             {toggle("Fit", "Show the whole picture", "", move || !read().3, move || {
@@ -661,7 +670,7 @@ fn picture_tools(ed: DEd, id: Uuid, picking: RwSignal<Option<Target>>) -> AnyVie
             })
         })}
         {pixels(
-            "Corners",
+            "Corner radius",
             &[0, 8, 16, 32, 64, 128],
             move || read().1,
             Callback::new(move |to| {
@@ -686,7 +695,7 @@ fn video_tools(ed: DEd, id: Uuid, picking: RwSignal<Option<Target>>) -> AnyView 
     };
     view! {
         <button type="button" class="fx-tool" on:click=move |_| picking.set(Some(Target::Element(id)))>
-            "Replace video"
+            "Change video"
         </button>
         {toggle("Loop", "Start again when it ends", "", looped, move || {
             ed.edit_selected("", |e| {
@@ -854,9 +863,8 @@ fn transition(ed: DEd) -> impl IntoView {
     }
 }
 
-#[component]
-pub fn Toolbar(ed: DEd, picking: RwSignal<Option<Target>>) -> impl IntoView {
-    let showing = Memo::new(move |_| {
+fn showing(ed: DEd) -> Memo<Showing> {
+    Memo::new(move |_| {
         let selected = ed.selected();
         match selected.as_slice() {
             [] => Showing::Page,
@@ -868,27 +876,45 @@ pub fn Toolbar(ed: DEd, picking: RwSignal<Option<Target>>) -> impl IntoView {
                 ElementKind::Logo => Showing::Logo(e.id),
                 ElementKind::Icon { .. } => Showing::Icon(e.id),
                 ElementKind::Table { .. } => Showing::Table(e.id),
-                ElementKind::Touch(_) => Showing::Touch,
+                ElementKind::Touch(_) => Showing::Touch(e.id),
             },
             _ => Showing::Several,
         }
-    });
+    })
+}
+
+#[component]
+pub fn Toolbar(ed: DEd, picking: RwSignal<Option<Target>>) -> impl IntoView {
+    let showing = showing(ed);
     let tools = move || match showing.get() {
         Showing::Page => page_tools(ed, picking),
         Showing::Text(id) => text_tools(ed, id),
-        Showing::Shape(id) => shape_tools(ed, id),
-        Showing::Picture(id) => picture_tools(ed, id, picking),
-        Showing::Video(id) => video_tools(ed, id, picking),
-        Showing::Logo(id) => transparency(ed, Memo::new(move |_| ed.element(id))).into_any(),
-        Showing::Icon(id) => icon_tools(ed, id),
-        Showing::Table(id) => table_tools(ed, id),
-        Showing::Touch => ().into_any(),
-        Showing::Several => several_tools(ed),
+        _ => ().into_any(),
     };
     view! {
-        <div class="fx-toolbar dc-toolbar" role="toolbar" aria-label="Settings for what is selected">
+        <div class="fx-toolbar dc-toolbar" role="toolbar" aria-label="Text and page settings">
             {tools}
-            <Show when=move || { !matches!(showing.get(), Showing::Page | Showing::Touch) }>{move || animation(ed)}</Show>
         </div>
+    }
+}
+
+/// The settings of what is selected, beside Edit | Preview.
+#[component]
+pub fn Options(ed: DEd, picking: RwSignal<Option<Target>>) -> impl IntoView {
+    let showing = showing(ed);
+    move || {
+        let tools = match showing.get() {
+            Showing::Page | Showing::Touch(_) => return ().into_any(),
+            // Its formatting is in the toolbar below.
+            Showing::Text(_) => ().into_any(),
+            Showing::Shape(id) => shape_tools(ed, id),
+            Showing::Picture(id) => picture_tools(ed, id, picking),
+            Showing::Video(id) => video_tools(ed, id, picking),
+            Showing::Logo(id) => transparency(ed, Memo::new(move |_| ed.element(id))).into_any(),
+            Showing::Icon(id) => icon_tools(ed, id),
+            Showing::Table(id) => table_tools(ed, id),
+            Showing::Several => several_tools(ed),
+        };
+        view! { {tools} {animation(ed)} }.into_any()
     }
 }

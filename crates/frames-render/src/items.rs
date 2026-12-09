@@ -15,6 +15,9 @@ pub struct Item {
     pub focus: PictureFocus,
     /// The turn of a card picture that is not among the detail pictures.
     pub turn: u16,
+    /// Its rounded edges (pixels at 1080 high) and how see-through it is (percent).
+    pub radius: u16,
+    pub transparency: u8,
     pub detail: Detail,
     /// Timeline only: what the marker shows and the short text under the title.
     pub marker: Marker,
@@ -36,6 +39,20 @@ impl Item {
             .iter()
             .find(|m| Some(m.id) == self.cover)
             .map_or(self.turn, |m| m.rotate)
+    }
+
+    /// The rounding of the card's picture as a CSS length; empty when square.
+    pub(crate) fn cover_corner(&self) -> String {
+        if self.radius == 0 {
+            String::new()
+        } else {
+            format!("calc(var(--fu, 1px) * {})", self.radius)
+        }
+    }
+
+    /// How solid the card's picture is, 0 to 1.
+    pub(crate) fn cover_opacity(&self) -> f64 {
+        1.0 - f64::from(self.transparency.min(100)) / 100.0
     }
 }
 
@@ -59,16 +76,14 @@ pub fn items_of(main: &MainView) -> (bool, Vec<Filter>, Vec<Item>) {
                 .map(|(ix, e)| Item {
                     colour: e.colour.unwrap_or(ix as u32),
                     id: e.id,
-                    tag: if e.date_label.is_empty() {
-                        e.year.to_string()
-                    } else {
-                        e.date_label.clone()
-                    },
+                    tag: e.label(),
                     cover: e.detail.media.first().map(|m| m.id),
                     filter: e.filter,
                     more_filters: Vec::new(),
                     focus: PictureFocus::default(),
                     turn: 0,
+                    radius: 0,
+                    transparency: 0,
                     detail: e.detail.clone(),
                     marker: e.marker.clone(),
                     text: e.text.clone(),
@@ -87,6 +102,8 @@ pub fn items_of(main: &MainView) -> (bool, Vec<Filter>, Vec<Item>) {
                     more_filters: i.more_filters.clone(),
                     focus: i.picture_focus,
                     turn: i.cover_rotate,
+                    radius: 0,
+                    transparency: 0,
                     detail: i.detail.clone(),
                     marker: Marker::default(),
                     text: i.text.clone(),

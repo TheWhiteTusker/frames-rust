@@ -566,7 +566,7 @@ fn BrandSections(
                 let used = look.with(|d| d.as_ref().is_some_and(|d| d.logo == l.name));
                 view! {
                     <li class="fx-palette-row">
-                        <img class="fx-logo-thumb" src=format!("/media/{}", l.media) alt="" />
+                        <img class="fx-logo-thumb" src=frames_render::api_url(&format!("/media/{}", l.media)) alt="" />
                         <crate::ui::Input
                             attr:aria-label="Logo name"
                             prop:value=l.name.clone()

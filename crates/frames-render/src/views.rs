@@ -2,9 +2,9 @@ use crate::cases::{case_main, Wall};
 use crate::welcome::welcome_main;
 use crate::{
     attachments::{attachment_kind, screen_ready, AttachmentView},
-    edit::{edit_ctx, style_of, styled_text, EditText, Field, NodePath},
+    edit::{edit_ctx, style_of, styled_text, EditText, Field, NodePath, ScreenText},
     items::Item,
-    mapview::{MapFull, MapPicture},
+    mapview::{MapFull, MapPicture, MapTurned},
     media::{turn_class, MediaView, Turned},
     showcase::{
         add_button, blocks, short_line, Block, ChevronArrow, Extras, FilterMenu, Showcase,
@@ -21,6 +21,10 @@ use frames_core::{
 };
 use leptos::prelude::*;
 use std::sync::Arc;
+
+/// Whether the sections are a timeline's, which have labels.
+#[derive(Clone, Copy)]
+pub(crate) struct OnTimeline(pub bool);
 
 /// Seconds each welcome-loop slide stays up.
 pub(crate) const SLIDE_SECS: u64 = 6;
@@ -48,17 +52,19 @@ pub fn Idle(
     } else {
         prompt
     };
+    let editing = edit_ctx().is_some();
     let slides = slides
         .into_iter()
         .enumerate()
         .map(|(i, s)| {
-            let words = (!s.headline.is_empty() || !s.caption.is_empty()).then(|| {
+            let words = (editing || !s.headline.is_empty() || !s.caption.is_empty()).then(|| {
+                let at = i as u8;
                 view! {
                     <div class="idle-words">
-                        {(!s.headline.is_empty())
-                            .then(|| view! { <div class="idle-headline">{s.headline.clone()}</div> })}
-                        {(!s.caption.is_empty())
-                            .then(|| view! { <div class="idle-body">{s.caption.clone()}</div> })}
+                        <EditText path=NodePath::Screen(ScreenText::SlideHeadline(at))
+                            value=s.headline.clone() placeholder="Add a headline" class="idle-headline" />
+                        <EditText path=NodePath::Screen(ScreenText::SlideCaption(at))
+                            value=s.caption.clone() placeholder="Add a caption" class="idle-body" />
                     </div>
                 }
             });
@@ -76,13 +82,46 @@ pub fn Idle(
         })
         .collect_view();
 
+    let logo = logo
+        .map(|id| view! { <div class="idle-logo"><MediaView id class="frame-logo-img" /></div> });
+    let said = NodePath::Screen(ScreenText::Prompt);
+    if editing {
+        // Words cannot be typed inside a button; and each slide can be turned to.
+        let turn = move |by: u64| {
+            if count > 1 {
+                tick.update(|t| *t = ((*t / SLIDE_SECS + by) % count) * SLIDE_SECS);
+            }
+        };
+        let arrows = (count > 1).then(|| {
+            view! {
+                <div class="idle-turn">
+                    <button type="button" aria-label="Previous slide"
+                        on:click=move |e| { e.stop_propagation(); turn(count - 1) }>"‹"</button>
+                    <span>{move || format!("Slide {} of {count}", current() + 1)}</span>
+                    <button type="button" aria-label="Next slide"
+                        on:click=move |e| { e.stop_propagation(); turn(1) }>"›"</button>
+                </div>
+            }
+        });
+        return view! {
+            <div class="idle" class:pictures=(count > 0)>
+                {slides}
+                {logo}
+                <EditText path=said value=prompt placeholder="Add a prompt" class="idle-prompt" />
+                {arrows}
+            </div>
+        }
+        .into_any();
+    }
+    let prompt = styled_text(style_of(said), prompt);
     view! {
         <button class="idle" class:pictures=(count > 0) on:click=move |_| on_start.run(())>
             {slides}
-            {logo.map(|id| view! { <div class="idle-logo"><MediaView id class="frame-logo-img" /></div> })}
+            {logo}
             <div class="idle-prompt">{prompt}</div>
         </button>
     }
+    .into_any()
 }
 
 fn tag_color(filters: &[Filter], id: Option<FilterId>) -> String {
@@ -141,9 +180,10 @@ pub fn Browse(
     }
 
     if !is_timeline && look.kind != ShowKind::Products {
-        let title = styled_text(style_of(NodePath::Heading), title);
-        let subtitle =
-            (!subtitle.is_empty()).then(|| styled_text(style_of(NodePath::Subtitle), subtitle));
+        // The editor keeps an empty subtitle's place, to be typed in.
+        let title = view! { <EditText path=NodePath::Heading value=title placeholder="Add a title" class="main-title-text" /> }.into_any();
+        let subtitle = (edit.is_some() || !subtitle.is_empty())
+            .then(|| view! { <EditText path=NodePath::Subtitle value=subtitle placeholder="Add a subtitle" class="head-sub-text" /> }.into_any());
         return match look.kind {
             ShowKind::Feedback => view! {
                 <Wall items title subtitle logo=theme.logo width height on_open marked animate />
@@ -171,11 +211,12 @@ pub fn Browse(
             ShowcaseStyle::Strips | ShowcaseStyle::Wheel | ShowcaseStyle::Folders
         );
     // Strips have no filters at all.
-    let menu = (menu_only && look.style != ShowcaseStyle::Strips && !filters.is_empty()).then(|| {
+    let any = frames_core::SHOW_FILTERS && !filters.is_empty();
+    let menu = (menu_only && look.style != ShowcaseStyle::Strips && any).then(|| {
         view! { <div class:edit-chips=edit.is_some()><FilterMenu filters=filters.clone() filter /></div> }.into_any()
     });
     // "All" and the filters only mean something when there are filters.
-    let chips = (!menu_only && !filters.is_empty()).then(|| {
+    let chips = (!menu_only && any).then(|| {
         let chips = filters
             .iter()
             .map(|f| {
@@ -245,7 +286,7 @@ pub fn Browse(
                                 class="tl2-heading-text"
                             />
                         </h1>
-                        {(!subtitle.is_empty())
+                        {(edit.is_some() || !subtitle.is_empty())
                             .then(|| {
                                 view! {
                                     <div class="head-sub tl2-head-sub">
@@ -260,7 +301,6 @@ pub fn Browse(
                             })}
                     </div>
                     {chips}
-                    {logo}
                 </div>
                 {if style == TimelineLayout::Cards {
                     view! { <Timeline width height items filters filter on_open /> }.into_any()
@@ -279,6 +319,7 @@ pub fn Browse(
                     }
                         .into_any()
                 }}
+                {logo}
             </div>
         }
         .into_any();
@@ -300,11 +341,14 @@ pub fn Browse(
     let grid = showcase_grid(width, height, items.len());
     let count = items.len();
     // The room below the heading; the editor keeps some above for the selected section's bar.
-    let under_head = if subtitle.is_empty() { 220.0 } else { 270.0 };
+    let has_sub = edit.is_some() || !subtitle.is_empty();
+    let under_head = if has_sub { 270.0 } else { 220.0 };
     let top_room = if edit.is_some() { 110.0 } else { 0.0 };
+    // The logo keeps a strip along the bottom.
+    let logo_room = if theme.logo.is_some() { 40.0 } else { 0.0 };
     let room = (
         f64::from(width) - 144.0,
-        f64::from(height) - under_head - top_room,
+        f64::from(height) - under_head - top_room - logo_room,
     );
     let body_theme = theme.clone();
     let styled = (look.style != ShowcaseStyle::Grid).then(|| {
@@ -321,12 +365,14 @@ pub fn Browse(
         <div class="main" class:main-single=plain>
             <div class="main-head">
                 <div class="head-words">
-                    <h1 class="main-title">{styled_text(style_of(NodePath::Heading), title)}</h1>
-                    {(!subtitle.is_empty())
+                    <h1 class="main-title">
+                        <EditText path=NodePath::Heading value=title placeholder="Add a title" class="main-title-text" />
+                    </h1>
+                    {has_sub
                         .then(|| {
                             view! {
                                 <div class="head-sub main-sub">
-                                    {styled_text(style_of(NodePath::Subtitle), subtitle)}
+                                    <EditText path=NodePath::Subtitle value=subtitle placeholder="Add a subtitle" class="head-sub-text" />
                                 </div>
                             }
                         })}
@@ -352,9 +398,11 @@ pub fn Browse(
                             key=|(ix, _)| *ix
                             children=move |(ix, item)| {
                                 let color = tag_color(&filters, item.filter);
+                                let pin = format!("item:{}", item.id);
                                 view! {
                                     <button
                                         class="card"
+                                        data-pin=pin
                                         class:marked=move || is_marked(ix)
                                         style=format!("--tag:{color}")
                                         on:click=move |_| on_open.run(ix)
@@ -410,16 +458,33 @@ pub fn Browse(
 #[component]
 fn CardBody(item: Item) -> impl IntoView {
     let turn = item.cover_turn();
+    let (corner, opacity) = (item.cover_corner(), item.cover_opacity());
+    let (title, line) = (item.detail.title.clone(), short_line(&item));
+    let part = |field| crate::edit::part_of(NodePath::ItemField(item.id, field));
+    let (title_part, line_part) = (part(Field::Title), part(Field::Text));
+    // In the editor the words are typed on the card itself.
+    let (title, line) = if edit_ctx().is_some() {
+        let field = |field, value: String, placeholder| {
+            let path = NodePath::ItemField(item.id, field);
+            view! { <EditText path value placeholder class="card-words" /> }.into_any()
+        };
+        (
+            field(Field::Title, title, "Add a title"),
+            field(Field::Text, line, "Add a short line"),
+        )
+    } else {
+        (title.into_any(), line.into_any())
+    };
     view! {
         <div class="tl-card">
             {item
                 .cover
                 .map(|id| {
-                                        view! { <Turned id rotate=turn class="cover" /> }
+                                        view! { <Turned id rotate=turn class="cover" corner=corner opacity=opacity /> }
                 })}
             <div class="card-body">
-                <h3>{item.detail.title.clone()}</h3>
-                <p>{short_line(&item)}</p>
+                <h3 data-part=title_part>{title}</h3>
+                <p data-part=line_part>{line}</p>
             </div>
         </div>
     }
@@ -455,6 +520,11 @@ pub(crate) fn on_video_controls(e: &leptos::ev::PointerEvent) -> bool {
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
         .is_some_and(|el| el.closest(".vid-bar").ok().flatten().is_some())
 }
+
+/// Provided around a media slider: for each of its items, the corner radius (pixels at 1080 high)
+/// and the transparency (percent).
+#[derive(Clone, Default)]
+pub(crate) struct ItemLooks(pub Vec<(u16, u8)>);
 
 /// One item: its text on the left, its pictures, videos and maps on the right, one at a time.
 /// Provided by the editor around its canvas: the picture selected in its panels.
@@ -573,16 +643,32 @@ pub fn ItemDetail(
     };
     let kinds = use_context::<crate::media::MediaKinds>().unwrap_or_default();
     let is_video = move |id: MediaId| kinds.is_video(id);
+    let looks = use_context::<ItemLooks>().unwrap_or_default();
+    // Rounded edges (a CSS length) and opacity of a slider item, when it has any.
+    let look_of = move |at: usize| {
+        let (radius, transparency) = looks.0.get(at).copied().unwrap_or((0, 0));
+        (
+            if radius > 0 {
+                format!("calc(var(--fu, 1px) * {radius})")
+            } else {
+                String::new()
+            },
+            1.0 - f64::from(transparency.min(100)) / 100.0,
+        )
+    };
     let hero = {
         let media = media.clone();
         move || match (media.get(selected.get()), edit) {
             (Some(m), None) if m.map.is_some() => {
                 let words = under(m);
                 let at = selected.get();
+                let (corner, opacity) = look_of(at);
+                let style = (opacity < 1.0).then(|| format!("opacity:{opacity}"));
                 view! {
                     <button
                         type="button"
                         class="hero map-open"
+                        style=style
                         aria-label="Open the map"
                         on:click=move |_| {
                             if !swiped.get_value() {
@@ -590,7 +676,13 @@ pub fn ItemDetail(
                             }
                         }
                     >
-                        {m.map.clone().map(|map| view! { <MapPicture id=m.id map /> })}
+                        {m.map.clone().map(|map| {
+                            if m.rotate.is_multiple_of(360) && corner.is_empty() {
+                                view! { <MapPicture id=m.id map /> }.into_any()
+                            } else {
+                                view! { <MapTurned id=m.id map rotate=m.rotate corner /> }.into_any()
+                            }
+                        })}
                     </button>
                     {words}
                 }
@@ -598,13 +690,15 @@ pub fn ItemDetail(
             }
             (Some(m), None) => {
                 let words = under(m);
+                let (corner, opacity) = look_of(selected.get());
                 let picture = if is_video(m.id) {
                     let covered =
                         Signal::derive(move || attach.get().is_some() || full.get().is_some());
-                    view! { <SlideVideo id=m.id voice_over=m.voice_over swiped covered rotate=m.rotate /> }
+                    view! { <SlideVideo id=m.id voice_over=m.voice_over swiped covered rotate=m.rotate corner opacity /> }
                         .into_any()
                 } else {
-                    view! { <Turned id=m.id rotate=m.rotate class="hero" /> }.into_any()
+                    view! { <Turned id=m.id rotate=m.rotate class="hero" corner opacity /> }
+                        .into_any()
                 };
                 view! {
                     {picture}
@@ -615,10 +709,14 @@ pub fn ItemDetail(
             (Some(m), Some(ctx)) => {
                 let words = under(m);
                 let at = selected.get();
+                let (corner, opacity) = look_of(at);
+                let style = (opacity < 1.0).then(|| format!("opacity:{opacity}"));
+                let round = !corner.is_empty();
                 view! {
                     <button
                         type="button"
                         class="hero-edit"
+                        style=style
                         title=if m.map.is_some() { "Edit map" } else { "Change picture or video" }
                         aria-label=if m.map.is_some() { "Edit map" } else { "Change picture or video" }
                         on:click=move |_| {
@@ -628,19 +726,24 @@ pub fn ItemDetail(
                         }
                     >
                         {match m.map.clone() {
-                            Some(map) => view! { <MapPicture id=m.id map /> }.into_any(),
+                            Some(map) if m.rotate.is_multiple_of(360) && !round => {
+                                view! { <MapPicture id=m.id map /> }.into_any()
+                            }
+                            Some(map) => {
+                                view! { <MapTurned id=m.id map rotate=m.rotate corner /> }.into_any()
+                            }
                             None if is_video(m.id) => {
                                 view! {
                                     <div
-                                        class=format!("hero {}", turn_class(m.rotate))
-                                        style=format!("--turn:{}deg", m.rotate)
+                                        class=format!("hero {}", if round { crate::media::turn_classes(m.rotate, true) } else { turn_class(m.rotate).to_string() })
+                                        style=format!("--turn:{}deg;--fit:{:.4}{}", m.rotate, crate::media::fit_scale(m.rotate, 1.0), if round { format!(";--corner:{corner}") } else { String::new() })
                                     >
                                         <video src=first_frame(m.id) preload="metadata" muted=true />
                                     </div>
                                 }
                                     .into_any()
                             }
-                            None => view! { <Turned id=m.id rotate=m.rotate class="hero" /> }.into_any(),
+                            None => view! { <Turned id=m.id rotate=m.rotate class="hero" corner /> }.into_any(),
                         }}
                     </button>
                     {words}
@@ -699,20 +802,36 @@ pub fn ItemDetail(
     let paragraphs = match edit {
         None => {
             let css = style_of(field(Field::Body));
-            blocks(&item.detail.body)
-                .into_iter()
-                .map(|block| match block {
-                    Block::Words(p) => view! { <p>{styled_text(css.clone(), p)}</p> }.into_any(),
-                    Block::List(points) => {
-                        let rows = points
-                            .into_iter()
-                            .map(|p| view! { <li>{styled_text(css.clone(), p)}</li> })
-                            .collect_view();
-                        view! { <ul>{rows}</ul> }.into_any()
-                    }
-                })
-                .collect_view()
-                .into_any()
+            // Styled words inside are drawn as the paragraphs they were typed as.
+            let styled = crate::edit::field_paragraphs(field(Field::Body), &item.detail.body)
+                .zip(use_context::<crate::layer::FrameLook>());
+            match styled {
+                Some((paras, look)) => {
+                    let style = look
+                        .styles
+                        .get(&format!("{id}.body"))
+                        .copied()
+                        .unwrap_or_default();
+                    view! { <div style=css>{crate::rich::paragraphs_view(&paras, &style, &look.theme)}</div> }
+                        .into_any()
+                }
+                None => blocks(&item.detail.body)
+                    .into_iter()
+                    .map(|block| match block {
+                        Block::Words(p) => {
+                            view! { <p>{styled_text(css.clone(), p)}</p> }.into_any()
+                        }
+                        Block::List(points) => {
+                            let rows = points
+                                .into_iter()
+                                .map(|p| view! { <li>{styled_text(css.clone(), p)}</li> })
+                                .collect_view();
+                            view! { <ul>{rows}</ul> }.into_any()
+                        }
+                    })
+                    .collect_view()
+                    .into_any(),
+            }
         }
         Some(_) => view! {
             <EditText
@@ -725,14 +844,21 @@ pub fn ItemDetail(
         .into_any(),
     };
     let words = |path: NodePath, value: &str, placeholder: &'static str| match edit {
-        None => styled_text(style_of(path), value.to_string()),
+        None => view! {
+            <span data-part=crate::edit::part_of(path)>
+                {crate::edit::field_words(path, value.to_string())}
+            </span>
+        }
+        .into_any(),
         Some(_) => view! {
             <EditText path value=value.to_string() placeholder class="detail-words" />
         }
         .into_any(),
     };
     // Only a timeline item has a label.
-    let tag = (!item.tag.is_empty()).then(|| words(field(Field::Year), &item.tag, "Label"));
+    let timeline = use_context::<OnTimeline>().is_some_and(|t| t.0);
+    let tag = (!item.tag.is_empty() || (edit.is_some() && timeline))
+        .then(|| words(field(Field::Year), &item.tag, "Add a label"));
     let title = words(field(Field::Title), &item.detail.title, "Add a title");
     let subtitle = words(
         field(Field::Subtitle),
@@ -836,6 +962,10 @@ pub const CSS: &str = r#"
 .idle.pictures{background:#101114}
 .idle-slide{position:absolute;inset:0;opacity:0;transition:opacity 1s}
 .idle-slide.active{opacity:1}
+.idle-slide:not(.active){pointer-events:none}
+.idle-turn{position:absolute;right:48px;top:48px;display:flex;align-items:center;gap:16px;padding:8px 16px;
+  background:rgba(0,0,0,.6);color:#fff;border-radius:999px;font-size:24px}
+.idle-turn button{background:none;border:0;color:inherit;font-size:36px;padding:0 12px}
 .idle-slide .fill{position:relative}
 .idle-back{position:absolute;inset:0;overflow:hidden}
 .idle-back-media{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.2);
@@ -859,7 +989,10 @@ pub const CSS: &str = r#"
 
 .main{position:absolute;inset:0;display:flex;flex-direction:column;padding:56px 72px}
 .main-head{display:flex;align-items:center;gap:48px;margin-bottom:40px;min-height:64px}
-.frame-logo{margin-left:auto;flex:0 0 auto;height:calc(var(--s,1) * 64px);display:flex;align-items:center}
+/* The brand's logo, bottom left on every screen. */
+.frame-logo{position:absolute;left:72px;bottom:24px;z-index:6;height:calc(var(--s,1) * 64px);display:flex;align-items:center;
+  pointer-events:none}
+.main:has(.frame-logo),.detail:has(.frame-logo){padding-bottom:96px}
 .frame-logo-img{height:100%;width:auto;max-width:calc(var(--s,1) * 320px);object-fit:contain;display:block}
 .main-title{font-family:var(--font-heading);font-size:var(--fs-heading);line-height:1.15;margin:0}
 .head-words{flex:0 1 auto;min-width:0}
@@ -890,7 +1023,6 @@ pub const CSS: &str = r#"
   grid-template-rows:auto minmax(0,1fr);column-gap:64px;row-gap:36px;padding:48px 72px 56px}
 .detail-head{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:80px}
 .detail-head .back{justify-self:start;margin:0}
-.detail-head .frame-logo{grid-column:3;justify-self:end;margin:0}
 .detail-nav{grid-column:2;display:flex;align-items:center;gap:24px}
 .step{width:76px;height:76px;border-radius:50%;border:3px solid var(--accent);background:transparent;padding:0 0 8px;
   font-size:48px!important;line-height:1;color:var(--label)!important}
@@ -914,9 +1046,18 @@ pub const CSS: &str = r#"
 .attach-desc{font-size:28px;margin:-16px 0 24px}
 /* Turned pictures and videos: the box is measured, and what is in it is laid across it. */
 .turned{position:relative;container-type:size;overflow:hidden}
-.turned>img,.turned>video{position:absolute;left:50%;top:50%;width:100cqw;height:100cqh;object-fit:contain;
+.turned>img,.turned>video{position:absolute;left:50%;top:50%;width:calc(100cqw*var(--fit,1));height:calc(100cqh*var(--fit,1));object-fit:contain;
   transform:translate(-50%,-50%) rotate(var(--turn))}
 .turned-side>img,.turned-side>video{width:100cqh;height:100cqw;max-width:none}
+/* Rounded edges: the picture takes its own size inside the box, so its edges are the ones rounded. */
+.turned.turned-round>img,.turned.turned-round>video{width:auto;height:auto;max-width:calc(100cqw*var(--fit,1));max-height:calc(100cqh*var(--fit,1));object-fit:contain;border-radius:var(--corner,0)}
+.turned.turned-round.turned-side>img,.turned.turned-round.turned-side>video{max-width:calc(100cqh*var(--fit,1));max-height:calc(100cqw*var(--fit,1))}
+/* A map that is turned or has rounded edges: a box of its own shape, whole inside the space. */
+.dk-mapbox{position:relative;container-type:size;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.dk-mapin{--aw:100cqw;--ah:100cqh;--bw:calc(min(var(--aw),var(--ah)*var(--a))*var(--fit,1));flex:none;width:var(--bw);height:calc(var(--bw)/var(--a));overflow:hidden;border-radius:var(--corner,0);transform:rotate(var(--turn,0deg))}
+.dk-mapside>.dk-mapin{--aw:100cqh;--ah:100cqw}
+.dk-mapin>svg,.dk-mapin>.map-picture{width:100%;height:100%;display:block}
+.map-open>.dk-mapbox,.hero-edit>.dk-mapbox{flex:1;min-height:0}
 .car-stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;touch-action:pan-y}
 .car-stage .caption{flex:0 0 auto}
 .stage .car-arrow{position:absolute;top:calc(50% - 40px);z-index:2}

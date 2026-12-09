@@ -7,6 +7,8 @@ use crate::{
     caret,
     layer::{layer_css, text_css, Box4, FrameLook},
 };
+use frames_core::ShowKind;
+use frames_core::{contrast_ratio, Ink, Theme};
 use frames_core::{ItemId, TextStyle};
 use leptos::{html, prelude::*};
 use uuid::Uuid;
@@ -22,6 +24,38 @@ pub enum Field {
     Text,
     /// The longer text on an item's details.
     Body,
+    /// A folder's two halves of that text: the points on the left, the words on the right.
+    Points,
+    More,
+    // A case study.
+    Client,
+    Location,
+    Challenge,
+    Approach,
+    Solution,
+    ResultValue(u8),
+    ResultLabel(u8),
+    Quote,
+    QuoteBy,
+    // A feedback card or a guest; the title is the name.
+    Words,
+    Designation,
+    Company,
+}
+
+/// Text that belongs to the screen and to no section.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScreenText {
+    /// A feedback wall's words beside the QR code.
+    QrTitle,
+    QrLine,
+    /// A welcome screen's own words.
+    Headline,
+    Line,
+    /// The welcome loop's words.
+    SlideHeadline(u8),
+    SlideCaption(u8),
+    Prompt,
 }
 
 /// A part of the frame that can be selected or edited on the canvas.
@@ -31,6 +65,7 @@ pub enum NodePath {
     Heading,
     /// The line under the heading.
     Subtitle,
+    Screen(ScreenText),
     Item(ItemId),
     ItemField(ItemId, Field),
     /// An item's attachment, by its position in the item's list.
@@ -42,7 +77,9 @@ pub enum NodePath {
 impl NodePath {
     pub fn item(self) -> Option<ItemId> {
         match self {
-            NodePath::Heading | NodePath::Subtitle | NodePath::Layer(_) => None,
+            NodePath::Heading | NodePath::Subtitle | NodePath::Screen(_) | NodePath::Layer(_) => {
+                None
+            }
             NodePath::Item(id) | NodePath::ItemField(id, _) | NodePath::Attachment(id, _) => {
                 Some(id)
             }
@@ -54,6 +91,15 @@ impl NodePath {
         match self {
             NodePath::Heading => Some("heading".into()),
             NodePath::Subtitle => Some("subtitle".into()),
+            NodePath::Screen(text) => Some(match text {
+                ScreenText::QrTitle => "qr_title".into(),
+                ScreenText::QrLine => "qr_line".into(),
+                ScreenText::Headline => "headline".into(),
+                ScreenText::Line => "line".into(),
+                ScreenText::SlideHeadline(i) => format!("slide{i}.headline"),
+                ScreenText::SlideCaption(i) => format!("slide{i}.caption"),
+                ScreenText::Prompt => "prompt".into(),
+            }),
             NodePath::ItemField(id, field) => {
                 let name = match field {
                     Field::Year => "year",
@@ -61,6 +107,20 @@ impl NodePath {
                     Field::Subtitle => "subtitle",
                     Field::Text => "text",
                     Field::Body => "body",
+                    Field::Points => "points",
+                    Field::More => "more",
+                    Field::Client => "client",
+                    Field::Location => "location",
+                    Field::Challenge => "challenge",
+                    Field::Approach => "approach",
+                    Field::Solution => "solution",
+                    Field::ResultValue(i) => return Some(format!("{id}.result{i}.value")),
+                    Field::ResultLabel(i) => return Some(format!("{id}.result{i}.label")),
+                    Field::Quote => "quote",
+                    Field::QuoteBy => "quote_by",
+                    Field::Words => "words",
+                    Field::Designation => "designation",
+                    Field::Company => "company",
                 };
                 Some(format!("{id}.{name}"))
             }
@@ -69,15 +129,179 @@ impl NodePath {
     }
 }
 
+impl NodePath {
+    /// The most characters that can be typed here; `None` for free-hand text.
+    pub fn limit(self, kind: ShowKind) -> Option<usize> {
+        let title = match kind {
+            ShowKind::Products => 60,
+            _ => frames_core::CASE_TITLE_MAX,
+        };
+        Some(match self {
+            NodePath::Heading => 60,
+            NodePath::Subtitle => 100,
+            NodePath::Screen(text) => match text {
+                ScreenText::QrTitle | ScreenText::QrLine => frames_core::QR_WORDS_MAX,
+                ScreenText::Headline => frames_core::HEADLINE_MAX,
+                ScreenText::Line => frames_core::WELCOME_LINE_MAX,
+                ScreenText::SlideHeadline(_) => 60,
+                ScreenText::SlideCaption(_) => 120,
+                ScreenText::Prompt => 40,
+            },
+            NodePath::ItemField(_, field) => match field {
+                Field::Year => 24,
+                Field::Title => title,
+                Field::Subtitle => 100,
+                Field::Text => 80,
+                Field::Body => 1200,
+                Field::Points => 400,
+                Field::More => 800,
+                Field::Client => frames_core::CLIENT_MAX,
+                Field::Location => frames_core::LOCATION_MAX,
+                Field::Challenge | Field::Approach | Field::Solution => frames_core::CASE_BLOCK_MAX,
+                Field::ResultValue(_) => frames_core::RESULT_VALUE_MAX,
+                Field::ResultLabel(_) => frames_core::RESULT_LABEL_MAX,
+                Field::Quote => frames_core::QUOTE_MAX,
+                Field::QuoteBy => frames_core::QUOTE_BY_MAX,
+                Field::Words => frames_core::FEEDBACK_MAX,
+                Field::Designation | Field::Company => frames_core::PERSON_MAX,
+            },
+            NodePath::Item(_) | NodePath::Attachment(..) | NodePath::Layer(_) => return None,
+        })
+    }
+
+    /// Enter makes a new line here rather than ending the typing.
+    pub fn multiline(self) -> bool {
+        matches!(
+            self,
+            NodePath::ItemField(
+                _,
+                Field::Body
+                    | Field::Points
+                    | Field::More
+                    | Field::Challenge
+                    | Field::Approach
+                    | Field::Solution
+                    | Field::Quote
+                    | Field::Words
+            )
+        )
+    }
+}
+
+/// "32/40" under the right-hand end of the box being typed in; `None` takes it away.
+fn counter(at: Option<(&web_sys::HtmlElement, usize, usize)>) {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let old = document.query_selector(".fx-count").ok().flatten();
+    let Some((field, typed, max)) = at else {
+        if let Some(old) = old {
+            old.remove();
+        }
+        return;
+    };
+    let shown = old.or_else(|| {
+        let new = document.create_element("div").ok()?;
+        new.set_class_name("fx-count");
+        document.body()?.append_child(&new).ok()?;
+        Some(new)
+    });
+    if let Some(shown) = shown {
+        let rect = field.get_bounding_client_rect();
+        let place = format!(
+            "left:{:.0}px;top:{:.0}px",
+            rect.right(),
+            rect.bottom() + 6.0
+        );
+        let _ = shown.set_attribute("style", &place);
+        shown.set_text_content(Some(&format!("{typed}/{max}")));
+    }
+}
+
+fn length(field: &web_sys::HtmlElement) -> usize {
+    field.inner_text().trim_end_matches('\n').chars().count()
+}
+
 /// The CSS for the style a piece of text was given; empty when it has none.
 pub(crate) fn style_of(path: NodePath) -> String {
     use_context::<FrameLook>()
         .and_then(|l| {
             path.style_key()
                 .and_then(|k| l.styles.get(&k).copied())
-                .map(text_css)
+                .map(|style| field_css(path, style, &l.theme))
         })
         .unwrap_or_default()
+}
+
+/// The words a card has styled inside, when they still say `value`.
+fn styled_inside(path: NodePath, value: &str) -> Option<Vec<frames_core::Paragraph>> {
+    let look = use_context::<FrameLook>()?;
+    let paras = look.runs.get(&path.style_key()?)?;
+    (frames_core::words_of(paras).trim() == value.trim() && !frames_core::is_plain(paras))
+        .then(|| paras.clone())
+}
+
+/// The paragraphs of a card's text that has styled words inside, to draw instead of the plain
+/// value; `None` for a text that has none (the usual case).
+pub(crate) fn field_paragraphs(path: NodePath, value: &str) -> Option<Vec<frames_core::Paragraph>> {
+    styled_inside(path, value)
+}
+
+/// A card's words as drawn: in the style the card or its kind has, with the styled words inside.
+pub(crate) fn field_words(path: NodePath, value: String) -> AnyView {
+    let Some(paras) = styled_inside(path, &value) else {
+        return styled_text(style_of(path), value);
+    };
+    let Some(look) = use_context::<FrameLook>() else {
+        return styled_text(style_of(path), value);
+    };
+    let css = style_of(path);
+    let style = path
+        .style_key()
+        .and_then(|k| look.styles.get(&k).copied())
+        .unwrap_or_default();
+    let one_line = paras.len() == 1 && paras[0].list.is_none() && paras[0].align.is_none();
+    if one_line {
+        view! { <span style=css>{crate::rich::runs_view(&paras[0], &look.theme)}</span> }.into_any()
+    } else {
+        view! { <div style=css>{crate::rich::paragraphs_view(&paras, &style, &look.theme)}</div> }
+            .into_any()
+    }
+}
+
+/// The CSS of a typed field's style. A colour that was picked is the user's choice and is used
+/// whether or not it reads (the panel says when it is hard to read).
+fn field_css(_path: NodePath, style: TextStyle, theme: &Theme) -> String {
+    let mut css = text_css(style);
+    if let Some(colour) = theme.ink(style.ink) {
+        css.push_str(&format!("color:{};", crate::stage::css_safe(colour)));
+    }
+    css
+}
+
+/// Whether a brand colour reads (4.5:1) on every background the text at `path` is drawn on.
+pub fn readable(path: NodePath, theme: &Theme, ink: Ink) -> bool {
+    let Some(colour) = theme.ink(ink) else {
+        return true;
+    };
+    let behind: Vec<&str> = match path {
+        // The welcome loop's words are over its dark pictures.
+        NodePath::Screen(
+            ScreenText::SlideHeadline(_) | ScreenText::SlideCaption(_) | ScreenText::Prompt,
+        ) => vec!["#101114"],
+        // A section's words are on cards and on its own screen.
+        NodePath::ItemField(..) => {
+            let mut on = vec![theme.background.as_str(), theme.surface.as_str()];
+            if !theme.plain_items {
+                on.extend(theme.sequence.iter().map(String::as_str));
+            }
+            on
+        }
+        _ => vec![theme.background.as_str()],
+    };
+    behind
+        .iter()
+        .all(|b| contrast_ratio(colour, b).is_some_and(|r| r >= 4.5))
 }
 
 /// Text with the size, weight and slant it was given.
@@ -167,11 +391,11 @@ pub struct EditCtx {
     pub on_touch_moved: Callback<(Uuid, Box4, Option<frames_core::TouchPin>)>,
     /// Start typing in a free-hand text item.
     pub on_layer_type: Callback<Uuid>,
-    /// Open a free-hand item's menu at this place on the window.
-    pub on_layer_menu: Callback<(Uuid, f64, f64)>,
-    /// Open a section's menu at this place on the window.
-    pub on_item_menu: Callback<(ItemId, f64, f64)>,
 }
+
+/// Provided around the new editor's stills: what screens leave out for being empty is drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct Hints;
 
 /// Provided around a preview that sits inside the editor but must not be editable itself.
 #[derive(Clone, Copy)]
@@ -182,6 +406,18 @@ pub fn edit_ctx() -> Option<EditCtx> {
         return None;
     }
     use_context::<EditCtx>()
+}
+
+/// The mark on a card's words, by which the editor finds where each is drawn.
+pub(crate) fn part_of(path: NodePath) -> Option<String> {
+    match path {
+        NodePath::ItemField(id, field) => Some(format!("{id}:{field:?}")),
+        // The screen's own words go by the nil id.
+        NodePath::Heading => Some(format!("{}:Heading", Uuid::nil())),
+        NodePath::Subtitle => Some(format!("{}:Subtitle", Uuid::nil())),
+        NodePath::Screen(text) => Some(format!("{}:{text:?}", Uuid::nil())),
+        _ => None,
+    }
 }
 
 /// Text on a card or in the heading. In the player it is plain text, and omitted when empty. In
@@ -197,13 +433,15 @@ pub fn EditText(
         if value.trim().is_empty() {
             return ().into_any();
         }
-        return view! { <div class=class>{styled_text(style_of(path), value)}</div> }.into_any();
+        return view! { <div class=class data-part=part_of(path)>{field_words(path, value)}</div> }
+            .into_any();
     };
 
     let el = NodeRef::<html::Div>::new();
     let active = move || ctx.editing.get() == Some(path);
     let stored = style_of(path);
     let scale = use_context::<FrameLook>().map(|l| l.scale);
+    let theme = use_context::<FrameLook>().map(|l| l.theme);
     // While typing, the style chosen so far shows at once. Free-hand text takes it on its box (its
     // size is not relative to anything), other text on the words.
     let free = matches!(path, NodePath::Layer(_));
@@ -215,7 +453,10 @@ pub fn EditText(
         if !active() || free {
             return;
         }
-        let css = text_css(ctx.typing_style.get());
+        let style = ctx.typing_style.get();
+        let css = theme
+            .as_ref()
+            .map_or_else(|| text_css(style), |theme| field_css(path, style, theme));
         if let Some(words) = el.get().and_then(|e| e.first_element_child()) {
             let _ = words.set_attribute("style", &css);
         }
@@ -241,10 +482,23 @@ pub fn EditText(
         }
     });
 
+    let max = path.limit(use_context::<ShowKind>().unwrap_or(ShowKind::Products));
+    Effect::new(move |_| {
+        if let (true, Some(max), Some(field)) = (active(), max, el.get()) {
+            counter(Some((&field, length(&field), max)));
+        }
+    });
+    on_cleanup(move || {
+        if ctx.editing.try_get_untracked().flatten() == Some(path) {
+            counter(None);
+        }
+    });
+
     let commit = move || {
         if !active() {
             return;
         }
+        counter(None);
         let text = el
             .get_untracked()
             .map(|e| e.inner_text())
@@ -271,7 +525,32 @@ pub fn EditText(
                 // Typing moves the cursor on from where the click put it.
                 caret::set_press(None);
                 if let Some(e) = el.get_untracked() {
-                    ctx.on_input_text.run((path, e.inner_text()));
+                    let mut text = e.inner_text();
+                    if let Some(max) = max {
+                        // A paste can go past the end; typing is stopped before it does.
+                        if length(&e) > max {
+                            text = text.chars().take(max).collect();
+                            e.set_inner_text(&text);
+                            caret::caret_at_end(&e);
+                        }
+                        counter(Some((&e, length(&e), max)));
+                    }
+                    ctx.on_input_text.run((path, text));
+                }
+            }
+            on:beforeinput=move |e| {
+                let (Some(max), Some(field)) = (max, el.get_untracked()) else {
+                    return;
+                };
+                let adds = matches!(
+                    e.input_type().as_str(),
+                    "insertText" | "insertParagraph" | "insertLineBreak"
+                );
+                let picked = web_sys::window()
+                    .and_then(|w| w.get_selection().ok().flatten())
+                    .is_some_and(|s| !s.is_collapsed());
+                if active() && adds && !picked && length(&field) >= max {
+                    e.prevent_default();
                 }
             }
             on:click=move |e| {
@@ -292,8 +571,10 @@ pub fn EditText(
                 }
                 let owner = path.item();
                 let selected_item = ctx.selected.get_untracked().and_then(NodePath::item);
-                if matches!(path, NodePath::Heading | NodePath::Subtitle)
-                    || (owner.is_some() && owner == selected_item)
+                if matches!(
+                    path,
+                    NodePath::Heading | NodePath::Subtitle | NodePath::Screen(_)
+                ) || (owner.is_some() && owner == selected_item)
                 {
                     caret::set_press(Some(caret::Press {
                         x: e.client_x().into(),
@@ -304,6 +585,19 @@ pub fn EditText(
                 } else {
                     ctx.on_select.run(owner.map(NodePath::Item));
                 }
+            }
+            // Straight to typing, also in a section that was not selected.
+            on:dblclick=move |e| {
+                if matches!(path, NodePath::Layer(_)) || ctx.editing.get_untracked() == Some(path) {
+                    return;
+                }
+                e.stop_propagation();
+                caret::set_press(Some(caret::Press {
+                    x: e.client_x().into(),
+                    y: e.client_y().into(),
+                    word: true,
+                }));
+                ctx.editing.set(Some(path));
             }
             on:keydown=move |e| {
                 if !active() {
@@ -320,8 +614,8 @@ pub fn EditText(
                 }
                 match e.key().as_str() {
                     "Enter" => {
-                        // The longer text has paragraphs, so Enter is a new line there.
-                        if matches!(path, NodePath::ItemField(_, Field::Body)) {
+                        // Longer text has lines of its own, so Enter is a new line there.
+                        if path.multiline() {
                             return;
                         }
                         e.prevent_default();
@@ -334,6 +628,7 @@ pub fn EditText(
                     "Escape" => {
                         e.prevent_default();
                         caret::set_press(None);
+                        counter(None);
                         if let Some(t) = el.get_untracked() {
                             t.set_inner_html(&restore);
                         }
@@ -352,6 +647,49 @@ pub fn EditText(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cards_styled_words_show_only_while_they_still_match() {
+        use frames_core::{Paragraph, Run, RunStyle};
+        use leptos::tachys::view::RenderHtml;
+        let owner = Owner::new();
+        owner.set();
+        let id = Uuid::new_v4();
+        let mut runs = std::collections::BTreeMap::new();
+        runs.insert(
+            format!("{id}.title"),
+            vec![Paragraph {
+                runs: vec![
+                    Run::plain("Hello "),
+                    Run {
+                        text: "world".into(),
+                        style: RunStyle {
+                            bold: Some(true),
+                            ..RunStyle::default()
+                        },
+                    },
+                ],
+                ..Paragraph::default()
+            }],
+        );
+        provide_context(
+            FrameLook::new(&Theme::default(), 1920, 1080, Default::default()).with_runs(runs),
+        );
+        let path = NodePath::ItemField(id, Field::Title);
+        let styled = field_words(path, "Hello world".into()).to_html();
+        assert!(
+            styled.contains("font-weight:700") && styled.contains("world"),
+            "{styled}"
+        );
+        // The words were changed some other way: drawn plain, as an old card is.
+        assert_eq!(field_words(path, "Changed".into()).to_html(), "Changed");
+        // Another card has none of it.
+        let other = NodePath::ItemField(Uuid::new_v4(), Field::Title);
+        assert_eq!(
+            field_words(other, "Hello world".into()).to_html(),
+            "Hello world"
+        );
+    }
 
     #[test]
     fn typed_text_is_never_read_as_markup() {

@@ -1,45 +1,37 @@
-//! The app shell: sidebar, header with breadcrumb, and the area the pages render into. It is only a
+//! The app shell: left menu, header with breadcrumb, and the area the pages render into. It is only a
 //! frame around the pages; the pages themselves (see `pages` and `gallery`) don't depend on it, so
 //! Nex can mount them inside its own shell.
 
-use crate::icons::Icon;
+use crate::{icons::Icon, tabs::new_url, templates::parse_size, wizard::presets::PRESETS};
 use leptos::prelude::*;
-use leptos_router::hooks::use_location;
+use leptos_router::hooks::{use_location, use_query_map};
 
 /// (label, link) pairs for the breadcrumb; the last has no link.
 fn breadcrumb(path: &str) -> Vec<(String, Option<&'static str>)> {
-    let mut crumbs = vec![("Dashboard".to_string(), None)];
+    let mut crumbs = vec![("Frames".into(), Some("/frames"))];
     let mut parts = path.trim_matches('/').split('/');
     let first = parts.next().unwrap_or("");
     let second = parts.next().unwrap_or("");
     match (first, second) {
-        ("frames", "") => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            crumbs.push(("Your frames".into(), None));
-        }
-        ("frames", "templates") => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            crumbs.push(("Templates".into(), None));
-        }
+        ("frames", "") => crumbs.push(("Dashboard".into(), None)),
+        ("frames", "yours") => crumbs.push(("Your frames".into(), None)),
+        ("frames", "settings") => crumbs.push(("Settings".into(), None)),
+        // The list of brands is on Settings; this is one brand's own page.
         ("frames", "brands") => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            // On one brand's page the same word leads back to the list.
-            let list = parts.next().map(|_| "/frames/brands");
-            crumbs.push(("Brands".into(), list));
+            crumbs.push(("Settings".into(), Some("/frames/settings")));
+            crumbs.push(("Brand".into(), None));
         }
-        ("frames", "media") => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            crumbs.push(("Media".into(), None));
-        }
-        ("new", _) => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            crumbs.push(("New".into(), None));
-        }
-        ("edit", slug) => {
-            crumbs.push(("Frames".into(), Some("/frames")));
-            crumbs.push((slug.to_string(), None));
-        }
-        _ => crumbs.push(("Frames".into(), None)),
+        ("frames", "media") => crumbs.push(("Media".into(), None)),
+        ("frames", "templates") => match parts.next().and_then(crate::home::type_name) {
+            Some(name) => {
+                crumbs.push(("Templates".into(), Some("/frames/templates")));
+                crumbs.push((name.into(), None));
+            }
+            None => crumbs.push(("Templates".into(), None)),
+        },
+        ("new", _) => crumbs.push(("New".into(), None)),
+        ("edit", slug) => crumbs.push((slug.to_string(), None)),
+        _ => {}
     }
     crumbs
 }
@@ -47,46 +39,30 @@ fn breadcrumb(path: &str) -> Vec<(String, Option<&'static str>)> {
 #[component]
 fn NavItem(
     href: &'static str,
-    icon: &'static str,
     label: &'static str,
-    /// Paths that count as being in this section.
-    prefixes: &'static [&'static str],
+    /// Paths under these also count as this page.
+    #[prop(optional)]
+    under: &'static [&'static str],
 ) -> impl IntoView {
     let location = use_location();
     let active = move || {
         let path = location.pathname.get();
-        prefixes
-            .iter()
-            .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+        path.trim_end_matches('/') == href
+            || under.iter().any(|p| path.starts_with(&format!("{p}/")))
     };
     view! {
-        <a
-            class="fx-nav-item"
-            href=href
-            aria-current=move || active().then_some("page")
-            title=label
-        >
-            <Icon name=icon />
-            <span class="fx-label">{label}</span>
+        <a class="fx-nav-item" href=href aria-current=move || active().then_some("page")>
+            {label}
         </a>
     }
 }
 
 /// The way back from the editor, in its own top bar: the frame's name follows it.
 #[component]
-pub fn EditorCrumbs(template: bool) -> impl IntoView {
-    let (href, label) = if template {
-        ("/frames/templates", "Templates")
-    } else {
-        ("/frames", "Your frames")
-    };
+pub fn EditorCrumbs() -> impl IntoView {
     view! {
         <nav class="fx-crumbs fx-crumbs-editor" aria-label="Breadcrumb">
-            <span>"Dashboard"</span>
-            <Icon name="chevron-right" />
             <a href="/frames">"Frames"</a>
-            <Icon name="chevron-right" />
-            <a href=href>{label}</a>
             <Icon name="chevron-right" />
         </nav>
     }
@@ -94,8 +70,23 @@ pub fn EditorCrumbs(template: bool) -> impl IntoView {
 
 #[component]
 pub fn Shell(children: Children) -> impl IntoView {
-    let collapsed = RwSignal::new(false);
     let location = use_location();
+    let query = use_query_map();
+    // "+ Create" starts the wizard. On the templates pages it takes along the brand and size
+    // being previewed there.
+    let create_href = move || {
+        if !location.pathname.get().starts_with("/frames/templates") {
+            return "/new".to_string();
+        }
+        query.with(|q| {
+            let size = q
+                .get("size")
+                .and_then(|s| parse_size(&s))
+                .filter(|s| *s != (PRESETS[0].width, PRESETS[0].height));
+            let brand = q.get("in").and_then(|b| b.parse().ok());
+            new_url(&q.get("tpl").unwrap_or_default(), brand, size)
+        })
+    };
     let crumbs = move || {
         let items = breadcrumb(&location.pathname.get());
         let last = items.len() - 1;
@@ -122,48 +113,34 @@ pub fn Shell(children: Children) -> impl IntoView {
     view! {
         <div
             class="fx-shell"
-            class:fx-collapsed=move || collapsed.get()
             class:fx-bare=move || {
                 let path = location.pathname.get();
-                path.starts_with("/edit/") || path.ends_with("/edit")
+                path.starts_with("/edit/")
+                    || path.starts_with("/slides/")
+                    || path.ends_with("/edit")
             }
         >
             <aside class="fx-sidebar">
-                // TODO: replace the wordmark with the real logo.
-                <a class="fx-logo" href="/frames" aria-label="Frames">
-                    <span class="fx-logo-mark">"●"</span>
-                    <span class="fx-label">"frames"</span>
+                <div class="fx-menu-title">"Frames"</div>
+                <a class="fx-btn fx-btn-primary fx-create" href=create_href>
+                    <Icon name="plus" />
+                    "Create"
                 </a>
-                <div class="fx-nav-label">"Navigation"</div>
                 <nav class="fx-nav" aria-label="Main">
-                    <NavItem href="/frames" icon="frames" label="Frames" prefixes=&["/frames", "/new", "/edit"] />
+                    <NavItem href="/frames" label="Dashboard" />
+                    <NavItem href="/frames/templates" label="Templates" under=&["/frames/templates"] />
+                    <NavItem href="/frames/yours" label="Your frames" />
+                    <NavItem href="/frames/settings" label="Settings" under=&["/frames/brands"] />
                 </nav>
                 <div class="fx-spacer"></div>
                 // TODO: real account details arrive with Nex sign-in.
-                <button class="fx-account" title="Account">
-                    <span class="fx-avatar">"FU"</span>
-                    <span class="fx-account-text">
-                        <span class="fx-account-name">"Frames user"</span>
-                        <span class="fx-account-email">"you@example.com"</span>
-                    </span>
-                    <span class="fx-chevron">
-                        <Icon name="chevron-updown" />
-                    </span>
-                </button>
+                <div class="fx-account">
+                    <span class="fx-avatar" aria-hidden="true">"U"</span>
+                    <span class="fx-account-name">"User"</span>
+                </div>
             </aside>
             <div class="fx-main">
                 <header class="fx-header">
-                    <button
-                        class="fx-icon-btn"
-                        aria-label=move || {
-                            if collapsed.get() { "Expand sidebar" } else { "Collapse sidebar" }
-                        }
-                        aria-expanded=move || (!collapsed.get()).to_string()
-                        on:click=move |_| collapsed.update(|c| *c = !*c)
-                    >
-                        <Icon name="panel" />
-                    </button>
-                    <span class="fx-divider"></span>
                     <nav class="fx-crumbs" aria-label="Breadcrumb">
                         {crumbs}
                     </nav>

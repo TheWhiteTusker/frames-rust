@@ -3,6 +3,36 @@
 Read this first in a new chat. Update it at the end of every step: change "Where we are" and add a
 dated entry under "History". Keep it short and factual.
 
+## UX redesign
+
+**Rule:** all of it on `shrutha` (the user chose this over `feature/ux-redesign`), and it must **never**
+reach `master` (no merge, rebase, cherry-pick or PR). Never commit or push to `master`; check the
+current branch before every commit or push. Full rule in `CLAUDE.md`.
+
+**Done (2026-12-05):** the home page. `/frames` is one scrolling page (Templates, then Your Frames),
+code in `frames-editor/src/home/`, styles in `style/home.css`; `/frames/templates` redirects there.
+Five type cards (DIY shows its templates); small pictures (`/media/{id}?w=480`, JPEG and PNG only);
+server address from `<meta name="frames-api-base">` (editor; empty = same server). Tests (api,
+editor, render), fmt, clippy (native, wasm) pass; both web apps built. **Not seen on screen.**
+
+**Next:** the user checks the home page; then the next part of the redesign (not yet described).
+
+**Not done:** hosting the API on another domain needs CORS; the player's own requests do not read the
+server address setting.
+
+**Database:** `.env` points at the Neon dev branch (host `ep-noisy-moon-…`, database `frames`); the
+production lines are commented out. Previous file: `backups/.env.before-dev-branch`.
+
+**User's decisions:**
+
+- A full user-experience redesign of Frames, not only the home page.
+- Home page: five type cards, small thumbnails; Interactive/DIY, Preview in and Size on the Templates
+  heading row; search and Filters (with a Type choice) on the Your Frames heading row.
+- Commit each finished piece separately with a clear message; push after checks pass.
+- Use the user's new Neon branch from now on, until told otherwise. Not production `neondb`.
+- Vercel Preview deployments must not use production `neondb`; automatic deployments of `shrutha`
+  are off in `vercel.json` until the preview database is confirmed.
+
 ## Where we are (2026-12-04)
 
 **Done 2026-12-04: five small fixes** (page arrows, font box, Esc in Preview, text cursor, tab order).
@@ -539,7 +569,3 @@ Not yet looked at: Design editor, item detail, most dialogs and menus.
 - **2026-12-05:** `neondb` backed up (`backups/neondb-before-restore-2026-12-05.dump`, listed and read back), then our data restored
   into it: row counts, content, media bytes and migration records match local. Vercel API answers from `neondb` (not checked in a
   browser). The Neon `frames` database is kept until the user says to delete it.
-- **2026-12-05:** Vercel web builds reuse their pages when nothing changed: `web/build.sh` fingerprints each app's crate,
-  `frames-core`, `frames-render`, `Cargo.toml`/`Cargo.lock`, `rust-toolchain.toml` and itself; a match copies the pages from
-  `.vercel/cache/pages-<crate>` and skips toolchain and trunk. Editor and player are keyed separately. Tested locally (key
-  stable, cache hit copies, a change misses). Not tried on Vercel (its connector is another account). Not committed.

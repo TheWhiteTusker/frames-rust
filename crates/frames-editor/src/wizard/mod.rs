@@ -16,8 +16,8 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use presets::PRESETS;
 use preview::Preview;
 use serde_json::json;
-use state::{last_brand, remember_brand, steps_for, watch_templates, Step, UploadState, Wizard};
-use steps::{ExtrasStep, MainTypeStep, NameStep, ScreenStep, TemplateStep, TypeStep};
+use state::{last_brand, remember_brand, steps_for, watch_templates, Step, Wizard};
+use steps::{MainTypeStep, NameStep, ScreenStep, TemplateStep, TypeStep};
 
 fn step_title(step: Step) -> &'static str {
     match step {
@@ -26,7 +26,6 @@ fn step_title(step: Step) -> &'static str {
         Step::Brand => "Which brand?",
         Step::MainType => "Which layout?",
         Step::Template => "Pick a template",
-        Step::Extras => "Add extras",
         Step::Name => "Name it and choose how it is used",
     }
 }
@@ -40,6 +39,12 @@ pub fn WizardPage() -> impl IntoView {
         Some("design") => Some(FrameKind::Design),
         _ => None,
     };
+    // With DIY hidden there is only one type, so it is already chosen.
+    let kind = if crate::pickers::SHOW_DIY {
+        kind
+    } else {
+        Some(FrameKind::Interactive)
+    };
     let w = Wizard::new(kind);
     watch_templates(w);
 
@@ -47,6 +52,21 @@ pub fn WizardPage() -> impl IntoView {
     let wanted_brand = query
         .with_untracked(|q| q.get("brand"))
         .and_then(|b| b.parse::<uuid::Uuid>().ok());
+    // The Dashboard hands over a template: its layout and the template itself start chosen.
+    if let Some(id) = query
+        .with_untracked(|q| q.get("template"))
+        .and_then(|t| t.parse::<uuid::Uuid>().ok())
+    {
+        // Set now, so the first list of templates already includes a saved one.
+        w.brand.set(wanted_brand);
+        spawn_local(async move {
+            if let Ok(item) = api::template(id).await {
+                w.show.set(item.show_kind());
+                w.template.set(Some(id));
+                w.main_type.set(crate::templates::main_of(&item));
+            }
+        });
+    }
     if let Some((width, height)) = query
         .with_untracked(|q| q.get("size"))
         .and_then(|s| {
@@ -118,7 +138,7 @@ pub fn WizardPage() -> impl IntoView {
     });
 
     let index = RwSignal::new(0usize);
-    let steps = Memo::new(move |_| steps_for(w.kind.get()));
+    let steps = Memo::new(move |_| steps_for(w.kind.get(), w.blank.get()));
     let current = move || {
         let list = steps.get();
         list[index.get().min(list.len() - 1)]
@@ -142,7 +162,6 @@ pub fn WizardPage() -> impl IntoView {
         Step::Brand => true,
         Step::MainType => w.main_type.get().is_some(),
         Step::Template => w.template.get().is_some(),
-        Step::Extras => true,
         Step::Name => !creating.get(),
     };
     let is_last = move || index.get() + 1 >= steps.get().len();
@@ -169,7 +188,8 @@ pub fn WizardPage() -> impl IntoView {
             "width": width,
             "height": height,
             "interaction": w.interaction.get_untracked(),
-            "template_id": w.template.get_untracked().filter(|_| interactive),
+            "template_id": w.template.get_untracked().filter(|_| interactive && !w.blank.get_untracked()),
+            "blank": interactive && w.blank.get_untracked(),
             "extras": w.extras.get_untracked(),
         });
         creating.set(true);
@@ -199,18 +219,12 @@ pub fn WizardPage() -> impl IntoView {
         }
     };
 
-    let uploading = move || {
-        w.uploads
-            .with(|l| l.iter().any(|u| matches!(u.state, UploadState::Sending)))
-    };
-
     let body = move || match current() {
         Step::Screen => view! { <ScreenStep w /> }.into_any(),
         Step::Type => view! { <TypeStep w /> }.into_any(),
         Step::Brand => view! { <BrandStep w /> }.into_any(),
         Step::MainType => view! { <MainTypeStep w /> }.into_any(),
         Step::Template => view! { <TemplateStep w /> }.into_any(),
-        Step::Extras => view! { <ExtrasStep w /> }.into_any(),
         Step::Name => view! { <NameStep w /> }.into_any(),
     };
 
@@ -246,6 +260,25 @@ pub fn WizardPage() -> impl IntoView {
                 }
             }
         >
+            // Back at the top left, Next at the top right.
+            <div class="fx-wiz-footer">
+                <crate::ui::Button on:click=back>
+                    "Back"
+                </crate::ui::Button>
+                <crate::ui::Button kind=crate::ui::Kind::Primary
+                    attr:disabled=move || !can_next()
+                    on:click=next
+                >
+                    {move || {
+                        if is_last() {
+                            if creating.get() { "Creating…" } else { "Create frame" }
+                        } else {
+                            "Next"
+                        }
+                    }}
+                </crate::ui::Button>
+            </div>
+            {move || create_error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
             <div
                 class="fx-progress"
                 role="progressbar"
@@ -274,26 +307,8 @@ pub fn WizardPage() -> impl IntoView {
                     </h2>
                     <div class="fx-wiz-body">{body}</div>
                 </div>
-                <Preview w />
+                <Preview w opens=Signal::derive(move || current() == Step::Template) />
             </div>
-            {move || create_error.get().map(|e| view! { <p class="fx-error" role="alert">{e}</p> })}
-            <footer class="fx-wiz-footer">
-                <crate::ui::Button on:click=back>
-                    "Back"
-                </crate::ui::Button>
-                <crate::ui::Button kind=crate::ui::Kind::Primary
-                    attr:disabled=move || !can_next() || (is_last() && uploading())
-                    on:click=next
-                >
-                    {move || {
-                        if is_last() {
-                            if creating.get() { "Creating…" } else { "Create frame" }
-                        } else {
-                            "Next"
-                        }
-                    }}
-                </crate::ui::Button>
-            </footer>
         </section>
     }
 }

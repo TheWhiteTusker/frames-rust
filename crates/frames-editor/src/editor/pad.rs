@@ -126,7 +126,7 @@ pub fn PointPad(
             {move || {
                 match image.get().filter(|i| !i.is_nil()) {
                     Some(id) => {
-                        view! { <img class="fx-pad-img" src=format!("/media/{id}") alt="" draggable="false" /> }
+                        view! { <img class="fx-pad-img" src=frames_render::api_url(&format!("/media/{id}")) alt="" draggable="false" /> }
                             .into_any()
                     }
                     None => {

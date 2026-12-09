@@ -1,17 +1,15 @@
-//! The step screens: screen size, type, layout, template, extras and name.
+//! The step screens: screen size, type, layout, template and name.
 
 use super::{
     presets::{shape_name, GROUPS, PRESETS},
-    state::{valid_side, Upload, UploadState, Wizard},
+    state::{valid_side, Wizard},
 };
 use crate::{
-    api,
-    dialogs::Modal,
     icons::Icon,
-    templates::{own_themes, Looks, TemplateGrid, TemplatePlayer},
+    templates::{open_preview_window, own_themes, Looks, TemplateGrid},
 };
 use frames_core::{FrameKind, Interaction, MainType, ShowKind};
-use leptos::{ev, prelude::*, task::spawn_local};
+use leptos::{prelude::*, task::spawn_local};
 
 /// A big selectable card. `selected` shows as pressed.
 #[component]
@@ -33,6 +31,9 @@ pub fn Choice(
 }
 
 // ---------------------------------------------------------------- Screen
+
+/// Marks the "Any screen" choice; it is not one of the presets.
+const ANY_SCREEN: usize = usize::MAX;
 
 #[component]
 pub fn ScreenStep(w: Wizard) -> impl IntoView {
@@ -118,7 +119,34 @@ pub fn ScreenStep(w: Wizard) -> impl IntoView {
         }
     };
 
+    // For someone who does not know the screen yet.
+    let any = view! {
+        <section class="fx-group">
+            <h3 class="fx-group-title">"Not sure?"</h3>
+            <div class="fx-choice-grid">
+                <Choice
+                    selected=move || w.preset.get() == Some(ANY_SCREEN)
+                    on_select=Callback::new(move |()| {
+                        w.preset.set(Some(ANY_SCREEN));
+                        w.size.set((1920, 1080));
+                        w.custom_invalid.set(false);
+                    })
+                >
+                    <span class="fx-shape-box">
+                        <span class="fx-shape" style="aspect-ratio:16/9;width:100%"></span>
+                    </span>
+                    <span class="fx-choice-text">
+                        <strong>"Any screen"</strong>
+                        <span>"Not sure of the screen size"</span>
+                        <small>"Made at 1920 × 1080 and scaled to fit the screen."</small>
+                    </span>
+                </Choice>
+            </div>
+        </section>
+    };
+
     view! {
+        {any}
         {groups}
         <section class="fx-group fx-custom" class:fx-custom-on=move || w.preset.get().is_none()>
             <h3 class="fx-group-title">"Custom size"</h3>
@@ -171,7 +199,11 @@ pub fn TypeStep(w: Wizard) -> impl IntoView {
 pub fn MainTypeStep(w: Wizard) -> impl IntoView {
     let pick = move |main: MainType, show: ShowKind| {
         Callback::new(move |()| {
-            if w.main_type.get_untracked() != Some(main) || w.show.get_untracked() != show {
+            if w.main_type.get_untracked() != Some(main)
+                || w.show.get_untracked() != show
+                || w.blank.get_untracked()
+            {
+                w.blank.set(false);
                 w.show.set(show);
                 w.main_type.set(Some(main));
                 w.template.set(None);
@@ -179,10 +211,25 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
         })
     };
     let chosen = move |main: MainType, show: ShowKind| {
-        move || w.main_type.get() == Some(main) && w.show.get() == show
+        move || !w.blank.get() && w.main_type.get() == Some(main) && w.show.get() == show
     };
+    // "Design it yourself" is not a smart block: it is one empty slide to build on.
+    let diy = Callback::new(move |()| {
+        w.blank.set(true);
+        w.main_type.set(Some(MainType::Timeline));
+        w.show.set(ShowKind::Products);
+        w.template.set(None);
+    });
     view! {
+        <h3 class="fx-group-title">"Smart blocks"</h3>
         <div class="fx-choice-grid fx-choice-big">
+            <Choice selected=chosen(MainType::Showcase, ShowKind::Welcome) on_select=pick(MainType::Showcase, ShowKind::Welcome)>
+                <span class="fx-choice-text">
+                    <strong>"Welcome screens"</strong>
+                    <span>"One screen that greets your guests."</span>
+                    <small>"Up to six names, with their company."</small>
+                </span>
+            </Choice>
             <Choice selected=chosen(MainType::Timeline, ShowKind::Products) on_select=pick(MainType::Timeline, ShowKind::Products)>
                 <span class="fx-choice-text">
                     <strong>"Timeline"</strong>
@@ -211,11 +258,14 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
                     <small>"With a QR code to add their own."</small>
                 </span>
             </Choice>
-            <Choice selected=chosen(MainType::Showcase, ShowKind::Welcome) on_select=pick(MainType::Showcase, ShowKind::Welcome)>
+        </div>
+        <h3 class="fx-group-title">"Start from scratch"</h3>
+        <div class="fx-choice-grid fx-choice-big">
+            <Choice selected=move || w.blank.get() on_select=diy>
                 <span class="fx-choice-text">
-                    <strong>"Welcome screens"</strong>
-                    <span>"One screen that greets your guests."</span>
-                    <small>"Up to six names, with their company."</small>
+                    <strong>"Design it yourself"</strong>
+                    <span>"One empty slide."</span>
+                    <small>"Add text, pictures and shapes, and link slides together."</small>
                 </span>
             </Choice>
         </div>
@@ -226,48 +276,6 @@ pub fn MainTypeStep(w: Wizard) -> impl IntoView {
 
 #[component]
 pub fn TemplateStep(w: Wizard) -> impl IntoView {
-    // The template being looked at larger.
-    let large = RwSignal::new(None::<crate::api::TemplateItem>);
-    let popup = move || {
-        large.get().map(|t| {
-            let id = t.id;
-            let name = t.name.clone();
-            let theme = RwSignal::new(Looks::default());
-            let item = t.clone();
-            spawn_local(async move {
-                let themes = own_themes(std::slice::from_ref(&item)).await;
-                theme.try_set(Looks {
-                    preview_in: None,
-                    themes,
-                });
-            });
-            let close = Callback::new(move |()| large.set(None));
-            view! {
-                <Modal title=name on_close=close>
-                    <button type="button" class="fx-icon-btn fx-modal-x" aria-label="Close" title="Close (Esc)"
-                        on:click=move |_| close.run(())>
-                        "×"
-                    </button>
-                    <div class="fx-tpl-preview">
-                        {move || {
-                            let t = t.clone();
-                            let look = theme.with(|l| l.of(&t));
-                            view! { <TemplatePlayer item=t theme=look size=w.size.get() /> }
-                        }}
-                    </div>
-                    <div class="fx-actions">
-                        <crate::ui::Button kind=crate::ui::Kind::Primary
-                            on:click=move |_| {
-                                w.template.set(Some(id));
-                                close.run(());
-                            }>
-                            "Use this template"
-                        </crate::ui::Button>
-                    </div>
-                </Modal>
-            }
-        })
-    };
     let grid = move || match w.templates.get() {
         None => view! { <p class="fx-hint" role="status">"Loading templates…"</p> }.into_any(),
         Some(Err(e)) => view! { <p class="fx-error" role="alert">{e}</p> }.into_any(),
@@ -301,7 +309,9 @@ pub fn TemplateStep(w: Wizard) -> impl IntoView {
                     brands=w.brands
                     selected=w.template
                     on_select=Callback::new(move |id| w.template.set(Some(id)))
-                    on_preview=Callback::new(move |t| large.set(Some(t)))
+                    on_preview=Callback::new(move |t| {
+                        open_preview_window(&t, untrack(|| w.theme()), w.brand.get_untracked(), w.size.get_untracked())
+                    })
                 />
             }
             .into_any()
@@ -310,99 +320,6 @@ pub fn TemplateStep(w: Wizard) -> impl IntoView {
     view! {
         <p class="fx-hint">"You can add or change templates and attachments later in the editor."</p>
         {grid}
-        {popup}
-    }
-}
-
-// ---------------------------------------------------------------- Extras
-
-fn upload_files(w: Wizard, e: ev::Event) {
-    let input = event_target::<leptos::web_sys::HtmlInputElement>(&e);
-    let Some(files) = input.files() else { return };
-    for i in 0..files.length() {
-        let Some(file) = files.get(i) else { continue };
-        let key = w.next_upload.get_untracked();
-        w.next_upload.set(key + 1);
-        w.uploads.update(|list| {
-            list.push(Upload {
-                key,
-                name: file.name(),
-                state: UploadState::Sending,
-            });
-        });
-        spawn_local(async move {
-            let state = match api::upload(&file).await {
-                Ok(m) => UploadState::Done(m.id, m.mime),
-                Err(e) => UploadState::Failed(e),
-            };
-            w.uploads.update(|list| {
-                if let Some(u) = list.iter_mut().find(|u| u.key == key) {
-                    u.state = state;
-                }
-            });
-        });
-    }
-    // Let the same file be chosen again later.
-    input.set_value("");
-}
-
-#[component]
-pub fn ExtrasStep(w: Wizard) -> impl IntoView {
-    let toggle = Callback::new(move |()| w.extras.update(|x| x.video = !x.video));
-    let uploads = move || {
-        w.uploads
-            .get()
-            .into_iter()
-            .map(|u| {
-                let (status, class) = match &u.state {
-                    UploadState::Sending => ("Uploading…".to_string(), "fx-hint"),
-                    UploadState::Done(..) => ("In the media library".to_string(), "fx-ok"),
-                    UploadState::Failed(e) => (e.clone(), "fx-error"),
-                };
-                let thumb = match &u.state {
-                    UploadState::Done(id, mime) if mime.starts_with("image/") => Some(
-                        view! { <img class="fx-upload-thumb" src=format!("/media/{id}") alt="" /> },
-                    ),
-                    _ => None,
-                };
-                view! {
-                    <li class="fx-upload-row">
-                        {thumb} <span class="fx-upload-name">{u.name}</span>
-                        <span class=class>{status}</span>
-                    </li>
-                }
-            })
-            .collect_view()
-    };
-
-    view! {
-        <div class="fx-choice-grid">
-            <Choice selected=move || w.extras.get().video on_select=toggle>
-                <span class="fx-choice-text">
-                    <strong>"Video"</strong>
-                    <span>"Chapters with optional voice-over and captions."</span>
-                </span>
-            </Choice>
-        </div>
-        <p class="fx-hint">
-            "This only decides which buttons each section shows in the editor. You can switch these on or off later."
-        </p>
-        <section class="fx-group">
-            <h3 class="fx-group-title">"Add images and videos now (optional)"</h3>
-            <p class="fx-hint">"They go to your media library, ready to place."</p>
-            <label class="fx-btn fx-upload-btn">
-                <Icon name="plus" />
-                "Choose files"
-                <input
-                    class="fx-visually-hidden"
-                    type="file"
-                    multiple=true
-                    accept="image/*,video/*"
-                    on:change=move |e| upload_files(w, e)
-                />
-            </label>
-            <ul class="fx-uploads">{uploads}</ul>
-        </section>
     }
 }
 
@@ -470,7 +387,7 @@ pub fn NameStep(w: Wizard) -> impl IntoView {
         if w.kind.get() == Some(FrameKind::Interactive) {
             rows.push((
                 "Layout",
-                match w.main_type.get() {
+                match w.main_type.get().filter(|_| !w.blank.get()) {
                     Some(MainType::Timeline) => "Timeline",
                     Some(MainType::Showcase) => match w.show.get() {
                         ShowKind::Products => "Product showcase",
@@ -478,6 +395,7 @@ pub fn NameStep(w: Wizard) -> impl IntoView {
                         ShowKind::Feedback => "Feedback",
                         ShowKind::Welcome => "Welcome screen",
                     },
+                    None if w.blank.get() => "Design it yourself",
                     None => "—",
                 }
                 .to_string(),

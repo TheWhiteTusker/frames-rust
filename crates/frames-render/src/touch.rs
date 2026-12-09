@@ -18,14 +18,26 @@ pub(crate) const LEFT_ALONE: Duration = Duration::from_secs(30);
 
 /// Where an element's contents are on the window: left, top, width, height. A section's picture
 /// is shown whole inside its space, so it is the picture itself that counts, not the space.
-fn shown_box(el: &web_sys::Element) -> [f64; 4] {
+pub fn shown_box(el: &web_sys::Element) -> [f64; 4] {
     let rect = |e: &web_sys::Element| {
         let r = e.get_bounding_client_rect();
         [r.x(), r.y(), r.width(), r.height()]
     };
-    let picture = el
+    let pic = el
         .get_attribute("data-pin")
-        .is_some_and(|p| p.starts_with("pic:"))
+        .is_some_and(|p| p.starts_with("pic:"));
+    // A map is drawn whole too, in the shape its drawing says.
+    if let Some(map) = pic
+        .then(|| el.query_selector("svg.map-picture").ok().flatten())
+        .flatten()
+    {
+        let shape = map.get_attribute("viewBox").and_then(|v| {
+            let mut n = v.split_whitespace().skip(2).map(str::parse::<f64>);
+            Some(n.next()?.ok()? / n.next()?.ok()?.max(1.0))
+        });
+        return shape.map_or_else(|| rect(&map), |ratio| contained(rect(&map), ratio));
+    }
+    let picture = pic
         .then(|| el.query_selector("img, video").ok().flatten())
         .flatten();
     let Some(picture) = picture else {
@@ -40,7 +52,12 @@ fn shown_box(el: &web_sys::Element) -> [f64; 4] {
                 .map(|v| (v.video_width(), v.video_height()))
         });
     match natural {
-        Some((w, h)) if w > 0 && h > 0 => contained(rect(&picture), f64::from(w) / f64::from(h)),
+        Some((w, h)) if w > 0 && h > 0 => {
+            // Turned a quarter, it is as wide as it was tall.
+            let sideways = picture.closest(".turned-side").ok().flatten().is_some();
+            let (w, h) = if sideways { (h, w) } else { (w, h) };
+            contained(rect(&picture), f64::from(w) / f64::from(h))
+        }
         _ => rect(&picture),
     }
 }

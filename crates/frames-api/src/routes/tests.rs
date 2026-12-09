@@ -1311,6 +1311,9 @@ async fn media_used_only_by_deleted_frames_can_be_deleted(pool: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, list) = call(&app, Method::GET, "/api/media", None).await;
     assert_eq!(flag(list), json!(true));
+    // Asked without usage, the files are listed and use is not worked out.
+    let (_, list) = call(&app, Method::GET, "/api/media?usage=false", None).await;
+    assert_eq!(flag(list), json!(false));
     let (status, body) = call(&app, Method::DELETE, &url, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(crate::media_refs::missing(&pool).await.unwrap(), vec![]);

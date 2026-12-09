@@ -141,6 +141,13 @@ pub fn restore(url: &str, content: &mut serde_json::Value, name: &mut String) {
     }
 }
 
+/// A panel about the whole frame, opened from the header's menu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sheet {
+    Brand,
+    Settings,
+}
+
 #[derive(Clone, Copy)]
 pub struct Editor {
     pub id: Uuid,
@@ -148,6 +155,14 @@ pub struct Editor {
     pub sel: RwSignal<Sel>,
     /// The selected free-hand item of the screen being shown.
     pub layer: RwSignal<Option<Uuid>>,
+    /// The card picture of the selected showcase section is what is selected.
+    pub cover_picked: RwSignal<bool>,
+    /// The feedback wall's QR code is what is selected.
+    pub qr_picked: RwSignal<bool>,
+    /// "Brand…" or "Settings…" was chosen: the right panel shows it.
+    pub sheet: RwSignal<Option<Sheet>>,
+    /// The right panel was closed; the next selection may open it again.
+    pub shut: RwSignal<bool>,
     /// The tree row the pointer is over; the preview outlines that part.
     pub hover: RwSignal<Option<Sel>>,
     /// The item being dragged in the tree.
@@ -172,6 +187,10 @@ impl Editor {
             frame: RwSignal::new(frame),
             sel: RwSignal::new(Sel::Main),
             layer: RwSignal::new(None),
+            cover_picked: RwSignal::new(false),
+            qr_picked: RwSignal::new(false),
+            sheet: RwSignal::new(None),
+            shut: RwSignal::new(false),
             hover: RwSignal::new(None),
             dragging: RwSignal::new(None),
             save: RwSignal::new(Save::Saved),
@@ -269,6 +288,10 @@ impl Editor {
     /// Select a part, or the whole main view if it no longer exists.
     pub fn select(&self, sel: Sel) {
         self.layer.set(None);
+        self.cover_picked.set(false);
+        self.qr_picked.set(false);
+        self.sheet.set(None);
+        self.shut.set(false);
         self.sel.set(sel);
     }
 

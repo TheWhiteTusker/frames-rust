@@ -87,7 +87,7 @@ fn marker_face(item: &Item, shape: Shape, m: &Rect) -> AnyView {
             <EditText
                 path=NodePath::ItemField(id, Field::Year)
                 value=item.tag.clone()
-                placeholder="Year"
+                placeholder="Add a label"
                 class="tlx-year"
             />
         }
@@ -246,7 +246,7 @@ pub fn StyledTimeline(
                     <EditText
                         path=NodePath::ItemField(id, Field::Year)
                         value=item.tag.clone()
-                        placeholder="Year"
+                        placeholder="Add a label"
                         class="tlx-yearline"
                     />
                 }
@@ -272,7 +272,7 @@ pub fn StyledTimeline(
                 (tab_card && !(text_only && !plan.vertical)).then(|| match (cover, edit) {
                     (Some(id), _) => view! {
                         <div class="tlx-pic" style=pic_style.clone()>
-                            <Turned id rotate=item.cover_turn() class="tlx-img" />
+                            <Turned id rotate=item.cover_turn() class="tlx-img" corner=item.cover_corner() opacity=item.cover_opacity() />
                         </div>
                     }
                     .into_any(),

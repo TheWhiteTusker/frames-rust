@@ -10,8 +10,8 @@ use crate::{
     touch::{pin_at, spot, TouchMark, TouchPopup},
 };
 use frames_core::{
-    number_among, touches, Align, ContentScale, LayerItem, LayerKind, LayerShape, TextSize,
-    TextStyle, Theme, TouchPin,
+    number_among, touches, Align, ContentScale, FontRole, LayerItem, LayerKind, LayerShape,
+    TextSize, TextStyle, Theme, TouchPin,
 };
 use leptos::{html, prelude::*, wasm_bindgen::JsCast, web_sys};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -23,6 +23,8 @@ pub(crate) struct FrameLook {
     pub theme: Arc<Theme>,
     pub scale: ContentScale,
     pub styles: Arc<BTreeMap<String, TextStyle>>,
+    /// Words of a card styled inside, by `{card}.{field}`.
+    pub runs: Arc<BTreeMap<String, Vec<frames_core::Paragraph>>>,
 }
 
 impl FrameLook {
@@ -36,15 +38,27 @@ impl FrameLook {
             theme: Arc::new(theme.clone()),
             scale: ContentScale::of(width, height),
             styles: Arc::new(styles),
+            runs: Arc::default(),
         }
+    }
+
+    pub fn with_runs(mut self, runs: BTreeMap<String, Vec<frames_core::Paragraph>>) -> Self {
+        self.runs = Arc::new(runs);
+        self
     }
 }
 
 /// The CSS that gives text the size, weight and slant it was given.
 pub(crate) fn text_css(style: TextStyle) -> String {
     let mut css = String::new();
-    if style.size != TextSize::M {
+    if let Some(px) = style.px {
+        // In the frame's own pixels, the same on every frame.
+        css.push_str(&format!("font-size:{px}px;"));
+    } else if style.size != TextSize::M {
         css.push_str(&format!("font-size:{}em;", style.size.factor()));
+    }
+    if style.underline {
+        css.push_str("text-decoration:underline;");
     }
     if let Some(bold) = style.bold {
         css.push_str(if bold {
@@ -56,7 +70,31 @@ pub(crate) fn text_css(style: TextStyle) -> String {
     if style.italic {
         css.push_str("font-style:italic;");
     }
+    css.push_str(font_css(style.font));
+    if let Some(em) = style.spacing.em() {
+        css.push_str(&format!("letter-spacing:{em}em;"));
+    }
+    if let Some(align) = style.align {
+        css.push_str(&format!("display:block;text-align:{};", align_css(align)));
+    }
     css
+}
+
+fn font_css(font: FontRole) -> &'static str {
+    match font {
+        FontRole::Auto => "",
+        FontRole::Heading => "font-family:var(--font-heading);",
+        FontRole::Body => "font-family:var(--font-body);",
+    }
+}
+
+fn align_css(align: Align) -> &'static str {
+    match align {
+        Align::Left => "left",
+        Align::Center => "center",
+        Align::Right => "right",
+        Align::Justify => "justify",
+    }
 }
 
 /// The size, face, weight and slant of free-hand text in a style.
@@ -67,10 +105,29 @@ pub(crate) fn layer_css(style: TextStyle, scale: &ContentScale) -> String {
         TextSize::L => (scale.heading, "var(--font-heading)"),
     };
     let bold = style.bold.unwrap_or(style.size == TextSize::L);
+    let spacing = style
+        .spacing
+        .em()
+        .map_or_else(String::new, |em| format!("letter-spacing:{em}em;"));
+    let size = style.px.map_or(size, f64::from);
+    let under = if style.underline {
+        "text-decoration:underline;"
+    } else {
+        ""
+    };
     format!(
-        "font-size:{size:.1}px;font-family:{family};font-weight:{};font-style:{};",
+        "font-size:{size:.1}px;font-family:{family};font-weight:{};font-style:{};{}{spacing}{under}",
         if bold { 700 } else { 400 },
         if style.italic { "italic" } else { "normal" },
+        font_css(style.font),
+    )
+}
+
+/// The colour behind a free-hand item, for choosing one that can be read on it.
+pub fn layer_behind(items: &[LayerItem], id: Uuid, theme: &Theme) -> String {
+    items.iter().position(|i| i.id == id).map_or_else(
+        || theme.background.clone(),
+        |at| behind(items, at, theme, &theme.background),
     )
 }
 
@@ -173,11 +230,7 @@ fn content(
             align,
             ink,
         } => {
-            let align = match align {
-                Align::Left => "left",
-                Align::Center => "center",
-                Align::Right => "right",
-            };
+            let align = align_css(*align);
             let css = format!(
                 "{}text-align:{align};color:{}",
                 layer_css(*style, &look.scale),
@@ -213,7 +266,11 @@ fn content(
                 .into_any(),
         },
         LayerKind::Shape { shape, ink } => {
-            let fill = css_safe(theme.ink(*ink).unwrap_or(&theme.accent));
+            let fill = if item.no_fill {
+                "transparent".to_string()
+            } else {
+                css_safe(theme.ink(*ink).unwrap_or(&theme.accent))
+            };
             let unit = look.scale.unit;
             let border = match item.border {
                 0 => String::new(),
@@ -237,18 +294,42 @@ fn content(
                 }
                 .into_any(),
                 LayerShape::Line => {
-                    let thick = 6.0 * look.scale.unit;
+                    let thick = [6.0, 3.0, 12.0][usize::from(item.weight.min(2))] * look.scale.unit;
                     // Taller than wide on the screen: an upright line.
                     let upright = f64::from(item.h) * f64::from(height)
                         > f64::from(item.w) * f64::from(width);
-                    let size = if upright {
-                        format!("width:{thick:.1}px;height:100%")
+                    let along = if upright { "180deg" } else { "90deg" };
+                    let paint = if item.dashed {
+                        format!(
+                            "repeating-linear-gradient({along},{fill} 0 {:.1}px,transparent {:.1}px {:.1}px)",
+                            thick * 3.0, thick * 3.0, thick * 5.0,
+                        )
                     } else {
-                        format!("width:100%;height:{thick:.1}px")
+                        fill.clone()
+                    };
+                    let size = if upright {
+                        format!("width:{thick:.1}px")
+                    } else {
+                        format!("height:{thick:.1}px")
+                    };
+                    let head = |start: bool| {
+                        let points = match (upright, start) {
+                            (false, true) => "0 50%,100% 0,100% 100%",
+                            (false, false) => "100% 50%,0 0,0 100%",
+                            (true, true) => "50% 0,100% 100%,0 100%",
+                            (true, false) => "50% 100%,0 0,100% 0",
+                        };
+                        let side = thick * 4.0;
+                        let wanted = item.arrows & if start { 1 } else { 2 } != 0;
+                        wanted.then(|| view! {
+                            <span style=format!("flex:0 0 {side:.1}px;width:{side:.1}px;height:{side:.1}px;background:{fill};clip-path:polygon({points})")></span>
+                        })
                     };
                     view! {
-                        <div class="ly-line">
-                            <div style=format!("{size};background:{fill};border-radius:{thick:.1}px")></div>
+                        <div class="ly-line" class:ly-upright=upright>
+                            {head(true)}
+                            <div style=format!("flex:1;align-self:center;{size};background:{paint};border-radius:{thick:.1}px")></div>
+                            {head(false)}
                         </div>
                     }
                     .into_any()
@@ -256,6 +337,22 @@ fn content(
             }
         }
     }
+}
+
+/// The video a touchpoint sits on, if it is playing.
+fn playing_under(e: &web_sys::MouseEvent, pin: Option<&str>) -> Option<web_sys::HtmlMediaElement> {
+    let stage = e
+        .current_target()?
+        .dyn_into::<web_sys::Element>()
+        .ok()?
+        .closest(".stage")
+        .ok()??;
+    stage
+        .query_selector(&format!("[data-pin=\"{}\"] video", pin?))
+        .ok()??
+        .dyn_into::<web_sys::HtmlMediaElement>()
+        .ok()
+        .filter(|v| !v.paused() && !v.ended())
 }
 
 /// A drag in progress.
@@ -292,6 +389,15 @@ pub(crate) fn Layer(
     let guides = RwSignal::new((None::<f32>, None::<f32>));
     // The touchpoint whose popup is open: one at a time.
     let open = RwSignal::new(None::<Uuid>);
+    // The video a popup paused, to go on when it closes.
+    let waiting = StoredValue::new(None::<send_wrapper::SendWrapper<web_sys::HtmlMediaElement>>);
+    Effect::new(move |_| {
+        if open.get().is_none() {
+            if let Some(video) = waiting.try_update_value(Option::take).flatten() {
+                let _ = video.play();
+            }
+        }
+    });
     // Where pinned touchpoints are now; `None` while their element is not on the screen.
     let spots = RwSignal::new(BTreeMap::<Uuid, Option<(f32, f32, f32)>>::new());
     let pinned: Vec<(Uuid, TouchPin)> = items
@@ -339,6 +445,14 @@ pub(crate) fn Layer(
         }
     }
 
+    // Locked items can be picked, but not dragged or resized.
+    let locked = StoredValue::new(
+        items
+            .iter()
+            .filter(|i| i.locked)
+            .map(|i| i.id)
+            .collect::<Vec<_>>(),
+    );
     let begin =
         move |e: &web_sys::PointerEvent, id: Uuid, at: Box4, corner: Option<(bool, bool)>| {
             let Some(ctx) = edit else { return };
@@ -373,6 +487,9 @@ pub(crate) fn Layer(
         let Some(mut d) = drag.get_untracked() else {
             return;
         };
+        if locked.with_value(|l| l.contains(&d.id)) {
+            return;
+        }
         let (px, py) = (e.client_x() - d.from.0, e.client_y() - d.from.1);
         if !d.moved && px.abs() < 4 && py.abs() < 4 {
             return;
@@ -453,6 +570,7 @@ pub(crate) fn Layer(
                     } else {
                         t.label.clone()
                     };
+                    let pinned = t.pin.as_ref().map(|p| p.to.clone()).filter(|p| p.starts_with("pic:"));
                     let mark = view! {
                         <TouchMark touch=t number theme=look.theme.as_ref().clone() unit=look.scale.unit />
                     };
@@ -460,7 +578,14 @@ pub(crate) fn Layer(
                         Some(_) => mark.into_any(),
                         None => view! {
                             <button type="button" class="tp-btn" aria-label=name
-                                on:click=move |e| { e.stop_propagation(); open.set(Some(id)) }>
+                                on:click=move |e| {
+                                    e.stop_propagation();
+                                    if let Some(video) = playing_under(&e, pinned.as_deref()) {
+                                        let _ = video.pause();
+                                        waiting.set_value(Some(send_wrapper::SendWrapper::new(video)));
+                                    }
+                                    open.set(Some(id));
+                                }>
                                 {mark}
                             </button>
                         }
@@ -502,7 +627,7 @@ pub(crate) fn Layer(
                     .unwrap_or(at)
             };
             let selected = move || edit.is_some_and(|c| c.layer.get() == Some(id));
-            let handles = edit.filter(|_| !is_touch).map(|_| {
+            let handles = edit.filter(|_| !is_touch && !item.locked).map(|_| {
                 move || {
                     selected().then(|| {
                         [
@@ -524,40 +649,12 @@ pub(crate) fn Layer(
                     })
                 }
             });
-            // The small bar beside the selected item.
-            let tools = edit.map(|ctx| {
-                move || {
-                    (selected() && ctx.editing.get() != Some(NodePath::Layer(id))).then(|| {
-                        view! {
-                            <div
-                                class="tl2-toolbar ly-bar"
-                                class:ly-below=move || { now()[1] < 14.0 }
-                                role="toolbar"
-                                aria-label="Item"
-                                on:pointerdown=|e| e.stop_propagation()
-                                on:click=|e| e.stop_propagation()
-                            >
-                                <button type="button" title="Duplicate (Ctrl+D)" aria-label="Duplicate"
-                                    on:click=move |_| ctx.on_duplicate.run(NodePath::Layer(id))>
-                                    "⧉"
-                                </button>
-                                <button type="button" title="Delete (Del)" aria-label="Delete"
-                                    on:click=move |_| ctx.on_delete.run(NodePath::Layer(id))>
-                                    "🗑"
-                                </button>
-                                <button type="button" title="More" aria-label="More" aria-haspopup="menu"
-                                    on:click=move |e| ctx.on_layer_menu.run((id, e.client_x().into(), e.client_y().into()))>
-                                    "⋯"
-                                </button>
-                            </div>
-                        }
-                    })
-                }
-            });
             view! {
                 <div
                     class="ly-item"
                     class:ly-touch=is_touch
+                    // So the editor can draw its own over it.
+                    data-touch=is_touch.then(|| id.to_string())
                     data-pin=(!is_touch).then(|| format!("layer:{id}"))
                     class:ly-editable=edit.is_some()
                     class:ly-selected=selected
@@ -573,7 +670,6 @@ pub(crate) fn Layer(
                 >
                     {inner}
                     {handles}
-                    {tools}
                 </div>
             }
         })
@@ -628,6 +724,7 @@ pub const CSS: &str = r#"
   border:3px dashed var(--muted);color:inherit;font-size:var(--fs-text)}
 .ly-shape{width:100%;height:100%}
 .ly-line{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.ly-upright{flex-direction:column}
 .ly-handle{position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;border:4px solid var(--accent);z-index:2}
 .ly-nw{left:-12px;top:-12px;cursor:nwse-resize}
 .ly-ne{right:-12px;top:-12px;cursor:nesw-resize}
@@ -640,8 +737,6 @@ pub const CSS: &str = r#"
 .ly:has(.ly-touch){z-index:300}
 .ly-touch{pointer-events:auto;border-radius:50%}
 .stage .tp-btn{display:flex;padding:0;border:0;background:none;min-width:0;min-height:0;cursor:pointer;border-radius:50%}
-.ly-bar.tl2-toolbar{top:auto;bottom:calc(100% + 18px);width:max-content}
-.ly-bar.tl2-toolbar.ly-below{bottom:auto;top:calc(100% + 18px)}
 .ly-guide{position:absolute;background:var(--accent);pointer-events:none}
 .ly-guide-x{top:0;bottom:0;width:3px;margin-left:-1.5px}
 .ly-guide-y{left:0;right:0;height:3px;margin-top:-1.5px}
@@ -701,6 +796,7 @@ mod tests {
             size: TextSize::L,
             bold: Some(false),
             italic: true,
+            ..TextStyle::default()
         };
         assert_eq!(
             text_css(style),

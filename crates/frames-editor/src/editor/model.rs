@@ -1,10 +1,10 @@
 //! Changes to a frame's content that the editor makes: finding items, adding, removing, moving.
 
 use frames_core::{
-    number_steps, step_number, Attachment, Chapter, Detail, Filter, InteractiveFrame, LayerItem,
+    join_body, split_body, Attachment, Chapter, Detail, Filter, InteractiveFrame, LayerItem,
     LayerKind, MainView, Marker, Pin, Point, ShowcaseItem, TextStyle, TimelineEvent, Touchpoint,
 };
-use frames_render::{Field, NodePath};
+use frames_render::{Field, NodePath, ScreenText};
 use uuid::Uuid;
 
 // ---- Typing on the canvas ----
@@ -31,18 +31,14 @@ pub fn typed(
         NodePath::Subtitle => f.subtitle = text.to_string(),
         // Without a heading of its own the frame shows its name there, which is not content.
         NodePath::Heading if !before.heading.is_empty() => f.heading = text.to_string(),
-        NodePath::ItemField(id, Field::Year) => set_year_text(&mut f, id, text),
+        NodePath::ItemField(id, Field::Year) => set_label_text(&mut f, id, text),
         NodePath::ItemField(id, Field::Text) => set_text(&mut f, id, text),
         NodePath::ItemField(id, field) => {
             if let Some(d) = detail_mut(&mut f, id) {
-                match field {
-                    Field::Title => d.title = text.to_string(),
-                    Field::Subtitle => d.subtitle = text.to_string(),
-                    Field::Body => d.body = text.to_string(),
-                    Field::Year | Field::Text => {}
-                }
+                set_field(d, field, text);
             }
         }
+        NodePath::Screen(which) => set_screen_text(&mut f, which, text),
         _ => {}
     }
     if let Some(key) = path.style_key() {
@@ -51,6 +47,82 @@ pub fn typed(
         }
     }
     f
+}
+
+/// One of a section's own texts.
+fn set_field(d: &mut Detail, field: Field, text: &str) {
+    let value = text.to_string();
+    match field {
+        Field::Title => d.title = value,
+        Field::Subtitle => d.subtitle = value,
+        Field::Body => d.body = value,
+        Field::Points => d.body = join_body(text, &split_body(&d.body).1),
+        Field::More => d.body = join_body(&split_body(&d.body).0, text),
+        Field::Client => d.case.client = value,
+        Field::Location => d.case.location = value,
+        Field::Challenge => d.case.challenge = value,
+        Field::Approach => d.case.approach = value,
+        Field::Solution => d.case.solution = value,
+        Field::ResultValue(i) | Field::ResultLabel(i) => {
+            let at = usize::from(i);
+            // A result is made when something is first typed in its place.
+            if d.case.results.len() <= at {
+                if value.is_empty() {
+                    return;
+                }
+                d.case.results.resize_with(at + 1, Default::default);
+            }
+            let result = &mut d.case.results[at];
+            if matches!(field, Field::ResultValue(_)) {
+                result.value = value;
+            } else {
+                result.label = value;
+            }
+        }
+        Field::Quote => d.case.quote = value,
+        Field::QuoteBy => d.case.quote_by = value,
+        Field::Words => d.said.words = value,
+        Field::Designation => d.said.designation = value,
+        Field::Company => d.said.company = value,
+        // Kept elsewhere than the section's details.
+        Field::Year | Field::Text => {}
+    }
+}
+
+/// One of the screen's own texts.
+fn set_screen_text(f: &mut InteractiveFrame, which: ScreenText, text: &str) {
+    let value = text.to_string();
+    let brand = f.theme.brand_name.clone();
+    match which {
+        ScreenText::QrTitle => f.wall.qr_title = value,
+        ScreenText::QrLine => f.wall.qr_line = value,
+        // The design's own words stay the design's until others are typed.
+        ScreenText::Headline => {
+            if f.welcome.headline.is_some() || value != f.welcome.headline_for(&brand) {
+                f.welcome.headline = Some(value);
+            }
+        }
+        ScreenText::Line => {
+            if f.welcome.line.is_some() || value != f.welcome.line_shown() {
+                f.welcome.line = Some(value);
+            }
+        }
+        ScreenText::SlideHeadline(i) => {
+            if let Some(s) = f.idle.slides.get_mut(usize::from(i)) {
+                s.headline = value;
+            }
+        }
+        ScreenText::SlideCaption(i) => {
+            if let Some(s) = f.idle.slides.get_mut(usize::from(i)) {
+                s.caption = value;
+            }
+        }
+        ScreenText::Prompt => {
+            if !f.idle.prompt.is_empty() || value != "Touch to explore" {
+                f.idle.prompt = value;
+            }
+        }
+    }
 }
 
 /// Whether two versions of the content are the same.
@@ -80,11 +152,7 @@ pub fn items(f: &InteractiveFrame) -> Vec<(Uuid, String)> {
         MainView::Timeline { events, .. } => events
             .iter()
             .map(|e| {
-                let when = if e.date_label.is_empty() {
-                    e.year.to_string()
-                } else {
-                    e.date_label.clone()
-                };
+                let when = e.label();
                 (e.id, format!("{when} · {}", title(&e.detail)))
             })
             .collect(),
@@ -125,49 +193,11 @@ pub fn filters_mut(f: &mut InteractiveFrame) -> &mut Vec<Filter> {
     }
 }
 
-fn is_stepped(f: &InteractiveFrame) -> bool {
-    let MainView::Timeline { events, .. } = &f.main else {
-        return false;
-    };
-    // Steps carry a number; their years are only 1, 2, 3, which no date would be.
-    events.iter().any(|e| step_number(&e.date_label).is_some())
-        || (!events.is_empty() && events.iter().all(|e| e.year.abs() < 100))
-}
-
-/// On a timeline of steps, number them in order. Labels of the author's own are left as they are.
-fn renumber(f: &mut InteractiveFrame, stepped: bool) {
-    if let MainView::Timeline { events, .. } = &mut f.main {
-        if stepped {
-            number_steps(events);
-        }
-    }
-}
-
-/// Whether an item's label is the author's own, and whether the others are numbered steps.
-pub fn label_state(f: &InteractiveFrame, id: Uuid) -> (bool, bool) {
-    let custom = matches!(&f.main, MainView::Timeline { events, .. }
-        if events.iter().any(|e| e.id == id && e.has_custom_label()));
-    (custom, is_stepped(f))
-}
-
-/// Give an item back its automatic label: its step number, or its year.
-pub fn use_automatic_label(f: &mut InteractiveFrame, id: Uuid) {
-    let stepped = is_stepped(f);
-    if let MainView::Timeline { events, .. } = &mut f.main {
-        if let Some(e) = events.iter_mut().find(|e| e.id == id) {
-            e.custom_label = false;
-            e.date_label.clear();
-        }
-    }
-    renumber(f, stepped);
-}
-
 pub fn add_item(f: &mut InteractiveFrame) -> Uuid {
     if guests_full(f) {
         return Uuid::nil();
     }
     let id = Uuid::new_v4();
-    let stepped = is_stepped(f);
     match &mut f.main {
         MainView::Timeline { events, .. } => {
             let year = events.iter().map(|e| e.year).max().map_or(2000, |y| y + 1);
@@ -175,7 +205,7 @@ pub fn add_item(f: &mut InteractiveFrame) -> Uuid {
                 id,
                 year,
                 date_label: String::new(),
-                custom_label: false,
+                custom_label: true,
                 filter: None,
                 marker: Marker::default(),
                 text: String::new(),
@@ -195,7 +225,6 @@ pub fn add_item(f: &mut InteractiveFrame) -> Uuid {
         }),
     }
     f.assign_colours();
-    renumber(f, stepped);
     id
 }
 
@@ -205,7 +234,6 @@ pub fn insert_item(f: &mut InteractiveFrame, index: usize) -> Uuid {
         return Uuid::nil();
     }
     let id = Uuid::new_v4();
-    let stepped = is_stepped(f);
     match &mut f.main {
         MainView::Timeline { events, .. } => {
             let at = index.min(events.len());
@@ -223,7 +251,7 @@ pub fn insert_item(f: &mut InteractiveFrame, index: usize) -> Uuid {
                     id,
                     year,
                     date_label: String::new(),
-                    custom_label: false,
+                    custom_label: true,
                     filter: None,
                     marker: Marker::default(),
                     text: String::new(),
@@ -250,7 +278,6 @@ pub fn insert_item(f: &mut InteractiveFrame, index: usize) -> Uuid {
         }
     }
     f.assign_colours();
-    renumber(f, stepped);
     id
 }
 
@@ -260,7 +287,6 @@ pub fn duplicate_item(f: &mut InteractiveFrame, id: Uuid) -> Option<Uuid> {
         return None;
     }
     let new_id = Uuid::new_v4();
-    let stepped = is_stepped(f);
     match &mut f.main {
         MainView::Timeline { events, .. } => {
             let at = events.iter().position(|e| e.id == id)?;
@@ -289,45 +315,20 @@ pub fn duplicate_item(f: &mut InteractiveFrame, id: Uuid) -> Option<Uuid> {
         .collect();
     f.text_styles.extend(styles);
     f.assign_colours();
-    renumber(f, stepped);
     Some(new_id)
 }
 
-/// What was typed as an item's label. On a timeline of years a whole number is the year; anything
-/// else is a label of the author's own. Emptying it goes back to automatic.
-pub fn set_year_text(f: &mut InteractiveFrame, id: Uuid, text: &str) {
-    let stepped = is_stepped(f);
-    let text = text.trim();
+/// What was typed as an item's label. It may be nothing.
+pub fn set_label_text(f: &mut InteractiveFrame, id: Uuid, text: &str) {
     if let MainView::Timeline { events, .. } = &mut f.main {
-        let Some(e) = events.iter_mut().find(|e| e.id == id) else {
-            return;
-        };
-        let shown = if e.date_label.is_empty() {
-            e.year.to_string()
-        } else {
-            e.date_label.clone()
-        };
-        // Leaving the box as it was must not turn an automatic label into a custom one.
-        if text == shown {
-            return;
-        }
-        match text.parse::<i32>() {
-            _ if text.is_empty() => {
-                e.date_label.clear();
-                e.custom_label = false;
-            }
-            Ok(year) if !stepped => {
-                e.year = year;
-                e.date_label.clear();
-                e.custom_label = false;
-            }
-            _ => {
-                e.date_label = text.to_string();
+        if let Some(e) = events.iter_mut().find(|e| e.id == id) {
+            // Leaving the box as it was changes nothing.
+            if text.trim() != e.label() {
+                e.date_label = text.trim().to_string();
                 e.custom_label = true;
             }
         }
     }
-    renumber(f, stepped);
 }
 
 /// Where a picture goes when picked on the canvas: the card's first picture.
@@ -402,69 +403,6 @@ pub fn remove_cover(f: &mut InteractiveFrame, id: Uuid) {
                 d.media.remove(0);
             }
         }
-    }
-}
-
-// ---- Numbering ----
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Numbering {
-    Steps,
-    Years,
-    Custom,
-}
-
-impl Numbering {
-    pub fn label(self) -> &'static str {
-        match self {
-            Numbering::Steps => "Steps",
-            Numbering::Years => "Years",
-            Numbering::Custom => "Custom",
-        }
-    }
-}
-
-/// How the timeline's items are labelled now.
-pub fn numbering(f: &InteractiveFrame) -> Numbering {
-    let MainView::Timeline { events, .. } = &f.main else {
-        return Numbering::Years;
-    };
-    if !events.is_empty() && events.iter().all(|e| e.has_custom_label()) {
-        Numbering::Custom
-    } else if is_stepped(f) {
-        Numbering::Steps
-    } else {
-        Numbering::Years
-    }
-}
-
-/// Label every item one way. `Custom` keeps what each shows now as words to type over; `Years`
-/// gives items that were only steps the years up to `this_year`.
-pub fn set_numbering(f: &mut InteractiveFrame, to: Numbering, this_year: i32) {
-    let MainView::Timeline { events, .. } = &mut f.main else {
-        return;
-    };
-    if to == Numbering::Custom {
-        for e in events {
-            if e.date_label.is_empty() {
-                e.date_label = e.year.to_string();
-            }
-            e.custom_label = true;
-        }
-        return;
-    }
-    let only_steps = events.iter().all(|e| e.year.abs() < 100);
-    let count = events.len() as i32;
-    for (i, e) in events.iter_mut().enumerate() {
-        e.custom_label = false;
-        e.date_label.clear();
-        match to {
-            Numbering::Years if only_steps => e.year = this_year - count + 1 + i as i32,
-            _ => {}
-        }
-    }
-    if to == Numbering::Steps {
-        number_steps(events);
     }
 }
 
@@ -552,6 +490,49 @@ pub fn arrange_layer(f: &mut InteractiveFrame, id: Uuid, front: bool) {
             }
         }
     }
+}
+
+/// The free-hand items on the same screen as `id`.
+pub fn layer_beside(f: &mut InteractiveFrame, id: Uuid) -> Option<Vec<LayerItem>> {
+    let (screen, _) = locate(f, id)?;
+    layer_mut(f, screen).map(|list| list.clone())
+}
+
+/// One place forward (over its neighbour) or back.
+pub fn step_layer(f: &mut InteractiveFrame, id: Uuid, forward: bool) {
+    if let Some((s, at)) = locate(f, id) {
+        if let Some(list) = layer_mut(f, s) {
+            let to = if forward { at + 1 } else { at.wrapping_sub(1) };
+            if to < list.len() {
+                list.swap(at, to);
+            }
+        }
+    }
+}
+
+/// Puts an item against an edge or the middle of the screen: `across` and `down` are 0 (start),
+/// 1 (middle) or 2 (end), and `None` leaves that direction alone.
+pub fn align_layer(f: &mut InteractiveFrame, id: Uuid, across: Option<u8>, down: Option<u8>) {
+    change_layer(f, id, |l| {
+        if l.locked {
+            return;
+        }
+        // A touchpoint is placed by its middle and has no size, so it is kept just inside.
+        let to = |at: u8, size: f32| {
+            let edge: f32 = if size == 0.0 { 2.0 } else { 0.0 };
+            match at {
+                0 => edge,
+                1 => (100.0 - size) / 2.0,
+                _ => 100.0 - size - edge,
+            }
+        };
+        if let Some(at) = across {
+            l.x = to(at, l.w);
+        }
+        if let Some(at) = down {
+            l.y = to(at, l.h);
+        }
+    });
 }
 
 /// What a touchpoint can be pinned to on its screen: the free items, the sections of the main
@@ -644,12 +625,10 @@ pub fn paste_layer(f: &mut InteractiveFrame, screen: ScreenKey, item: &LayerItem
 }
 
 pub fn remove_item(f: &mut InteractiveFrame, id: Uuid) {
-    let stepped = is_stepped(f);
     match &mut f.main {
         MainView::Timeline { events, .. } => events.retain(|e| e.id != id),
         MainView::Showcase { items, .. } => items.retain(|i| i.id != id),
     }
-    renumber(f, stepped);
 }
 
 fn shift<T>(list: &mut [T], from: usize, delta: isize) {
@@ -660,7 +639,6 @@ fn shift<T>(list: &mut [T], from: usize, delta: isize) {
 }
 
 pub fn move_item(f: &mut InteractiveFrame, id: Uuid, delta: isize) {
-    let stepped = is_stepped(f);
     match &mut f.main {
         MainView::Timeline { events, .. } => {
             if let Some(i) = events.iter().position(|e| e.id == id) {
@@ -673,7 +651,6 @@ pub fn move_item(f: &mut InteractiveFrame, id: Uuid, delta: isize) {
             }
         }
     }
-    renumber(f, stepped);
 }
 
 /// Drag and drop: the item `id` takes the position of the item `onto`.
@@ -682,7 +659,6 @@ pub fn move_onto(f: &mut InteractiveFrame, id: Uuid, onto: Uuid) {
         let moved = list.remove(from);
         list.insert(to, moved);
     }
-    let stepped = is_stepped(f);
     match &mut f.main {
         MainView::Timeline { events, .. } => {
             let (a, b) = (
@@ -703,7 +679,6 @@ pub fn move_onto(f: &mut InteractiveFrame, id: Uuid, onto: Uuid) {
             }
         }
     }
-    renumber(f, stepped);
 }
 
 pub fn attachment_name(a: &Attachment) -> &'static str {
@@ -804,13 +779,6 @@ pub fn toggle_filter(item: &mut ShowcaseItem, filter: Uuid) {
     item.more_filters = all.collect();
 }
 
-/// The timeline's style. Items, markers and text are untouched, so switching never loses content.
-pub fn set_layout(f: &mut InteractiveFrame, layout: frames_core::TimelineLayout) {
-    if let MainView::Timeline { layout: l, .. } = &mut f.main {
-        *l = layout;
-    }
-}
-
 /// Remembers both pictures of a replaced map: after an Undo it is the new one that is unused.
 /// The same picture again replaces nothing.
 pub fn note_replaced(list: &mut Vec<Uuid>, old: Uuid, new: Uuid) {
@@ -873,7 +841,7 @@ mod tests {
         let year = NodePath::ItemField(id, Field::Year);
         let _ = typed(&before, year, "2", plain);
         let mut at_once = before.clone();
-        set_year_text(&mut at_once, id, "2024");
+        set_label_text(&mut at_once, id, "2024");
         assert!(same(&typed(&before, year, "2024", plain), &at_once));
         // The style goes with the words.
         let italic = TextStyle {
@@ -882,26 +850,6 @@ mod tests {
         };
         let styled = typed(&before, title, "A", italic);
         assert_eq!(styled.text_styles.values().next(), Some(&italic));
-    }
-
-    #[test]
-    fn numbering_switches_between_steps_years_and_words_of_your_own() {
-        let mut f = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
-        let a = add_item(&mut f);
-        add_item(&mut f);
-        let label = |f: &InteractiveFrame| items(f)[0].1.clone();
-        set_numbering(&mut f, Numbering::Steps, 2026);
-        assert_eq!(numbering(&f), Numbering::Steps);
-        assert!(label(&f).starts_with("Step 1"));
-        set_numbering(&mut f, Numbering::Custom, 2026);
-        assert_eq!(numbering(&f), Numbering::Custom);
-        assert!(label(&f).starts_with("Step 1"));
-        set_numbering(&mut f, Numbering::Years, 2026);
-        assert_eq!(numbering(&f), Numbering::Years);
-        // Real years are left alone.
-        set_year_text(&mut f, a, "1999");
-        set_numbering(&mut f, Numbering::Years, 2030);
-        assert!(label(&f).starts_with("1999"));
     }
 
     #[test]
@@ -971,78 +919,24 @@ mod tests {
     }
 
     #[test]
-    fn steps_renumber_on_insert_move_and_delete() {
+    fn labels_are_what_was_typed_and_a_new_section_has_none() {
         let mut f = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
-        let ids: Vec<_> = (0..3).map(|_| add_item(&mut f)).collect();
-        if let MainView::Timeline { events, .. } = &mut f.main {
-            events[0].date_label = "Step 1".into();
-        }
+        let a = add_item(&mut f);
         let labels = |f: &InteractiveFrame| match &f.main {
-            MainView::Timeline { events, .. } => events
-                .iter()
-                .map(|e| e.date_label.clone())
-                .collect::<Vec<_>>(),
-            _ => vec![],
+            MainView::Timeline { events, .. } => events.iter().map(|e| e.label()).collect(),
+            _ => Vec::new(),
         };
-        insert_item(&mut f, 1);
-        assert_eq!(labels(&f), ["Step 1", "Step 2", "Step 3", "Step 4"]);
-        duplicate_item(&mut f, ids[0]);
-        assert_eq!(labels(&f)[4], "Step 5");
-        set_year_text(&mut f, ids[2], "Launch");
-        move_item(&mut f, ids[2], -1);
-        remove_item(&mut f, ids[0]);
-        assert_eq!(labels(&f), ["Step 1", "Step 2", "Launch", "Step 3"]);
-    }
-
-    /// Whatever is done to a timeline of steps, the automatic ones read 1, 2, 3 in order.
-    #[test]
-    fn automatic_steps_stay_in_order_after_every_edit() {
-        let mut f = InteractiveFrame::new(MainType::Timeline, 1920, 1080, Theme::default());
-        let ids: Vec<_> = (0..5).map(|_| add_item(&mut f)).collect();
-        if let MainView::Timeline { events, .. } = &mut f.main {
-            for (i, e) in events.iter_mut().enumerate() {
-                e.year = i as i32 + 1;
-                e.date_label = format!("Step {}", i + 1);
-            }
-        }
-        let check = |f: &InteractiveFrame, what: &str| {
-            let MainView::Timeline { events, .. } = &f.main else {
-                panic!()
-            };
-            let auto: Vec<_> = events
-                .iter()
-                .filter(|e| !e.has_custom_label())
-                .map(|e| e.date_label.clone())
-                .collect();
-            let wanted: Vec<_> = (1..=auto.len()).map(|n| format!("Step {n}")).collect();
-            assert_eq!(auto, wanted, "after {what}");
-        };
-        // A typed label that looks like a step number is still the author's own.
-        set_year_text(&mut f, ids[1], "Step 3");
-        check(&f, "typing a label");
-        assert_eq!(label_state(&f, ids[1]), (true, true));
-        // Leaving a box as it was changes nothing.
-        set_year_text(&mut f, ids[2], "Step 2");
-        assert_eq!(label_state(&f, ids[2]), (false, true));
-        move_item(&mut f, ids[3], -1);
-        check(&f, "move");
-        move_onto(&mut f, ids[4], ids[0]);
-        check(&f, "drag");
-        insert_item(&mut f, 2);
-        check(&f, "insert");
-        duplicate_item(&mut f, ids[1]);
-        check(&f, "duplicate");
-        remove_item(&mut f, ids[0]);
-        check(&f, "delete");
-        use_automatic_label(&mut f, ids[1]);
-        check(&f, "use automatic");
-        assert_eq!(label_state(&f, ids[1]), (false, true));
-        // And again when saved, whatever order the content arrives in.
-        if let MainView::Timeline { events, .. } = &mut f.main {
-            events.reverse();
-        }
-        f.validate();
-        check(&f, "save");
+        assert_eq!(labels(&f), [""]);
+        set_label_text(&mut f, a, "Step 1");
+        insert_item(&mut f, 0);
+        assert_eq!(labels(&f), ["", "Step 1"]);
+        // Content from before shows the year for an empty label, and keeps showing it.
+        let mut old = serde_json::to_value(&f).unwrap();
+        let event = &mut old["main"]["events"][0];
+        event.as_object_mut().unwrap().remove("custom_label");
+        let year = event["year"].to_string();
+        let loaded: InteractiveFrame = serde_json::from_value(old).unwrap();
+        assert_eq!(labels(&loaded), [year, "Step 1".into()]);
     }
 
     #[test]
@@ -1060,13 +954,9 @@ mod tests {
         assert_eq!(years, vec![2000, 2001, 2001]);
         let copy = duplicate_item(&mut f, a).unwrap();
         assert_eq!(items(&f)[1].0, copy);
-        set_year_text(&mut f, a, "1990");
-        set_year_text(&mut f, b, "Spring 1998");
+        set_label_text(&mut f, b, "Spring 1998");
         match &f.main {
-            MainView::Timeline { events, .. } => {
-                assert_eq!(events[0].year, 1990);
-                assert_eq!(events[3].date_label, "Spring 1998");
-            }
+            MainView::Timeline { events, .. } => assert_eq!(events[3].date_label, "Spring 1998"),
             _ => panic!(),
         }
         set_cover(&mut f, a, Uuid::from_u128(7));

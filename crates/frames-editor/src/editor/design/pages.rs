@@ -1,7 +1,8 @@
 //! The pages bar under the canvas: a picture of each page, adding and ordering them, how long
-//! each stays up, and the zoom.
+//! each stays up, and the zoom. It looks and works like the screens bar of the other editor.
 
 use super::{carries, state::DEd};
+use crate::{editor::overlays::ZoomBar, icons::Icon};
 use frames_core::{DesignFrame, Interaction, Page};
 use frames_render::DesignStill;
 use leptos::{ev, prelude::*};
@@ -36,7 +37,26 @@ pub fn PagesBar(ed: DEd) -> impl IntoView {
                 view! { <DesignStill frame=one kinds /> }
             })
         };
-        view! {
+        // This page's own buttons, under its thumbnail.
+        let act =
+            move |icon: &'static str, label: &'static str, off: Signal<bool>, run: fn(DEd)| {
+                view! {
+                    <button
+                        type="button"
+                        class="fx-strip-act"
+                        title=label
+                        aria-label=label
+                        disabled=move || off.get()
+                        on:click=move |_| {
+                            ed.show_page(index.get_untracked());
+                            run(ed);
+                        }
+                    >
+                        <Icon name=icon />
+                    </button>
+                }
+            };
+        let button = view! {
             <button
                 type="button"
                 role="tab"
@@ -70,6 +90,25 @@ pub fn PagesBar(ed: DEd) -> impl IntoView {
                 <span class="fx-strip-thumb" inert="">{picture}</span>
                 <span class="fx-strip-name">{move || format!("Page {}", index.get() + 1)}</span>
             </button>
+        };
+        view! {
+            <div class="fx-strip-cell" class:on=move || ed.page_ix() == index.get()>
+                {button}
+                <span class="fx-strip-acts">
+                    {act(
+                        "copy",
+                        "Duplicate page (Ctrl+Shift+D)",
+                        Signal::derive(|| false),
+                        |ed| ed.duplicate_page(),
+                    )}
+                    {act(
+                        "trash",
+                        "Delete page (Ctrl+Delete)",
+                        Signal::derive(move || ids.with(Vec::len) < 2),
+                        |ed| ed.delete_page(),
+                    )}
+                </span>
+            </div>
         }
     };
     let cycles = Memo::new(move |_| ed.frame.with(|f| f.interaction) == Interaction::AutoPlay);
@@ -77,80 +116,48 @@ pub fn PagesBar(ed: DEd) -> impl IntoView {
         let at = ed.page_ix();
         ed.frame.with(|f| f.secs_for(at)).to_string()
     };
-    let zoom = move || ed.zoom.get().map_or("fit".to_string(), |z| z.to_string());
-    let zooms = std::iter::once(("fit".to_string(), "Fit".to_string()))
-        .chain(
-            ZOOMS
-                .iter()
-                .map(|z| (z.to_string(), format!("{}%", (z * 100.0) as u32))),
-        )
-        .map(|(value, words)| {
-            let mine = value.clone();
-            view! { <option value=value selected=move || zoom() == mine>{words}</option> }
-        })
-        .collect_view();
+    let size = Signal::derive(move || {
+        let at = ed.page_ix() + 1;
+        format!("Page {at} of {} · {width} × {height}", ids.with(Vec::len))
+    });
     view! {
-        <div class="dc-pages">
-            <div class="fx-strip" role="tablist" aria-label="Pages">
-                <For each=move || ids.get() key=|id| *id children=thumb />
-            </div>
-            <div class="dc-pages-tools">
-                <button type="button" class="fx-tool" title="Add page (Ctrl+M)" on:click=move |_| ed.add_page()>
-                    "Add page"
-                </button>
+        <div class="fx-strip" role="tablist" aria-label="Pages">
+            <For each=move || ids.get() key=|id| *id children=thumb />
+            <div class="fx-strip-cell">
                 <button
                     type="button"
-                    class="fx-tool"
-                    title="Duplicate page (Ctrl+Shift+D)"
-                    on:click=move |_| ed.duplicate_page()
+                    class="fx-strip-item fx-strip-add"
+                    title="Add page (Ctrl+M)"
+                    aria-label="Add page"
+                    on:click=move |_| ed.add_page()
                 >
-                    "Duplicate page"
+                    <span class="fx-strip-thumb">"+"</span>
+                    <span class="fx-strip-name">"Add page"</span>
                 </button>
-                <button
-                    type="button"
-                    class="fx-tool"
-                    title="Delete page (Ctrl+Delete)"
-                    disabled=move || { ids.with(Vec::len) < 2 }
-                    on:click=move |_| ed.delete_page()
-                >
-                    "Delete page"
-                </button>
-                <Show when=move || cycles.get()>
-                    <label class="dc-range">
-                        <span>"Seconds on screen"</span>
-                        <input
-                            class="fx-tool dc-size"
-                            type="number"
-                            min="1"
-                            max="600"
-                            prop:value=secs
-                            on:change=move |e| {
-                                if let Ok(n) = event_target_value(&e).trim().parse() {
-                                    ed.set_page_secs(n);
-                                }
-                            }
-                        />
-                    </label>
-                    <button type="button" class="fx-tool" on:click=move |_| ed.secs_for_all()>
-                        "Use for all pages"
-                    </button>
-                </Show>
-                <span class="fx-tool-space"></span>
-                <span class="fx-hint">
-                    {move || {
-                        let at = ed.page_ix() + 1;
-                        format!("Page {at} of {} · {width} × {height}", ids.with(Vec::len))
-                    }}
-                </span>
-                <select
-                    class="fx-tool"
-                    aria-label="Zoom"
-                    title="Zoom (Ctrl+= in, Ctrl+- out, Ctrl+0 fit)"
-                    on:change=move |e| ed.zoom.set(event_target_value(&e).parse().ok())
-                >
-                    {zooms}
-                </select>
             </div>
         </div>
+        <Show when=move || cycles.get()>
+            <div class="dc-pages-tools">
+                <label class="dc-range">
+                    <span>"Seconds on screen"</span>
+                    <input
+                        class="fx-tool dc-size"
+                        type="number"
+                        min="1"
+                        max="600"
+                        prop:value=secs
+                        on:change=move |e| {
+                            if let Ok(n) = event_target_value(&e).trim().parse() {
+                                ed.set_page_secs(n);
+                            }
+                        }
+                    />
+                </label>
+                <button type="button" class="fx-tool" on:click=move |_| ed.secs_for_all()>
+                    "Use for all pages"
+                </button>
+            </div>
+        </Show>
+        <ZoomBar zoom=ed.zoom size />
     }
 }

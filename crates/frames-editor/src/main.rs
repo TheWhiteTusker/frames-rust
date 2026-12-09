@@ -6,7 +6,7 @@ mod brands_tab;
 mod dialogs;
 mod dom;
 mod editor;
-mod gallery;
+mod home;
 mod icons;
 mod library;
 mod pages;

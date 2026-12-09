@@ -9,14 +9,29 @@ pub const MIN_SIDE: u32 = 200;
 pub const MAX_SIDE: u32 = 7680;
 
 mod brand;
+mod buttons;
+pub use buttons::*;
 mod builtin;
+mod card_text;
 mod cases;
+mod deck;
+mod deck_cards;
+mod deck_edit;
+mod deck_slider;
 mod welcome;
 pub use cases::*;
+pub use deck::*;
+pub use deck_cards::*;
+pub use deck_edit::*;
+pub use deck_slider::*;
 pub use welcome::{Welcome, WelcomeDesign, GUESTS_MAX, GUEST_MAX, HEADLINE_MAX, WELCOME_LINE_MAX};
 mod design;
 mod layer;
 pub use layer::*;
+mod richedit;
+pub use richedit::*;
+mod richtext;
+pub use richtext::*;
 mod scale;
 pub use scale::*;
 mod map;
@@ -424,12 +439,14 @@ impl Detail {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(remote = "Self")]
 pub struct TimelineEvent {
     pub id: ItemId,
     pub year: i32,
     #[serde(default)]
     pub date_label: String,
-    /// The author typed the label, so it is never numbered over.
+    /// The label is exactly what `date_label` says, even when that is nothing. Content saved
+    /// before this showed the year for an empty one, and is converted on load.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub custom_label: bool,
     #[serde(default)]
@@ -448,26 +465,29 @@ pub struct TimelineEvent {
     pub detail: Detail,
 }
 
-/// The number in an automatic "Step 3" label.
-pub fn step_number(label: &str) -> Option<u32> {
-    label.strip_prefix("Step ")?.trim().parse().ok()
-}
-
-impl TimelineEvent {
-    /// A label of the author's own. One typed before the flag existed counts too, unless it
-    /// reads like a step number.
-    pub fn has_custom_label(&self) -> bool {
-        self.custom_label
-            || (!self.date_label.is_empty() && step_number(&self.date_label).is_none())
+impl Serialize for TimelineEvent {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        TimelineEvent::serialize(self, s)
     }
 }
 
-/// Number the items that don't have a label of their own 1, 2, 3 in the order they stand.
-pub fn number_steps(events: &mut [TimelineEvent]) {
-    let mut n = 0;
-    for e in events.iter_mut().filter(|e| !e.has_custom_label()) {
-        n += 1;
-        e.date_label = format!("Step {n}");
+impl<'de> Deserialize<'de> for TimelineEvent {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut event = TimelineEvent::deserialize(d)?;
+        event.date_label = event.label();
+        event.custom_label = true;
+        Ok(event)
+    }
+}
+
+impl TimelineEvent {
+    /// The label as it is shown.
+    pub fn label(&self) -> String {
+        if self.date_label.is_empty() && !self.custom_label {
+            self.year.to_string()
+        } else {
+            self.date_label.clone()
+        }
     }
 }
 
@@ -678,7 +698,17 @@ pub struct InteractiveFrame {
     /// Size, bold and italic typed text was given, by field ("heading", "{item}.title").
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub text_styles: BTreeMap<String, TextStyle>,
+    /// The slides made in the new editor. Where there are some, screens show them; the fields above
+    /// stay as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck: Option<Box<Deck>>,
 }
+
+/// Filters on timelines and showcases are hidden for now; what frames hold is kept.
+pub const SHOW_FILTERS: bool = false;
+
+/// The welcome loop (the idle screen) is hidden for now; what frames hold is kept.
+pub const SHOW_WELCOME_LOOP: bool = false;
 
 fn yes() -> bool {
     true
@@ -708,6 +738,7 @@ impl InteractiveFrame {
             },
         };
         let mut frame = Self {
+            deck: None,
             schema_version: SCHEMA_VERSION,
             heading: String::new(),
             subtitle: String::new(),
@@ -788,14 +819,6 @@ impl InteractiveFrame {
                         i.detail.title.truncate(end);
                     }
                 }
-            }
-        }
-        // A timeline of steps is always in order when it is saved.
-        if let MainView::Timeline { events, .. } = &mut self.main {
-            let auto =
-                |e: &TimelineEvent| !e.has_custom_label() && step_number(&e.date_label).is_some();
-            if events.iter().any(auto) {
-                number_steps(events);
             }
         }
         let details: Vec<&mut Detail> = match &mut self.main {
@@ -890,6 +913,7 @@ mod tests {
     #[test]
     fn validate_clamps_size_and_points() {
         let mut f = InteractiveFrame {
+            deck: None,
             schema_version: 0,
             heading: String::new(),
             subtitle: String::new(),

@@ -1,6 +1,8 @@
 //! The editor's "save as template" dialog and the right end of its top bar.
 
-use crate::{api, dialogs::Modal, pickers::BrandOptions};
+use super::state::Sheet;
+use super::{save_label, state::Save};
+use crate::{api, dialogs::Modal, icons::Icon, pickers::BrandOptions};
 use leptos::{
     prelude::*,
     task::spawn_local,
@@ -146,18 +148,148 @@ pub fn TemplateDialog(
     }
 }
 
-/// The top bar's frame actions: a menu (Save as template) and push to screen. A template can do
-/// neither, so it shows a badge instead.
+/// The top bar of every editor: back, breadcrumbs, name, undo and redo on the left; the save
+/// status in the middle; a frame's actions on the right.
 #[component]
-pub fn BarActions(
+pub fn EditorHeader(
     template: bool,
+    name: RwSignal<String>,
+    /// The name was typed in.
+    on_type: Callback<()>,
+    /// The name box was left.
+    on_rename: Callback<()>,
+    #[prop(into)] can_undo: Signal<bool>,
+    #[prop(into)] can_redo: Signal<bool>,
+    on_undo: Callback<()>,
+    on_redo: Callback<()>,
+    #[prop(into)] save: Signal<Save>,
+    on_retry: Callback<()>,
     on_save_template: Callback<()>,
     on_push: Callback<()>,
+    /// Shows the "Preview" button. The DIY editor has its own switch instead.
+    #[prop(optional)]
+    on_preview: Option<Callback<()>>,
+    /// "Brand…" and "Settings…" in the menu. The DIY editor has its own panels.
+    #[prop(optional)]
+    on_sheet: Option<Callback<Sheet>>,
+) -> impl IntoView {
+    let back = if template {
+        ("/frames", "Back to templates")
+    } else {
+        ("/frames", "Back to frames")
+    };
+    view! {
+        <header class="fx-editor-bar fx-v2">
+            <div class="fx-bar-start">
+                <a class="fx-icon-btn" href=back.0 title=back.1 aria-label=back.1>
+                    <Icon name="back" />
+                </a>
+                <crate::shell::EditorCrumbs />
+                <crate::ui::Input class="fx-editor-name"
+                    attr:aria-label="Frame name"
+                    attr:placeholder="Untitled"
+                    attr:title=move || name.get()
+                    prop:value=move || name.get()
+                    on:input=move |e| {
+                        name.set(event_target_value(&e));
+                        on_type.run(());
+                    }
+                    on:change=move |_| on_rename.run(()) {..} type="text" />
+                <button
+                    type="button"
+                    class="fx-icon-btn"
+                    title="Undo (Ctrl+Z)"
+                    aria-label="Undo"
+                    disabled=move || !can_undo.get()
+                    on:click=move |_| on_undo.run(())
+                >
+                    <Icon name="undo" />
+                </button>
+                <button
+                    type="button"
+                    class="fx-icon-btn"
+                    title="Redo (Ctrl+Shift+Z or Ctrl+Y)"
+                    aria-label="Redo"
+                    disabled=move || !can_redo.get()
+                    on:click=move |_| on_redo.run(())
+                >
+                    <Icon name="redo" />
+                </button>
+            </div>
+            <div class="fx-bar-middle">
+                {template
+                    .then(|| view! { <span class="fx-badge fx-template-badge">"Template"</span> })}
+                <span
+                    class="fx-save-icon"
+                    class:fx-error=move || save.get() == Save::Failed
+                    role="status"
+                >
+                    {move || save_label(save.get())}
+                </span>
+                {move || {
+                    (save.get() == Save::Failed)
+                        .then(|| {
+                            view! {
+                                <crate::ui::Button on:click=move |_| on_retry.run(())>
+                                    "Try again"
+                                </crate::ui::Button>
+                            }
+                        })
+                }}
+            </div>
+            <div class="fx-bar-end">
+                {(!template || on_sheet.is_some())
+                    .then(|| {
+                        view! {
+                            <More
+                                on_save_template=(!template).then_some(on_save_template)
+                                on_sheet
+                            />
+                        }
+                    })}
+                {on_preview.map(|run| view! { <PreviewButton run /> })}
+                {(!template)
+                    .then(|| {
+                        view! {
+                            <crate::ui::Button
+                                kind=crate::ui::Kind::Primary
+                                on:click=move |_| on_push.run(())
+                            >
+                                "Push to screen"
+                            </crate::ui::Button>
+                        }
+                    })}
+            </div>
+        </header>
+    }
+}
+
+#[component]
+fn PreviewButton(run: Callback<()>) -> impl IntoView {
+    view! { <crate::ui::Button on:click=move |_| run.run(())>"Preview"</crate::ui::Button> }
+}
+
+/// The header's menu. A template cannot be saved as a template again.
+#[component]
+fn More(
+    on_save_template: Option<Callback<()>>,
+    on_sheet: Option<Callback<Sheet>>,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
-    if template {
-        return view! { <span class="fx-badge fx-template-badge">"Template"</span> }.into_any();
-    }
+    let row = move |words: &'static str, run: Callback<()>| {
+        view! {
+            <button
+                type="button"
+                role="menuitem"
+                on:click=move |_| {
+                    open.set(false);
+                    run.run(());
+                }
+            >
+                {words}
+            </button>
+        }
+    };
     view! {
         <div class="fx-menu-wrap">
             <button
@@ -168,28 +300,81 @@ pub fn BarActions(
                 aria-expanded=move || open.get().to_string()
                 on:click=move |_| open.update(|o| *o = !*o)
             >
-                <crate::icons::Icon name="more" />
+                <Icon name="more" />
             </button>
             <Show when=move || open.get()>
                 <crate::ui::Menu on_close=Callback::new(move |()| open.set(false))>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        on:click=move |_| {
-                            open.set(false);
-                            on_save_template.run(());
-                        }
-                    >
-                        "Save as template"
-                    </button>
+                    {on_sheet
+                        .map(|show| {
+                            view! {
+                                {row("Brand…", Callback::new(move |()| show.run(Sheet::Brand)))}
+                                {row("Settings…", Callback::new(move |()| show.run(Sheet::Settings)))}
+                            }
+                        })}
+                    {on_save_template.map(|run| row("Save as template", run))}
                 </crate::ui::Menu>
             </Show>
         </div>
-        <crate::ui::Button kind=crate::ui::Kind::Primary on:click=move |_| on_push.run(())>
-            "Push to screen"
-        </crate::ui::Button>
     }
-    .into_any()
+}
+
+/// Edit | Preview, above the canvas and again above the preview that covers it.
+#[component]
+pub fn ViewSwitch(
+    previewing: RwSignal<bool>,
+    /// Preview was asked for and is waiting for the save.
+    want_preview: RwSignal<bool>,
+    on_preview: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <div class="fx-switch" role="group" aria-label="Edit or preview">
+            <button
+                type="button"
+                title=move || previewing.get().then_some("Close preview (Esc)")
+                class:on=move || !previewing.get() && !want_preview.get()
+                on:click=move |_| {
+                    want_preview.set(false);
+                    previewing.set(false);
+                }
+            >
+                "Edit"
+            </button>
+            <button
+                type="button"
+                class:on=move || previewing.get()
+                on:click=move |_| on_preview.run(())
+            >
+                "Preview"
+            </button>
+        </div>
+    }
+}
+
+/// The size and zoom under the canvas.
+#[component]
+pub fn ZoomBar(zoom: RwSignal<Option<f64>>, #[prop(into)] size: Signal<String>) -> impl IntoView {
+    view! {
+        <div class="fx-preview-caption">
+            <span>{move || size.get()}</span>
+            <span class="fx-seg fx-zoom" role="group" aria-label="Zoom">
+                {[("Fit", None), ("50%", Some(0.5)), ("100%", Some(1.0))]
+                    .into_iter()
+                    .map(|(label, z)| {
+                        view! {
+                            <button
+                                type="button"
+                                class="fx-zoom-btn"
+                                class:on=move || zoom.get() == z
+                                on:click=move |_| zoom.set(z)
+                            >
+                                {label}
+                            </button>
+                        }
+                    })
+                    .collect_view()}
+            </span>
+        </div>
+    }
 }
 
 /// Shown above the editor while it is open on a template.

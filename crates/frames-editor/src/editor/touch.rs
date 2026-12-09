@@ -22,12 +22,12 @@ const STYLES: [(&str, &str, TouchStyle); 6] = [
 
 /// "12 / 30" under a box with a limit.
 fn counter(words: impl Fn() -> String + Send + 'static, max: usize) -> impl IntoView {
-    view! { <p class="fx-hint fx-count">{move || format!("{} / {max}", words().chars().count())}</p> }
+    view! { <p class="fx-hint fx-limit">{move || format!("{} / {max}", words().chars().count())}</p> }
 }
 
 /// A slide's picture: a video's first frame, a map's saved picture, and an icon (never a broken
 /// image) where the file cannot be shown.
-fn slide_thumb(id: MediaId, map: bool, kinds: RwSignal<MediaKinds>) -> impl IntoView {
+pub(super) fn slide_thumb(id: MediaId, map: bool, kinds: RwSignal<MediaKinds>) -> impl IntoView {
     // A file not known to be a video is tried as a picture first, then as a video.
     let failed = RwSignal::new(0u8);
     move || {
@@ -35,11 +35,11 @@ fn slide_thumb(id: MediaId, map: bool, kinds: RwSignal<MediaKinds>) -> impl Into
         let tries = failed.get();
         let next = move |_| failed.update(|n| *n += 1);
         if tries == 0 && !video {
-            view! { <img class="fx-media-thumb-sm" src=format!("/media/{id}") alt="" draggable="false" on:error=next /> }
+            view! { <img class="fx-media-thumb-sm" src=frames_render::api_url(&format!("/media/{id}")) alt="" draggable="false" on:error=next /> }
                 .into_any()
         } else if !map && tries < if video { 1 } else { 2 } {
             view! {
-                <video class="fx-media-thumb-sm" src=format!("/media/{id}#t=0.1") preload="metadata"
+                <video class="fx-media-thumb-sm" src=frames_render::api_url(&format!("/media/{id}#t=0.1")) preload="metadata"
                     muted=true playsinline=true on:error=next></video>
             }
             .into_any()
@@ -64,6 +64,15 @@ pub fn TouchSettings(
     /// The frame's width and height, for the maps drawn for it.
     size: (u32, u32),
     kinds: RwSignal<MediaKinds>,
+    /// Style, size, colour and "Show label" too; an editor with them on its toolbar leaves them out.
+    #[prop(default = true)]
+    look: bool,
+    /// It can also sit on the screen itself, pinned to nothing.
+    #[prop(default = true)]
+    screen: bool,
+    /// The label and "Show label" come first.
+    #[prop(optional)]
+    label_first: bool,
 ) -> impl IntoView {
     let change = move |key: &'static str, f: &dyn Fn(&mut Touch)| {
         if let Some(mut t) = value.get_untracked() {
@@ -281,7 +290,10 @@ pub fn TouchSettings(
 
     let pinned = Signal::derive(move || now().pin.map(|p| p.to).unwrap_or_default());
     let pin = move || {
-        let mut options = vec![(String::new(), "Screen".to_string())];
+        let mut options = Vec::new();
+        if screen {
+            options.push((String::new(), "Screen".to_string()));
+        }
         options.extend(places.get());
         view! {
             <Pick
@@ -293,7 +305,28 @@ pub fn TouchSettings(
         }
     };
 
+    let label_group = move |check: bool| {
+        view! {
+            <div class="fx-props-group">
+                <Text
+                    label="Label"
+                    value=Signal::derive(label)
+                    on_set=Callback::new(move |v: String| change("touch_label", &|t| t.label = v.clone()))
+                />
+                {counter(label, LABEL_MAX)}
+                {check.then(|| view! {
+                    <Check
+                        label="Show label"
+                        checked=Signal::derive(move || now().show_label)
+                        on_set=Callback::new(move |on| change("", &|t| t.show_label = on))
+                    />
+                })}
+            </div>
+        }
+    };
+
     view! {
+        {label_first.then(|| label_group(true))}
         <h3 class="fx-props-sub">"Popup content"</h3>
         <div class="fx-props-group">
             <Text
@@ -308,39 +341,29 @@ pub fn TouchSettings(
             {add}
             {missing}
         </div>
-        <div class="fx-props-group">
-            <Text
-                label="Label"
-                value=Signal::derive(label)
-                on_set=Callback::new(move |v: String| change("touch_label", &|t| t.label = v.clone()))
-            />
-            {counter(label, LABEL_MAX)}
-            <Check
-                label="Show label"
-                checked=Signal::derive(move || now().show_label)
-                on_set=Callback::new(move |on| change("", &|t| t.show_label = on))
-            />
-        </div>
-        <h3 class="fx-props-sub">"Look"</h3>
-        <div class="fx-props-group">
-            <Pick
-                label="Style"
-                value=Signal::derive(move || {
-                    STYLES.iter().find(|s| s.2 == style.get()).map_or("dot", |s| s.0).to_string()
-                })
-                options=STYLES.iter().map(|s| (s.0.to_string(), s.1.to_string())).collect()
-                on_set=Callback::new(move |v: String| {
-                    if let Some(s) = STYLES.iter().find(|s| s.0 == v) {
-                        change("", &|t| t.style = s.2);
-                    }
-                })
-            />
-            {icons}
-            <span class="fx-label-text">"Colour"</span>
-            <div class="fx-inks">{colours}</div>
-            <span class="fx-label-text">"Size"</span>
-            <span class="fx-seg" role="group" aria-label="Size">{sizes}</span>
-        </div>
+        {(!label_first).then(|| label_group(look))}
+        {look.then(|| view! {
+            <h3 class="fx-props-sub">"Look"</h3>
+            <div class="fx-props-group">
+                <Pick
+                    label="Style"
+                    value=Signal::derive(move || {
+                        STYLES.iter().find(|s| s.2 == style.get()).map_or("dot", |s| s.0).to_string()
+                    })
+                    options=STYLES.iter().map(|s| (s.0.to_string(), s.1.to_string())).collect()
+                    on_set=Callback::new(move |v: String| {
+                        if let Some(s) = STYLES.iter().find(|s| s.0 == v) {
+                            change("", &|t| t.style = s.2);
+                        }
+                    })
+                />
+                {icons}
+                <span class="fx-label-text">"Colour"</span>
+                <div class="fx-inks">{colours}</div>
+                <span class="fx-label-text">"Size"</span>
+                <span class="fx-seg" role="group" aria-label="Size">{sizes}</span>
+            </div>
+        })}
         <div class="fx-props-group">{pin}</div>
         {picker}
         {map_dialog}

@@ -675,7 +675,7 @@ fn TextEditor(ed: DEd, id: Uuid, scale: Memo<f64>) -> impl IntoView {
 fn ElementBox(
     v: Board,
     id: Uuid,
-    context: RwSignal<Option<(f64, f64)>>,
+    context: RwSignal<Option<([f64; 3], bool)>>,
     picking: RwSignal<Option<Target>>,
 ) -> impl IntoView {
     let ed = v.ed;
@@ -714,7 +714,8 @@ fn ElementBox(
                 if !ed.sel.with_untracked(|s| s.contains(&id)) {
                     ed.select(ed.page_now(|_, p| ops::with_groups(p, &[id])));
                 }
-                context.set(Some((e.client_x().into(), e.client_y().into())));
+                let (x, y) = (e.client_x().into(), e.client_y().into());
+                context.set(Some(([x, y, y], false)));
             }
         >
         </div>
@@ -794,9 +795,8 @@ fn Handles(v: Board) -> impl IntoView {
 
 /// Duplicate, Delete and the rest, beside the selection and never over it.
 #[component]
-fn MiniBar(v: Board) -> impl IntoView {
+fn MiniBar(v: Board, context: RwSignal<Option<([f64; 3], bool)>>) -> impl IntoView {
     let ed = v.ed;
-    let more = RwSignal::new(false);
     let place = move || {
         let s = v.scale.get();
         let selected = ed.selected();
@@ -817,56 +817,33 @@ fn MiniBar(v: Board) -> impl IntoView {
             format!("left:{:.1}px;top:{top:.1}px", all.centre().0 * s)
         })
     };
-    let row = move |words: &'static str, run: fn(DEd)| {
-        view! {
-            <button
-                type="button"
-                role="menuitem"
-                on:click=move |_| {
-                    more.set(false);
-                    run(ed);
-                }
-            >
-                {words}
-            </button>
-        }
-    };
     let shown =
         move || !ed.sel.with(Vec::is_empty) && !v.dragging.get() && ed.editing.get().is_none();
     view! {
         <Show when=shown>
             <div class="dc-mini" style=place on:pointerdown=|e| e.stop_propagation()>
-                <button type="button" class="fx-tool" title="Duplicate (Ctrl+D)" on:click=move |_| ed.duplicate()>
-                    "Duplicate"
+                <button type="button" class="fx-tool" title="Duplicate (Ctrl+D)" aria-label="Duplicate"
+                    on:click=move |_| ed.duplicate()>
+                    "⧉"
                 </button>
-                <button type="button" class="fx-tool" title="Delete (Del)" on:click=move |_| ed.delete()>
-                    "Delete"
+                <button type="button" class="fx-tool" title="Delete (Del)" aria-label="Delete"
+                    on:click=move |_| ed.delete()>
+                    "🗑"
                 </button>
-                <span class="fx-menu-wrap">
-                    <button
-                        type="button"
-                        class="fx-tool"
-                        aria-label="More"
-                        title="More (arrow keys nudge; with Shift, 10 px)"
-                        aria-haspopup="menu"
-                        on:click=move |_| more.update(|m| *m = !*m)
-                    >
-                        "⋯"
-                    </button>
-                    <Show when=move || more.get()>
-                        <crate::ui::Menu on_close=Callback::new(move |()| more.set(false))>
-                            {move || {
-                                row(
-                                    if ed.all_locked() { "Unlock (Ctrl+L)" } else { "Lock (Ctrl+L)" },
-                                    |ed| ed.toggle_lock(),
-                                )
-                            }}
-                            {row("Bring to front (Ctrl+])", |ed| ed.restack(true))}
-                            {row("Send to back (Ctrl+[)", |ed| ed.restack(false))}
-                            {row("Hide or show (Ctrl+Shift+H)", |ed| ed.toggle_hidden())}
-                        </crate::ui::Menu>
-                    </Show>
-                </span>
+                <button type="button" class="fx-tool" title="More" aria-label="More" aria-haspopup="menu"
+                    on:click=move |e| {
+                        let button = e
+                            .target()
+                            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                            .and_then(|t| t.closest("button").ok().flatten());
+                        if let Some(button) = button {
+                            let r = button.get_bounding_client_rect();
+                            context.set(Some(([r.left(), r.top(), r.bottom()], true)));
+                        }
+                    }
+                >
+                    "⋯"
+                </button>
             </div>
         </Show>
     }
@@ -883,7 +860,7 @@ fn dropped_files(e: &ev::DragEvent) -> Vec<web_sys::File> {
 pub fn Canvas(
     ed: DEd,
     /// Where on the window the right button asked for the menu.
-    context: RwSignal<Option<(f64, f64)>>,
+    context: RwSignal<Option<([f64; 3], bool)>>,
     /// The frame a picture or video is being chosen for.
     picking: RwSignal<Option<Target>>,
 ) -> impl IntoView {
@@ -1055,7 +1032,8 @@ pub fn Canvas(
                     on:pointercancel=move |_| v.finish((0.0, 0.0))
                     on:contextmenu=move |e| {
                         e.prevent_default();
-                        context.set(Some((e.client_x().into(), e.client_y().into())));
+                        let (x, y) = (e.client_x().into(), e.client_y().into());
+                        context.set(Some(([x, y, y], false)));
                     }
                 >
                     <For
@@ -1109,7 +1087,7 @@ pub fn Canvas(
                     <Typing ed scale />
                     <table::Overlay v />
                     <Handles v />
-                    <MiniBar v />
+                    <MiniBar v context />
                 </div>
             </div>
         </div>

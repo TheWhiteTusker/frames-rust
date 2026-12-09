@@ -13,7 +13,6 @@ pub enum Step {
     Brand,
     MainType,
     Template,
-    Extras,
     Name,
 }
 
@@ -25,15 +24,14 @@ impl Step {
             Step::Brand => "Brand",
             Step::MainType => "Layout",
             Step::Template => "Template",
-            Step::Extras => "Extras",
             Step::Name => "Name",
         }
     }
 }
 
-/// Design frames skip the interactive-only steps.
-pub fn steps_for(kind: Option<FrameKind>) -> Vec<Step> {
-    match kind {
+/// Design frames skip the interactive-only steps. The type step shows only when there is a choice.
+pub fn steps_for(kind: Option<FrameKind>, blank: bool) -> Vec<Step> {
+    let mut steps = match kind {
         Some(FrameKind::Design) => vec![Step::Screen, Step::Type, Step::Brand, Step::Name],
         _ => vec![
             Step::Screen,
@@ -41,24 +39,15 @@ pub fn steps_for(kind: Option<FrameKind>) -> Vec<Step> {
             Step::Brand,
             Step::MainType,
             Step::Template,
-            Step::Extras,
             Step::Name,
         ],
+    };
+    steps.retain(|s| crate::pickers::SHOW_DIY || *s != Step::Type);
+    // Designed from scratch: no template to pick.
+    if blank && kind != Some(FrameKind::Design) {
+        steps.retain(|s| !matches!(s, Step::Template));
     }
-}
-
-#[derive(Clone)]
-pub enum UploadState {
-    Sending,
-    Done(Uuid, String),
-    Failed(String),
-}
-
-#[derive(Clone)]
-pub struct Upload {
-    pub key: u32,
-    pub name: String,
-    pub state: UploadState,
+    steps
 }
 
 #[derive(Clone, Copy)]
@@ -83,11 +72,11 @@ pub struct Wizard {
     /// Which kind of showcase, where the main type is one.
     pub show: RwSignal<ShowKind>,
     pub template: RwSignal<Option<Uuid>>,
+    /// "Design it yourself": one empty slide instead of a layout.
+    pub blank: RwSignal<bool>,
     /// `None` while loading.
     pub templates: RwSignal<Option<Result<Vec<TemplateItem>, String>>>,
     pub extras: RwSignal<Extras>,
-    pub uploads: RwSignal<Vec<Upload>>,
-    pub next_upload: RwSignal<u32>,
     pub name: RwSignal<String>,
     pub interaction: RwSignal<Interaction>,
 }
@@ -109,10 +98,9 @@ impl Wizard {
             main_type: RwSignal::new(None),
             show: RwSignal::new(ShowKind::Products),
             template: RwSignal::new(None),
+            blank: RwSignal::new(false),
             templates: RwSignal::new(None),
             extras: RwSignal::new(Extras::default()),
-            uploads: RwSignal::new(Vec::new()),
-            next_upload: RwSignal::new(0),
             name: RwSignal::new(String::new()),
             interaction: RwSignal::new(Interaction::Touch),
         }
@@ -190,6 +178,10 @@ pub fn watch_templates(w: Wizard) {
     Effect::new(move |_| {
         let (kind, main, brand) = (w.kind.get(), w.main_type.get(), w.brand.get());
         let show = w.show.get();
+        if w.blank.get() {
+            w.templates.set(None);
+            return;
+        }
         let Some(main) = main.filter(|_| kind == Some(FrameKind::Interactive)) else {
             w.templates.set(None);
             return;
@@ -236,11 +228,19 @@ mod tests {
 
     #[test]
     fn design_frames_skip_interactive_steps() {
-        assert_eq!(steps_for(Some(FrameKind::Design)).len(), 4);
-        assert_eq!(steps_for(Some(FrameKind::Interactive)).len(), 7);
-        assert!(!steps_for(Some(FrameKind::Design)).contains(&Step::Template));
+        let type_step = usize::from(crate::pickers::SHOW_DIY);
+        assert_eq!(
+            steps_for(Some(FrameKind::Design), false).len(),
+            3 + type_step
+        );
+        assert_eq!(
+            steps_for(Some(FrameKind::Interactive), false).len(),
+            5 + type_step
+        );
+        assert!(!steps_for(Some(FrameKind::Design), false).contains(&Step::Template));
         // Before a type is chosen the full list shows, so the progress bar doesn't jump back.
-        assert_eq!(steps_for(None).len(), 7);
+        assert_eq!(steps_for(None, false).len(), 5 + type_step);
+        assert!(!steps_for(Some(FrameKind::Interactive), true).contains(&Step::Template));
     }
 
     #[test]

@@ -58,6 +58,24 @@ pub fn text_lines(text: &str, width: f64, size: f64) -> usize {
     lines
 }
 
+/// How much smaller `text` must be set so that, wrapped, it is not cut off by its box: 1.0 when it
+/// fits, or is a single line anyway. Never less than half.
+pub fn fit_text(text: &str, width: f64, height: f64, size: f64) -> f64 {
+    let mut factor = 1.0;
+    while factor > 0.5 {
+        let now = size * factor;
+        let lines: usize = text
+            .split('\n')
+            .map(|part| text_lines(part, width, now).max(1))
+            .sum();
+        if lines <= 1 || lines as f64 * now * 1.35 <= height {
+            break;
+        }
+        factor -= 0.05;
+    }
+    factor
+}
+
 /// How a showcase grid is laid out: cards across, and the height of a card's picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShowcaseGrid {
@@ -131,5 +149,18 @@ mod tests {
             let tall = rows * (g.cover_h + 168.0) + 32.0 * (rows - 1.0) + 264.0;
             assert!(tall <= 1080.5, "{n} items");
         }
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    #[test]
+    fn a_title_too_long_for_its_box_is_set_smaller() {
+        // 40.5% by 11% of a 1920 by 1080 screen, at the heading size.
+        assert_eq!(fit_text("How we work", 778.0, 119.0, 60.0), 1.0);
+        let long = fit_text("Collins Aerospace Experience Centre", 778.0, 119.0, 60.0);
+        assert!(long < 0.8 && long > 0.5);
     }
 }

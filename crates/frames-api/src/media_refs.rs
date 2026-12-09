@@ -60,7 +60,15 @@ fn walk(v: &Value, key: &str, list: &str, out: &mut Vec<Uuid>) {
             urls(s, out);
         }
         Value::Array(items) => items.iter().for_each(|x| walk(x, key, list, out)),
-        Value::Object(map) => map.iter().for_each(|(k, x)| walk(x, k, key, out)),
+        Value::Object(map) => {
+            // A deck's "slides" are slides, not the welcome loop's pictures: their ids are their own.
+            let list = if map.contains_key("elements") {
+                ""
+            } else {
+                key
+            };
+            map.iter().for_each(|(k, x)| walk(x, k, list, out))
+        }
         _ => {}
     }
 }
@@ -212,6 +220,40 @@ mod tests {
         let mut want = vec![a, b, c, d];
         want.sort();
         assert_eq!(found, want);
+    }
+
+    #[test]
+    fn finds_the_media_of_a_deck_and_not_its_own_ids() {
+        let mut ids: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
+        let [cover, back, sound, picture] = ids[..] else {
+            unreachable!()
+        };
+        let doc = json!({ "slides": [{
+            "id": Uuid::new_v4().to_string(),
+            "background": back,
+            "elements": [
+                { "id": Uuid::new_v4(), "kind": { "kind": "block", "cards": [
+                    { "id": Uuid::new_v4(), "cover": cover },
+                ]}},
+                { "id": Uuid::new_v4(), "kind": { "kind": "slider", "media": [
+                    { "id": picture, "voice_over": sound },
+                ]}},
+            ],
+        }]});
+        let mut found = in_json(&doc);
+        found.sort();
+        ids.sort();
+        assert_eq!(found, ids);
+    }
+
+    #[test]
+    fn finds_the_media_of_slides_saved_inside_a_frame() {
+        let id = Uuid::new_v4();
+        let doc = serde_json::json!({
+            "main": { "events": [] },
+            "deck": { "slides": [ { "id": Uuid::new_v4(), "background": id, "elements": [] } ] }
+        });
+        assert_eq!(in_json(&doc), vec![id]);
     }
 
     #[test]

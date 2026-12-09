@@ -94,6 +94,7 @@ pub fn design_text_style(e: &Element, theme: &Theme, behind: Option<&str>) -> St
         Align::Left => "left",
         Align::Center => "center",
         Align::Right => "right",
+        Align::Justify => "justify",
     };
     let font = font
         .as_deref()
@@ -181,7 +182,7 @@ pub fn cell_text_colour(cell: &Cell, theme: &Theme, behind: Option<&str>) -> Str
     }
 }
 
-fn table_view(table: &Table, theme: &Theme, behind: Option<&str>) -> AnyView {
+pub(crate) fn table_view(table: &Table, theme: &Theme, behind: Option<&str>) -> AnyView {
     let tracks = |all: &[f32]| {
         let each: Vec<String> = all.iter().map(|t| format!("minmax(0,{t}fr)")).collect();
         each.join(" ")
@@ -216,6 +217,7 @@ fn table_view(table: &Table, theme: &Theme, behind: Option<&str>) -> AnyView {
                     Align::Left => "left",
                     Align::Center => "center",
                     Align::Right => "right",
+                    Align::Justify => "justify",
                 },
                 css_safe(&cell_text_colour(cell, theme, behind)),
             );
@@ -276,7 +278,7 @@ pub fn design_content(
             let style = format!("object-fit:{fit};border-radius:{corner}");
             match media {
                 Some(id) => view! {
-                    <img class="dz-media" src=media_url(*id) alt="" draggable="false" style=style />
+                    <img class="dz-media" src=media_url(*id) alt="" draggable="false" loading=crate::media::small_pictures().then_some("lazy") style=style />
                 }
                 .into_any(),
                 None => empty("Drop a picture here"),
@@ -315,7 +317,7 @@ pub fn design_content(
         }
         ElementKind::Logo => match theme.logo {
             Some(id) => view! {
-                <img class="dz-media" src=media_url(id) alt="" draggable="false" style="object-fit:contain" />
+                <img class="dz-media" src=media_url(id) alt="" draggable="false" loading=crate::media::small_pictures().then_some("lazy") style="object-fit:contain" />
             }
             .into_any(),
             None => empty("This brand has no logo"),
@@ -335,7 +337,7 @@ pub fn design_background(page: &Page, kinds: &MediaKinds, live: bool) -> AnyView
             }
             .into_any()
         } else {
-            view! { <img class=class src=media_url(id) alt="" draggable="false" /> }.into_any()
+            view! { <img class=class src=media_url(id) alt="" draggable="false" loading=crate::media::small_pictures().then_some("lazy") /> }.into_any()
         }
     };
     view! {

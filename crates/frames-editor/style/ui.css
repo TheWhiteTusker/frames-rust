@@ -4,7 +4,8 @@
  */
 
 /* ---------- Buttons: 40 px, or 32 px small; primary, secondary, text ---------- */
-.fx-btn {
+/* `.fx-tool`, the toolbars' buttons and drop-downs, is the secondary button. */
+.fx-btn, .fx-tool {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -14,7 +15,7 @@
   height: var(--control-height);
   flex: none;
   padding: 0 var(--space-4);
-  border: 1px solid var(--border);
+  border: 1px solid var(--button-border);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text);
@@ -26,8 +27,14 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.fx-btn:hover { background: var(--surface-hover); }
-.fx-btn:disabled { opacity: 0.5; cursor: default; }
+.fx-btn:hover, .fx-tool:hover { background: var(--surface-hover); }
+.fx-btn:disabled, .fx-tool:disabled { opacity: 0.5; cursor: default; }
+.fx-tool { min-width: var(--control-height); padding: 0 var(--space-3); }
+.fx-tool.on, .fx-tool.on:hover { background: var(--chip-active-bg); border-color: var(--chip-active-bg); color: var(--chip-active-text); }
+.fx-tool.fx-tool-bold { font-weight: 700; }
+.fx-tool.fx-tool-italic { font-style: italic; }
+/* The small bar beside a selected element stays small. */
+.dc-mini .fx-tool { height: var(--control-height-sm); min-width: var(--control-height-sm); }
 .fx-btn-sm { height: var(--control-height-sm); padding: 0 var(--space-3); font-size: var(--text-label); }
 .fx-btn.fx-btn-primary, .fx-shell .fx-btn.fx-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .fx-btn.fx-btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
@@ -271,5 +278,19 @@ a.fx-card:hover, button.fx-card:hover, .fx-card:has(.fx-card-link):hover { backg
 /* Short fields that sit side by side. */
 .fx-form.fx-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
 /* Dialogs that show pictures are wider. */
-.fx-modal:has(.fx-tpl-preview) { width: min(72rem, 94vw); }
 .fx-modal:has(.fx-library) { width: min(52rem, 94vw); }
+
+/* ---------- Scroll bars, as in Nex: thin, no arrows, clear track, a muted rounded thumb ---------- */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: var(--radius-pill); }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+/* Only where the rules above are unknown (Firefox): elsewhere these would switch them off. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+}
+/* Small pictures of a screen show none. */
+.fx-strip-thumb * { scrollbar-width: none; }
+.fx-strip-thumb *::-webkit-scrollbar { display: none; }
+
